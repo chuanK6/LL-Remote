@@ -211,6 +211,9 @@ impl Runtime {
             store.preferences.prevent_sleep,
             store.preferences.keep_display_awake,
         ) {
+            if store.preferences.keep_display_awake {
+                let _ = power.apply(store.preferences.prevent_sleep, false);
+            }
             store.warning = Some(error.message);
         }
         let mut autostart_warning = platform::migrate_autostart(&executable).err().map(|error| error.message);
@@ -2490,7 +2493,9 @@ impl Runtime {
             return;
         }
         if let Ok(mut power) = self.power.lock() {
-            let _ = power.apply(false, false);
+            if let Err(error) = power.apply(false, false) {
+                tracing::warn!(message = %error.message, "Could not restore Windows display timeouts on exit");
+            }
         }
         if let Ok(mut audio) = self.host_audio.lock() {
             if let Err(error) = audio.update(false) {

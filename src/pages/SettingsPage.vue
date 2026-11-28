@@ -34,7 +34,7 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow label="防止电脑自动休眠" :detail="`运行及托盘期间有效。当前状态：${app.snapshot.powerStatus}`">
       <ToggleSwitch :model-value="app.snapshot.preferences.preventSleep" label="防止电脑自动休眠" :disabled="!native || app.loading" @update:model-value="save('preventSleep', $event)"/>
     </SettingRow>
-    <SettingRow label="保持显示器常亮" detail="开启时防止 Windows 自动关闭显示器。若被控电脑熄屏后首次远控出现黑屏，可开启此项复查。">
+    <SettingRow label="保持显示器常亮" detail="临时关闭 Windows 的空闲和锁屏显示超时。关闭此项或完全退出时恢复。远控时请在被控电脑开启。">
       <ToggleSwitch :model-value="app.snapshot.preferences.keepDisplayAwake" label="保持显示器常亮" :disabled="!native || app.loading" @update:model-value="save('keepDisplayAwake', $event)"/>
     </SettingRow>
   </section>

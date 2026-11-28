@@ -1,0 +1,46 @@
+{
+  "version": "0.1.16",
+  "date": "2026-11-28",
+  "timezone": "Asia/Shanghai",
+  "status": "User confirmed the current revision keeps the monitor on and authorized a same-version GitHub update",
+  "userRetest": "The prior candidate with periodic idle resets still switched off the monitor at the usual timeout.",
+  "userAcceptance": {
+    "date": "2026-11-28",
+    "source": "User message: 这次可以保持不熄屏，上传github并更新资源，版本保持不变",
+    "keepDisplayAwake": "Confirmed working by the user",
+    "detailedScenarioMatrixProvided": false,
+    "publicationAuthorized": true,
+    "versionUnchanged": true
+  },
+  "publicationRecord": "docs/releases/0.1.16-display-publication.json",
+  "change": "Keep persistent Windows power requests and temporarily set VIDEOIDLE and VIDEOCONLOCK to zero for AC and DC in the power plan active at enable time. Restore original values on disable, normal exit or restart recovery. Preserve later nonzero user edits.",
+  "validation": {
+    "releaseBuild": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+    "nativeReadWrite": "Real Windows read and write calls on a temporary inactive copy of the active power plan. Verified all four values, normal restore, preservation of a manual edit, recovery after dropping the lease, simultaneous enable rejection and rollback after simulated activation failure.",
+    "isolation": "Activation was simulated and a temporary HKCU backing key stood in for the production HKLM recovery record. The active Windows power plan and its four values were verified unchanged. The test plan was deleted successfully.",
+    "desktopOrEngineTestsExecuted": false,
+    "checkedNativeBinaries": 138,
+    "resourceFilesCompared": 1597,
+    "missingDependencies": 0,
+    "verifiedZipFileCount": 1625,
+    "emptyZipData": true
+  },
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "productVersion": "0.1.16",
+    "executableSha256": "621d3dd851158d169137b5e9265203ca7bad21203df2411eec086c7703385ef8",
+    "archive": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksumFile": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "archiveSha256": "628d088a76fc51be309c69db93e295f733e710c3243834fbfc8ac3637f8c28e1",
+    "archiveBytes": 182322467,
+    "unchangedLocalFiles": 1961,
+    "unchangedLocalDataFiles": 337,
+    "temporaryPackageRemoved": true,
+    "githubPublished": false
+  },
+  "acceptancePending": [
+    "Separately confirm behavior after locking the affected desktop; no lock-screen scenario result was supplied.",
+    "Confirm that turning off the setting or exiting restores the desktop's original display timeouts.",
+    "Check the first Sunshine stream on the affected desktop. The exact cause of its previous screen-off behavior remains unverified."
+  ]
+}

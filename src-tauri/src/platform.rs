@@ -50,105 +50,172 @@ pub fn activate_window(window: windows_sys::Win32::Foundation::HWND) -> bool {
     }
 }
 
+#[cfg(windows)]
+mod display_power;
+
 pub struct PowerManager {
-    handle: isize,
+    #[cfg(windows)]
+    request: Option<PowerRequest>,
+    #[cfg(windows)]
     system: bool,
-    display: bool,
+    #[cfg(windows)]
+    display: Option<display_power::DisplayPower>,
     pub status: String,
 }
+
 impl PowerManager {
     pub fn new() -> Self {
         Self {
-            handle: 0,
+            #[cfg(windows)]
+            request: None,
+            #[cfg(windows)]
             system: false,
-            display: false,
-            status: "尚未应用".into(),
+            #[cfg(windows)]
+            display: None,
+            status: "????".into(),
         }
     }
+
     #[cfg(windows)]
     pub fn apply(&mut self, system: bool, display: bool) -> Result<()> {
-        use windows_sys::Win32::{
-            Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-            System::{
-                Power::{
-                    PowerClearRequest, PowerCreateRequest, PowerRequestDisplayRequired,
-                    PowerRequestSystemRequired, PowerSetRequest,
-                },
-                Threading::REASON_CONTEXT,
-            },
-        };
-        if self.system == system && self.display == display && self.status != "尚未应用" {
+        use display_power::DisplayPower;
+        let had_display = self.display.is_some();
+        let initial = self.status == "????";
+        if self.system == system && had_display == display && !initial {
             return Ok(());
         }
-        let handle = if system || display {
-            let mut reason: Vec<u16> = "LL远程正在运行，保持远程连接可用"
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
-            let mut context: REASON_CONTEXT = unsafe { std::mem::zeroed() };
-            context.Version = 0;
-            context.Flags = 1;
-            context.Reason.SimpleReasonString = reason.as_mut_ptr();
-            let handle = unsafe { PowerCreateRequest(&context) };
-            if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-                self.status = "电源请求创建失败".into();
-                return Err(AppError::new(
-                    ErrorCode::SystemFailed,
-                    "Windows 未能创建防休眠请求。",
-                ));
-            }
-            // Windows requires a system request alongside display-required.
-            let system_set = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } != 0;
-            let display_set = !display
-                || (system_set
-                    && unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired) } != 0);
-            if !system_set || !display_set {
-                unsafe {
-                    if system_set {
-                        PowerClearRequest(handle, PowerRequestSystemRequired);
-                    }
-                    CloseHandle(handle);
-                }
-                return Err(AppError::new(
-                    ErrorCode::SystemFailed,
-                    "Windows 未能应用新的防休眠或常亮设置。",
-                ));
-            }
-            handle as isize
+
+        let request = if system || display {
+            Some(PowerRequest::new(display)?)
         } else {
-            0
+            None
         };
-        if self.handle != 0 {
-            unsafe {
-                if self.display {
-                    PowerClearRequest(self.handle as _, PowerRequestDisplayRequired);
-                }
-                PowerClearRequest(self.handle as _, PowerRequestSystemRequired);
-                CloseHandle(self.handle as _);
+        match (&self.display, display) {
+            (None, true) => {
+                self.display = Some(DisplayPower::start().map_err(|error| {
+                    AppError::new(ErrorCode::SystemFailed, format!("Windows ????????{error}??"))
+                })?);
             }
+            (Some(power), false) => {
+                power.restore().map_err(Self::display_restore_error)?;
+                self.display = None;
+            }
+            (None, false) if initial => {
+                DisplayPower::recover().map_err(Self::display_restore_error)?;
+            }
+            _ => {}
         }
-        self.handle = handle;
+        self.request = request;
         self.system = system;
-        self.display = display;
         self.status = if display {
-            "已请求防止自动休眠并保持显示器常亮"
+            "??????????Windows ?????????????"
         } else if system {
-            "已请求防止自动休眠"
+            "?????????"
         } else {
-            "已关闭"
+            "???"
         }
         .into();
         Ok(())
     }
+
+    #[cfg(windows)]
+    fn display_restore_error(error: std::io::Error) -> AppError {
+        AppError::new(
+            ErrorCode::SystemFailed,
+            format!("Windows ??????????{error}??"),
+        )
+    }
+
     #[cfg(not(windows))]
     pub fn apply(&mut self, _: bool, _: bool) -> Result<()> {
-        self.status = "仅支持 Windows".into();
+        self.status = "??? Windows".into();
         Ok(())
     }
 }
+
 impl Drop for PowerManager {
     fn drop(&mut self) {
-        let _ = self.apply(false, false);
+        if let Err(error) = self.apply(false, false) {
+            tracing::warn!(message = %error.message, "Could not restore Windows display timeouts");
+        }
+    }
+}
+
+#[cfg(windows)]
+struct PowerRequest {
+    handle: isize,
+    system: bool,
+    display: bool,
+}
+
+#[cfg(windows)]
+impl PowerRequest {
+    fn new(display: bool) -> Result<Self> {
+        use windows_sys::Win32::{
+            Foundation::INVALID_HANDLE_VALUE,
+            System::{
+                Power::{
+                    PowerCreateRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired,
+                    PowerSetRequest,
+                },
+                Threading::REASON_CONTEXT,
+            },
+        };
+        let mut reason: Vec<u16> = "LL???????????????"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let mut context: REASON_CONTEXT = unsafe { std::mem::zeroed() };
+        context.Flags = 1;
+        context.Reason.SimpleReasonString = reason.as_mut_ptr();
+        let handle = unsafe { PowerCreateRequest(&context) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return Err(Self::error());
+        }
+        let mut request = Self {
+            handle: handle as isize,
+            system: false,
+            display: false,
+        };
+        // The display request also needs a system request to keep the machine awake.
+        request.system = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } != 0;
+        if !request.system {
+            return Err(Self::error());
+        }
+        if display {
+            request.display = unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired) } != 0;
+            if !request.display {
+                return Err(Self::error());
+            }
+        }
+        Ok(request)
+    }
+
+    fn error() -> AppError {
+        let error = std::io::Error::last_os_error();
+        AppError::new(ErrorCode::SystemFailed, format!("Windows ?????????{error}??"))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PowerRequest {
+    fn drop(&mut self) {
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::Power::{
+                PowerClearRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired,
+            },
+        };
+        let handle = self.handle as _;
+        unsafe {
+            if self.display {
+                PowerClearRequest(handle, PowerRequestDisplayRequired);
+            }
+            if self.system {
+                PowerClearRequest(handle, PowerRequestSystemRequired);
+            }
+            CloseHandle(handle);
+        }
     }
 }
 

@@ -1,0 +1,40 @@
+{
+  "version": "0.1.16",
+  "date": "2026-11-28",
+  "timezone": "Asia/Shanghai",
+  "status": "Superseded after the affected desktop still switched its monitor off in the user retest",
+  "userReport": "An affected desktop still turns its monitor off at the configured timeout with keep-display-awake enabled.",
+  "change": "Keep the Windows system and display power requests and reset the display idle timer immediately and every 15 seconds while the setting is active. Stop refreshing when disabled or on application exit.",
+  "windowsNativeApiProbe": [
+    "Used a temporary isolated harness with the PowerManager implementation and real Windows power calls.",
+    "Verified system-only mode, immediate idle reset, worker reuse, a periodic idle reset, disabling, re-enabling and drop."
+  ],
+  "nativeReleaseBuild": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+  "productVersion": "0.1.16",
+  "executableSha256": "a7d16aa5b18e8d2e706749c7231fe4832afa0a803624801a685c7053fa5fc30f",
+  "portableBundleVerification": {
+    "checkedNativeBinaries": 138,
+    "resourceFilesCompared": 1597,
+    "pinnedComponentHashesMatch": true,
+    "missingDependencies": 0,
+    "verifiedZipFileCount": 1625,
+    "emptyZipData": true
+  },
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "archive": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksumFile": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "archiveSha256": "f46b7e117344e4ceba46f6f6ac8cf0bebf392fbc1d8a0af4e3bd7271c173736a",
+    "archiveBytes": 182321791,
+    "unchangedLocalFiles": 1960,
+    "unchangedLocalDataFiles": 336,
+    "temporaryPackageRemoved": true,
+    "githubPublished": false
+  },
+  "desktopOrEngineTestsExecuted": false,
+  "acceptancePending": [
+    "Leave the reported desktop unlocked and idle beyond its normal Windows display timeout, with the app running in the tray.",
+    "Confirm the monitor can time out after disabling the setting or exiting.",
+    "Confirm first Sunshine capture on the reported desktop. The exact cause of its earlier screen-off behavior remains unverified."
+  ]
+}
