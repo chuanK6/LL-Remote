@@ -1,0 +1,79 @@
+{
+  "version": "0.1.16",
+  "date": "2026-11-28",
+  "timezone": "Asia/Shanghai",
+  "published": true,
+  "tag": "v0.1.16",
+  "releaseId": 461417130,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.16",
+  "sourceCommit": "e56f26d31a6ad07e26747e2ceb1ef41ae8d97e23",
+  "priorTagCommit": "8f1575629dd14ec259f200fa75506dabb3e71fbe",
+  "sameVersionUpdate": true,
+  "updatedAtUtc": "2026-11-28T15:41:14.455613+00:00",
+  "executableSha256": "621d3dd851158d169137b5e9265203ca7bad21203df2411eec086c7703385ef8",
+  "reusedAcceptedExecutable": true,
+  "buildOrRuntimeTestsRerun": false,
+  "emptyArchiveData": true,
+  "zipFileHashesVerified": 1627,
+  "portableBundleVerification": {
+    "checkedNativeBinaries": 138,
+    "resourceFilesCompared": 1597,
+    "missingDependencies": 0,
+    "pinnedComponentHashesMatch": true,
+    "webview2Delivery": "system-evergreen"
+  },
+  "unchangedProgramAndOtherResources": 1622,
+  "assets": [
+    {
+      "id": 805055154,
+      "name": "LLRemote-Portable-x64-0.1.16.zip",
+      "label": "",
+      "bytes": 182326047,
+      "sha256": "5c62a7685cdecb964a17329c53c72df8bdc4698089251ace93a7a513e6398336",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.16/LLRemote-Portable-x64-0.1.16.zip",
+      "anonymousDownloadHttpStatus": 206,
+      "downloadVerificationMethod": "All bytes downloaded anonymously in parallel ranges with resume and hashed in file order"
+    },
+    {
+      "id": 805058836,
+      "name": "LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "6f66b45e755c416d65c03a757c85ace19e147adb34d964cec129dd5df63af6c6",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.16/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+      "anonymousDownloadHttpStatus": 200
+    },
+    {
+      "id": 805059953,
+      "name": "LLRemote-0.1.16-release-notes.md",
+      "label": "",
+      "bytes": 3070,
+      "sha256": "983eff98cc5f824ea724fa09b8a33fb5378d5544d8467e6956968a483eb0d723",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.16/LLRemote-0.1.16-release-notes.md",
+      "anonymousDownloadHttpStatus": 200
+    }
+  ],
+  "publicDownloadsVerified": true,
+  "temporaryUploadDirectoryRemoved": true,
+  "localDataModifiedByAgent": false,
+  "localDataMetadataUnchangedDuringPreparation": true,
+  "localDataFilesObserved": 338,
+  "userAcceptance": {
+    "source": "User message on 2026-11-28",
+    "keepDisplayAwake": "Confirmed working",
+    "lockScreenAndRestoreScenarios": "No individual results supplied",
+    "firstStreamBlackScreen": "Not confirmed resolved"
+  },
+  "publicDownloadsVerifiedAtUtc": "2026-11-28T16:09:23.737584+00:00",
+  "tagMatchesSourceCommit": true,
+  "publicDownloadsVerifiedOnLocalDate": "2026-11-29",
+  "localDeliverySynchronized": true,
+  "cleanup": [
+    {
+      "Path": ".work/package-current",
+      "Files": 1647,
+      "Bytes": 714119265,
+      "Deleted": true
+    }
+  ]
+}

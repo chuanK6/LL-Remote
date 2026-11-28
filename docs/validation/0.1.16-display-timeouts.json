@@ -2,7 +2,7 @@
   "version": "0.1.16",
   "date": "2026-11-28",
   "timezone": "Asia/Shanghai",
-  "status": "User confirmed the current revision keeps the monitor on and authorized a same-version GitHub update",
+  "status": "User-confirmed revision published as v0.1.16; all three anonymous public downloads verified and temporary delivery removed",
   "userRetest": "The prior candidate with periodic idle resets still switched off the monitor at the usual timeout.",
   "userAcceptance": {
     "date": "2026-11-28",
@@ -42,5 +42,16 @@
     "Separately confirm behavior after locking the affected desktop; no lock-screen scenario result was supplied.",
     "Confirm that turning off the setting or exiting restores the desktop's original display timeouts.",
     "Check the first Sunshine stream on the affected desktop. The exact cause of its previous screen-off behavior remains unverified."
-  ]
+  ],
+  "deliveryRecordScope": "Initial local candidate before publication documents were refreshed; final archive hashes and publication results are in the linked publication record",
+  "sameVersionPublication": {
+    "published": true,
+    "version": "0.1.16",
+    "sourceCommit": "e56f26d31a6ad07e26747e2ceb1ef41ae8d97e23",
+    "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.16",
+    "publicDownloadsVerified": true,
+    "verifiedOnLocalDate": "2026-11-29",
+    "temporaryUploadDirectoryRemoved": true,
+    "publicationRecord": "docs/releases/0.1.16-display-publication.json"
+  }
 }

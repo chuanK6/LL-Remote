@@ -48,5 +48,7 @@
                        },
     "oldVersionVerificationSkippedAtUserRequest":  true,
     "temporaryUploadDirectoryRemoved":  true,
-    "localDataModified":  false
+    "localDataModified":  false,
+    "recordScope": "Initial v0.1.16 publication; retained as history. The same-version display fix update is recorded separately.",
+    "latestSameVersionPublication": "docs/releases/0.1.16-display-publication.json"
 }
