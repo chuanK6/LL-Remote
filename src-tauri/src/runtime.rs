@@ -128,6 +128,7 @@ pub struct Runtime {
     host_audio: StdMutex<HostAudio>,
     pub session: Mutex<SessionData>,
     pub overlay: Mutex<controls::Overlay>,
+    pub annotation_host: Mutex<crate::annotation::HostService>,
     stream_stop: Mutex<()>,
     session_update: Mutex<()>,
     pub gate: Arc<Semaphore>,
@@ -264,6 +265,7 @@ impl Runtime {
             exiting: AtomicBool::new(false),
             administrative_lock: Mutex::new(()),
             overlay: Mutex::default(),
+            annotation_host: Mutex::default(),
             stream_stop: Mutex::new(()),
             session_update: Mutex::new(()),
             acceptance_firewall_pending: AtomicBool::new(false),
@@ -504,6 +506,7 @@ impl Runtime {
             self.sunshine.stop().await?;
         }
         self.store()?.preferences.accept_control = false;
+        self.stop_annotation_host().await?;
         let warning = self.sunshine.restore_vpn_firewall().await.err().map(|error| {
             tracing::warn!(code = ?error.code, "Local acceptance stopped but VPN firewall restoration did not complete");
             format!("本机接受控制已停止，Sunshine 防火墙规则恢复尚未完成。{}", error.message)
@@ -598,6 +601,7 @@ impl Runtime {
         self.reconcile_sunshine(&sunshine, &account)?;
         let session = self.session.lock().await.snapshot.clone();
         let direct_acceptance = self.direct_acceptance.lock().await.as_ref().map(|acceptance| acceptance.status.clone());
+        let annotation_host = self.annotation_host.lock().await.status.clone();
         let show_pairing = {
             let mut previous = self
                 .pending_pairing_ids
@@ -716,6 +720,7 @@ impl Runtime {
             history: store.account_data.history.clone(),
             sunshine,
             direct_acceptance,
+            annotation_host,
             session,
             components,
             power_status,
@@ -999,6 +1004,7 @@ impl Runtime {
                 uuid::Uuid::new_v4().simple()
             ));
             session.snapshot = SessionSnapshot {
+                viewing: request.viewing,
                 id: Some(id),
                 device_id: request.device_id.clone(),
                 device_name: device.as_ref().map(|d| {
@@ -1381,6 +1387,7 @@ impl Runtime {
                 &session.pipe_name,
                 &session.token,
                 &self.store()?.preferences.shortcuts,
+                session.snapshot.viewing,
             )?;
             self.watch_stream_shortcuts(&session, &process.child, process.shortcut_events);
             session.child = Some(process.child);
@@ -1448,7 +1455,7 @@ impl Runtime {
                 tracing::warn!(code = ?error.code, "Could not activate the stream window");
             }
         }
-        let show_ball = self.store()?.preferences.show_float_ball;
+        let show_ball = self.store()?.preferences.show_float_ball || self.session.lock().await.snapshot.viewing;
         if show_ball {
             if let Err(error) = controls::show(self).await {
                 tracing::warn!(code = ?error.code, "Session controls unavailable");
@@ -1513,6 +1520,9 @@ impl Runtime {
                     if let Ok(response) = response {
                         let mut session = self.session.lock().await;
                         session.snapshot.metrics = MoonlightAdapter::metrics(&response);
+                        if let Some(annotation) = response.get("annotation") {
+                            session.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
+                        }
                         self.emit_session(&session.snapshot);
                     }
                 }
@@ -1700,7 +1710,7 @@ impl Runtime {
     }
     async fn await_stream(&self, cancel: &CancellationToken) -> Result<()> {
         for _ in 0..100 {
-            let (ready, failed, ipc) = {
+            let (ready, failed, ipc, viewing) = {
                 let mut session = self.session.lock().await;
                 let failed = session
                     .child
@@ -1713,9 +1723,9 @@ impl Runtime {
                     .as_ref()
                     .and_then(Child::id)
                     .map(|pid| (session.pipe_name.clone(), session.token.to_string(), pid));
-                (session.verified.load(Ordering::SeqCst), failed, ipc)
+                (session.verified.load(Ordering::SeqCst), failed, ipc, session.snapshot.viewing)
             };
-            if ready {
+            if ready && !viewing {
                 return Ok(());
             }
             if failed {
@@ -1731,7 +1741,13 @@ impl Runtime {
                     response = status => response,
                 };
                 if let Ok(response) = response {
+                    if viewing && response.get("viewingSupported") != Some(&json!(true)) {
+                        return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 不支持观看模式，请使用完整的新内核。"));
+                    }
                     if response.get("connected") == Some(&serde_json::Value::Bool(true)) {
+                        if viewing && response.get("viewing") != Some(&json!(true)) {
+                            return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 未启用观看模式，已停止连接。"));
+                        }
                         return Ok(());
                     }
                 }
@@ -1984,7 +2000,7 @@ impl Runtime {
         }
         self.refresh().await
     }
-    pub async fn update_session(&self, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
+    pub async fn update_session(self: &Arc<Self>, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
         let _session_update = self.session_update.lock().await;
         let (preferences, address, app, pipe, token, pid, device_id, cancel) =
             {
@@ -2000,6 +2016,9 @@ impl Runtime {
                 }
                 if session.changing {
                     return Err(AppError::new(ErrorCode::Busy, "上一次会话设置正在应用。"));
+                }
+                if matches!(&patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. }) && !session.snapshot.viewing {
+                    return Err(AppError::new(ErrorCode::InvalidInput, "请先切换至观看模式再使用标注和画面浏览。"));
                 }
                 let current =
                     session.snapshot.preferences.as_ref().ok_or_else(|| {
@@ -2059,7 +2078,17 @@ impl Runtime {
                 {
                     restart = true;
                 } else {
-                    applied?;
+                    let response = applied?;
+                    if let Some(annotation) = response.get("annotation") {
+                        self.session.lock().await.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
+                    }
+                    if let SessionPatch::Viewing { enabled } = &patch {
+                        if response.get("viewingSupported") != Some(&json!(true))
+                            || response.get("viewing") != Some(&json!(enabled))
+                        {
+                            return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 未确认观看模式，请使用完整的新内核。"));
+                        }
+                    }
                 }
             }
             if restart {
@@ -2089,6 +2118,7 @@ impl Runtime {
                         &pipe,
                         &token,
                         &self.store()?.preferences.shortcuts,
+                        session.snapshot.viewing,
                     )?;
                     self.watch_stream_shortcuts(&session, &process.child, process.shortcut_events);
                     session.child = Some(process.child);
@@ -2096,7 +2126,7 @@ impl Runtime {
                 }
                 self.await_stream(&cancel).await?;
             }
-            if let Some(device_id) = device_id {
+            if let Some(device_id) = device_id.filter(|_| !matches!(&patch, SessionPatch::Viewing { .. } | SessionPatch::Annotation { .. } | SessionPatch::View { .. })) {
                 let mut store = self.store()?;
                 if let Some(device) = store
                     .account_data
@@ -2108,7 +2138,11 @@ impl Runtime {
                     store.save_devices()?;
                 }
             }
-            self.session.lock().await.snapshot.preferences = Some(preferences);
+            let mut session = self.session.lock().await;
+            session.snapshot.preferences = Some(preferences);
+            if let SessionPatch::Viewing { enabled } = patch {
+                session.snapshot.viewing = enabled;
+            }
             Ok(())
         }
         .await;
@@ -2134,6 +2168,9 @@ impl Runtime {
                     tracing::warn!(code = ?error.code, "Could not activate the reconnected stream window");
                 }
             }
+        }
+        if self.session.lock().await.snapshot.viewing {
+            controls::show(self).await?;
         }
         Ok(self.session.lock().await.snapshot.clone())
     }
@@ -2358,6 +2395,7 @@ impl Runtime {
     }
 
     pub async fn prepare_background(self: &Arc<Self>) {
+        self.recover_annotation_firewall().await;
         {
             let _guard = self.administrative_lock.lock().await;
             if self.direct_acceptance.lock().await.is_none() {
@@ -2382,6 +2420,7 @@ impl Runtime {
                 continue;
             }
             let account = self.nat.cached_account().await;
+            self.sync_annotation_host().await;
             if account.authenticated {
                 manual_login_required = false;
             }
@@ -2441,6 +2480,9 @@ impl Runtime {
         self.cancel_role_restore().await;
         self.kill_stream().await;
         controls::close(&self.app);
+        if let Err(error) = self.stop_annotation_host().await {
+            tracing::warn!(code = ?error.code, "Could not stop annotation host on exit");
+        }
         if self.session.lock().await.snapshot.id.is_some() {
             self.stage("disconnected", None).await;
         }

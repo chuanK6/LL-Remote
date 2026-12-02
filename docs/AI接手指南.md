@@ -1,5 +1,23 @@
 # LL远程 AI 接手指南
 
+当前交付为 0.1.17（2026-12-02）。用户确认最终标注路由修正后的当前功能可以使用，要求完成构建后公开发布 GitHub、更新资源/说明并清理临时产物，本机同步升级。0.1.17 仅统一项目版本并重建已验收功能代码，Moonlight 与依赖保留；新 EXE 与 0.1.16 验收 EXE 不同。验收为用户反馈，未提供逐项矩阵，本轮不增加桌面/跨机运行测试。README/CHANGELOG 已整理；验证见 [0.1.17](validation/0.1.17.json)，发布回执见 [0.1.17](releases/0.1.17-publication.json)。本机新版本目录保留旧 Data/配置/DPAPI/配对；运行后由已有配置重定位机制处理受管理绝对路径。下载包 Data 为空，临时材料遵循 `.work/package-current` 清理规则。以下 0.1.16 和更早条目是实施历史。
+
+2026-12-02 标注路由根因已由实际连接确认：用户用皎月连，Moonlight 的 `NvComputer.activeAddress` 自动选 LAN，Sunshine 视频可用，但标注助手只绑定组网 IP/接口，LAN48020 无法连接。Rust `engines/moonlight.rs::annotation_endpoint` 复用 `validate_address`，去除 IPv6 URI 方括号，通过 `LLREMOTE_ANNOTATION_ENDPOINT` 传本次 HTTP地址/端口；C++ `annotationAddress` 优先使用显式 LL 目标，非法目标失败不回退 LAN，正常原生无此变量才沿用发现地址。此值不替代证书/UUID验证，不改视频选路、不扩展被控防火墙。`annotation-test.cpp` 的真实 client/network 测试刻意设置不可达发现地址而指定可达 LL 地址，覆盖认证、回显和错证书拒绝；Rust 覆盖 IPv4/IPv6/自定义端口。本机实际 TCP 探测与交付/待验见 [记录](validation/0.1.16-annotation-route-fix.json)。
+
+2026-12-02 悬浮球连接进度修正：`llannotation.cpp` 在 attemptPhase 区分 TCP/TLS/hello，失败信息保留到显式重试或 ready；超时不再仅 abort，没有无限初始提示的正常连接路径。`SessionPatch::Annotation action=retry` 只重建标注通道，`SessionPanel.vue` 未就绪时提供「重连标注」。生产 `LLRemoteBridge::status` 与 client 网络循环加入真实隔离回归，主 Qt 事件循环暂停时仍完成认证/就绪和笔迹回显。`annotation-test.cpp` 的 Identity/renderer 是临时边界替身，Server/client/control-pipe 使用生产代码，无个人 Sunshine/皎月连/真实桌面；SDL dummy 无可见窗口。测试复现关闭连接 heap corruption，client loop 退出先断开 socket 回调，Server 析构先停止 heartbeat/listen 并断开子 socket 回调，避免捕获状态和成员已析构后访问。对应 Moonlight/主程序与源码包更新，实际皎月连连接问题仍待用户复测。[记录](validation/0.1.16-annotation-connection-progress.json)
+
+2026-12-02 标注脚本入口修正：Tauri/current_exe 会产生 `\\?\` 扩展路径，PowerShell 5 的 Join-Path 无法识别其 drive；此前导入在 try 外，stdout 无 JSON，所以界面只显示通用「规则调整」。`ConfigureAnnotation.ps1` 将导入和路径准备移入 try，先规整脚本目录/StateFile，再用 System.IO.Path.Combine 导入依赖。模拟测试需要绕过 PSScriptRoot，无法覆盖入口；新增 `node scripts/test-annotation-script-paths.mjs` 调用真实 PowerShell -File，在中文空格目录验证普通/扩展路径，只执行 read-only plan。规则模拟测试新增扩展 Data 路径真实文件读写和恢复，共 12 组通过。当前程序脚本已更新，用户确认启动成功/错误消失，实际规则与恢复记录可读；本轮无需重编 EXE/内核。源码、ZIP 和待验范围见 [记录](validation/0.1.16-annotation-script-path-fix.json)，双端笔迹及真实停止恢复仍待验。
+
+2026-12-02 标注防火墙与页面跳动修正：`ConfigureAnnotation.ps1` 按选中网卡的有效网络配置检查阻止，不再让 Public 阻止误拒 Private 接口；默认 Moonlight TCP Any 阻止仅临时排除标注端口，UDP/其他端口不变，自定义/GPO 阻止拒绝修改。`AnnotationFirewallRules.ps1` 用 Data/annotation-firewall.json 和 .pending 事务记录恢复，先恢复再重读规则，后续用户端口编辑保留。Rust `AttemptGate` 抑制同配置失败的自动启动，清理失败也停止周期重试；只有成功清空错误，显式 retry_annotation_host（主窗口+管理锁）只重试标注。`AnnotationHostNotice.vue` 为协助和直连页共用重试入口。`scripts/test-annotation-firewall.ps1` 使用完全模拟的 NetSecurity，禁止把结果当 live 规则验证。本机网卡 read-only plan 为 Public/1 个端口例外；验证与交付见 [记录](validation/0.1.16-annotation-firewall-fix.json)，真实双机和 live 应用恢复待验。
+
+2026-12-02 标注采集修正：用户报告「Windows 未能排除标注层的画面采集，标注服务未启动」。本机 Qt 原生窗口探查可成功读回 0x11，无法据此确定用户环境拒绝的具体 Windows 错误；旧代码将 API 失败直接当作标注启动失败。`PenWindow` 改为小窗口设置及读回确认，失败后恢复普通采集并选择 `captured` 模式。TLS ready 回执和会话状态携带 `renderMode`，控制端在 captured 模式不再创建原生笔迹图片，改用串流中已有笔迹；撤销/清空、缩放和输入隔离继续有效。旧系统降级到监视器保护时必须清零，未恢复则拒绝并传递数字错误码；日志保留兼容启动原因。`probe-annotation-window.mjs` 只操作自身空透明窗口，协议测试使用临时 TLS 证书，均不等于真实串流验收。[修正记录](validation/0.1.16-annotation-capture-fix.json)
+
+2026-12-02 标注实现追加：`src-tauri/src/annotation.rs` 管理专属 Moonlight 助手，`ConfigureAnnotation.ps1` 只调整自身程序/地址/端口访问。`llannotationhost.cpp` 复用 Sunshine 本机证书和 `root.named_devices` 配对，客户端 `llannotation.cpp` 复用 `IdentityManager`，在独立 Qt 线程处理双向 TLS；主机 UUID、严格序号与服务端生成的笔迹所有者避免跨身份、重放和清除他人笔迹。`OverlayAnnotation` 原生绘制和 D3D11/DXVA2/SDL 变换统一接入，悬浮球支持画笔/六色/线宽/撤销/清空及缩放/平移/还原。观看退出、断线、显示输出变化和内部重连清除本次笔迹；不写设备偏好，不重置用户配对。两端需新包，公网增加 HTTP+31 TCP 转发。见 [使用与实现](观看模式与标注方案.md) 和 [最新验证](validation/0.1.16-annotation.json)，真实桌面/双机待验，GitHub 未更新。下方可行性评估段落保留为前一阶段历史。
+
+2026-12-02 新增本机会话观看模式。入口在 `DevicePage.vue`「输入与声音」右侧；`SessionPanel.vue` 提供正常/观看即时切换。Rust `ConnectRequest.viewing`、`SessionSnapshot.viewing` 与 `SessionPatch::Viewing` 只属于当前会话，不写入设备画质偏好；IP 直连、补填地址/密码、失败重试和内部画质重连延续标记。`LLREMOTE_VIEWING` 在 Moonlight 启动前生效，认证 IPC 回执校验实际模式；SDL 输入事件和最终 `LiSend*` 发包双重拦截，包含计时器与剪贴板文本。观看连接临时确保悬浮球存在。见 [实现与额外功能评估](观看模式与标注方案.md) 和 [本轮验证](validation/0.1.16-viewing-mode.json)；真实双端输入隔离与全屏悬浮球仍待验，GitHub 未更新。双方可见画笔和画面浏览工具尚未实现。
+
+最新本机修正（2026-12-02）：修复「防止电脑自动休眠」及「保持显示器常亮」状态文案中的问号，以独立初始化标记处理首次状态；修复性能窗口实时码率始终为 0，改为传递 Moonlight 带宽追踪器的实际 Mbps。已更新本机 0.1.16 release，保留 Data/config；Rust 定向测试、Moonlight C++ Release、主程序 Release 构建和便携包校验通过。桌面真实串流待用户验收，GitHub 附件未更新；细节见 [修正验证记录](validation/0.1.16-power-status-bitrate-fix.json)。
+
 最新交付（2026-11-28）：用户确认 0.1.16 显示超时修订版可以保持不熄屏，授权同版本更新 GitHub 源码、标签对应源码及发布附件。此次使用用户确认的原 EXE，只更新文档和干净 ZIP，不重新构建或运行单元、网页、桌面或内核测试。个人 Data、配置、凭据和配对保留；锁屏、超时恢复及首次串流未提供逐项结果。最新发布及公开下载复核见 [回执](releases/0.1.16-display-publication.json)，初次发布回执与以下旧版本段落保留为历史。
 
 适用快照：2026-11-25，当前源码、本机及公开版本为 0.1.15，已发布 GitHub v0.1.15。用户确认上一轮缩略图定位修正版功能测试通过，本次沿用验收功能代码，统一更新 npm/Tauri/Rust 与锁文件中的版本号后重新构建，不升级依赖或内核，不重新运行单元、网页、桌面或内核测试。验收来自用户且未提供逐项环境矩阵；0.1.15 重建的 EXE 与验收 EXE 字节不同。本机 release 已改为 0.1.15，399 个原有 Data、配置及其他保留文件哈希不变。最新交付、下载复核与清理结果见 [0.1.15 记录](validation/0.1.15.json) 和 [发布回执](releases/0.1.15-publication.json)，升级与附件说明见 [发布说明](releases/0.1.15.md)。用户本轮明确不用核对旧版本，仅验证 v0.1.15 的附件与标签；附件继续保留原始文件名、空 label。
@@ -185,7 +203,7 @@ Windows 自动 Block 规则可能覆盖 Allow 规则。不要用关闭整个防�
 
 ## 8. 正确构建和交付
 
-日常运行入口为 `release/LLRemote-Portable-x64-0.1.14/LLRemote.exe`，11-25 壁纸修正的 EXE 和 ZIP 已同步到 release；用户无需从 `.work` 启动。release 的实际使用目录包含个人 Data，所以干净打包脚本拒绝直接覆盖该输出目录；这项检查只约束打包，不限制运行程序。用户 11-25 新规定：release 以外的临时交付目录、ZIP 和程序备份在编译/包校验完成并同步 release 后删除，GitHub 上传材料在上传后删除，不等待功能验收、不长期保留旧副本。旧目录不再写入，现状与本轮清理见 [目录与备份盘点](0.1.14目录与备份盘点.md)。
+日常运行入口为 `release/LLRemote-Portable-x64-0.1.17/LLRemote.exe`，11-25 壁纸修正的 EXE 和 ZIP 已同步到 release；用户无需从 `.work` 启动。release 的实际使用目录包含个人 Data，所以干净打包脚本拒绝直接覆盖该输出目录；这项检查只约束打包，不限制运行程序。用户 11-25 新规定：release 以外的临时交付目录、ZIP 和程序备份在编译/包校验完成并同步 release 后删除，GitHub 上传材料在上传后删除，不等待功能验收、不长期保留旧副本。旧目录不再写入，现状与本轮清理见 [目录与备份盘点](0.1.14目录与备份盘点.md)。
 
 已保留内核和宿主、只改 LL 代码时，可执行：
 
@@ -250,7 +268,7 @@ python scripts/prepare-sources.py
 ## 11. 可以直接发给其他 AI 的接手提示
 
 ```text
-请接手当前工作区的 LL远程项目。当前源码为 0.1.15，用户已确认缩略图定位修正版功能测试通过并授权发布、整理本机 release 版本号。最新构建、包校验、个人 Data 保留、发布与清理结果见 docs/validation/0.1.15.json。0.1.15 沿用验收功能代码，仅更新版本配置并重新构建；不补写未提供的逐项测试结果。此前图片覆盖整行的问题已通过列表内定位修正解决。0.1.13、0.1.14 发布和验收记录作为历史保留。
+请接手当前工作区的 LL远程项目。当前源码/交付为 0.1.17，用户已确认标注路由修正后的功能可用并授权公开发布、本机升级和清理。最新构建、包校验、个人 Data 保留及发布结果见 docs/validation/0.1.17.json 和 docs/releases/0.1.17-publication.json。0.1.17 仅统一版本号重建已验收功能代码，内核/依赖保留，未补写未提供的逐项验收。旧版本记录保留为历史。
 先阅读 AGENTS.md、docs/项目总结.md、docs/AI接手指南.md 和 docs/版本演进记录.md，
 再查看 package.json、src/bridge.ts、src/stores/app.ts、src-tauri/src/commands.rs、
 src-tauri/src/runtime.rs 和本次任务相关模块。

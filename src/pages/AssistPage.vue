@@ -18,6 +18,7 @@ import { useAppStore } from '../stores/app'
 import PageHeading from '../components/PageHeading.vue'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
+import AnnotationHostNotice from '../components/AnnotationHostNotice.vue'
 
 const app = useAppStore()
 const route = useRoute()
@@ -126,7 +127,7 @@ async function connect() {
   if (!password.value && !device.value?.credentialRef) { validation.value = '首次连接需要填写对方的连接密码。'; return }
   const address = hostAddress.value.trim()
   if (!address) { validation.value = '请输入对方的组网地址。'; return }
-  await app.connect({ deviceId: device.value?.id, peerCode: cleanCode, password: password.value || undefined, address, app: 'Desktop' })
+  await app.connect({ deviceId: device.value?.id, peerCode: cleanCode, password: password.value || undefined, address, app: 'Desktop', ...(route.query.viewing === '1' ? { viewing: true } : {}) })
   if (!app.error) password.value = ''
   if (app.error?.code === 'LOGIN_REQUIRED') await router.push('/login')
 }
@@ -178,6 +179,7 @@ onBeforeUnmount(() => {
 
 <template>
   <PageHeading title="开始协助" />
+  <AnnotationHostNotice v-if="mode === 'self'" />
   <div class="inline-tabs assist-tabs">
     <button :class="{ active: mode === 'self' }" @click="mode = 'self'">让对方连接我</button>
     <button :class="{ active: mode === 'other' }" @click="mode = 'other'">连接对方电脑</button>
@@ -227,6 +229,7 @@ onBeforeUnmount(() => {
     </div>
   </section>
   <form v-else class="setup-form assist-connect" @submit.prevent="connect">
+    <FeedbackMessage v-if="route.query.viewing === '1'" message="本次将以观看模式连接，只能观看，无法操作对方。" />
     <FeedbackMessage v-if="device?.credentialState === 'invalid' || app.snapshot.session.error?.reauthenticate" message="保存的连接授权已失效，请更新连接密码。" kind="warning" />
     <label class="form-label" for="peerCode">对方访问码</label>
     <input id="peerCode" v-model="code" class="text-input" inputmode="numeric" maxlength="40" required placeholder="请输入对方访问码" autocomplete="off" />

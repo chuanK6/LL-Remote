@@ -54,6 +54,7 @@ pub fn activate_window(window: windows_sys::Win32::Foundation::HWND) -> bool {
 mod display_power;
 
 pub struct PowerManager {
+    initialized: bool,
     #[cfg(windows)]
     request: Option<PowerRequest>,
     #[cfg(windows)]
@@ -66,13 +67,14 @@ pub struct PowerManager {
 impl PowerManager {
     pub fn new() -> Self {
         Self {
+            initialized: false,
             #[cfg(windows)]
             request: None,
             #[cfg(windows)]
             system: false,
             #[cfg(windows)]
             display: None,
-            status: "????".into(),
+            status: "正在检查".into(),
         }
     }
 
@@ -80,7 +82,7 @@ impl PowerManager {
     pub fn apply(&mut self, system: bool, display: bool) -> Result<()> {
         use display_power::DisplayPower;
         let had_display = self.display.is_some();
-        let initial = self.status == "????";
+        let initial = !self.initialized;
         if self.system == system && had_display == display && !initial {
             return Ok(());
         }
@@ -93,7 +95,10 @@ impl PowerManager {
         match (&self.display, display) {
             (None, true) => {
                 self.display = Some(DisplayPower::start().map_err(|error| {
-                    AppError::new(ErrorCode::SystemFailed, format!("Windows ????????{error}??"))
+                    AppError::new(
+                        ErrorCode::SystemFailed,
+                        format!("启用显示器常亮失败：{error}"),
+                    )
                 })?);
             }
             (Some(power), false) => {
@@ -107,14 +112,8 @@ impl PowerManager {
         }
         self.request = request;
         self.system = system;
-        self.status = if display {
-            "??????????Windows ?????????????"
-        } else if system {
-            "?????????"
-        } else {
-            "???"
-        }
-        .into();
+        self.status = power_status(system, display).into();
+        self.initialized = true;
         Ok(())
     }
 
@@ -122,14 +121,40 @@ impl PowerManager {
     fn display_restore_error(error: std::io::Error) -> AppError {
         AppError::new(
             ErrorCode::SystemFailed,
-            format!("Windows ??????????{error}??"),
+            format!("恢复 Windows 显示超时失败：{error}"),
         )
     }
 
     #[cfg(not(windows))]
     pub fn apply(&mut self, _: bool, _: bool) -> Result<()> {
-        self.status = "??? Windows".into();
+        self.status = "仅 Windows 支持此功能".into();
+        self.initialized = true;
         Ok(())
+    }
+}
+
+fn power_status(system: bool, display: bool) -> &'static str {
+    if display {
+        "已启用显示器常亮（Windows 显示超时已临时调整）"
+    } else if system {
+        "已启用防止电脑休眠"
+    } else {
+        "已关闭"
+    }
+}
+
+#[cfg(test)]
+mod power_status_tests {
+    use super::power_status;
+
+    #[test]
+    fn power_status_text_is_readable_in_each_state() {
+        assert_eq!(power_status(false, false), "已关闭");
+        assert_eq!(power_status(true, false), "已启用防止电脑休眠");
+        assert_eq!(
+            power_status(true, true),
+            "已启用显示器常亮（Windows 显示超时已临时调整）"
+        );
     }
 }
 
@@ -161,7 +186,7 @@ impl PowerRequest {
                 Threading::REASON_CONTEXT,
             },
         };
-        let mut reason: Vec<u16> = "LL???????????????"
+        let mut reason: Vec<u16> = "LL远程正在运行，按设置保持电脑和显示器常亮"
             .encode_utf16()
             .chain(Some(0))
             .collect();
@@ -193,7 +218,7 @@ impl PowerRequest {
 
     fn error() -> AppError {
         let error = std::io::Error::last_os_error();
-        AppError::new(ErrorCode::SystemFailed, format!("Windows ?????????{error}??"))
+        AppError::new(ErrorCode::SystemFailed, format!("Windows 电源请求失败：{error}"))
     }
 }
 

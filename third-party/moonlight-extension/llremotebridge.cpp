@@ -1,4 +1,6 @@
 #include "llremotebridge.h"
+#include "llremoteinputgate.h"
+#include "llannotation.h"
 #include "../streaming/video/decoder.h"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -41,6 +43,9 @@ void respond(QLocalSocket* socket, bool ok) {
     if (ok) {
         response["connected"] = connected.load();
         response["settingsVisible"] = settingsVisible.load();
+        response["viewingSupported"] = true;
+        response["viewing"] = LLRemoteInput::watching.load();
+        response["annotation"] = LLAnnotation::status();
         std::lock_guard<std::mutex> guard(metricsLock);
         response["metrics"] = metrics;
     }
@@ -57,11 +62,13 @@ bool tokenMatches(const QByteArray& expected, const QByteArray& actual) {
 }
 
 void LLRemoteBridge::start() {
+    if (qgetenv("LLREMOTE_ANNOTATION_HOST") == "1") return;
     const QByteArray pipe = qgetenv("LLREMOTE_PIPE_NAME");
     const QByteArray token = qgetenv("LLREMOTE_SESSION_TOKEN");
     if (!pipe.startsWith("LLRemote-") || token.size() != 64) return;
     for (char c : pipe) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) return;
     enabled.store(true);
+    LLRemoteInput::watching.store(qgetenv("LLREMOTE_VIEWING") == "1");
     auto thread = QThread::create([pipe, token] {
         QLocalServer server;
         server.setSocketOptions(QLocalServer::UserAccessOption);
@@ -153,7 +160,7 @@ void LLRemoteBridge::processRequest(const std::function<bool(const QJsonObject&)
 }
 void LLRemoteBridge::setSettingsVisible(bool visible) { settingsVisible.store(visible); }
 
-void LLRemoteBridge::publishMetrics(const _VIDEO_STATS& stats) {
+void LLRemoteBridge::publishMetrics(const _VIDEO_STATS& stats, double bitrateMbps) {
     if (!enabled.load() || !transportConnected.load()) return;
     if (!connected.load() && stats.renderedFrames > 0) {
         connected.store(true);
@@ -165,7 +172,7 @@ void LLRemoteBridge::publishMetrics(const _VIDEO_STATS& stats) {
     }
     QJsonObject data;
     data["fps"] = stats.renderedFps;
-    data["bitrateMbps"] = stats.videoMegabitsPerSec;
+    data["bitrateMbps"] = bitrateMbps;
     uint32_t rtt = 0, variance = 0;
     data["networkMs"] = LiGetEstimatedRttInfo(&rtt, &variance) ? QJsonValue(double(rtt)) : QJsonValue(QJsonValue::Null);
     data["decodeMs"] = stats.decodedFrames ? QJsonValue(double(stats.totalDecodeTimeUs) / stats.decodedFrames / 1000) : QJsonValue(QJsonValue::Null);

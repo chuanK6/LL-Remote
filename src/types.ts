@@ -62,7 +62,14 @@ export interface SessionSnapshot {
   id: string | null; deviceId: string | null; deviceName: string | null; stage: string; attempt: number
   app: string | null; pin: string | null; error: AppError | null; preferences: StreamPreferences | null
   startedAt: string | null; metrics: Metrics; extensionAvailable: boolean; localAcceptancePaused: boolean
+  viewing: boolean
+  annotation: AnnotationState
 }
+export interface AnnotationState {
+  available: boolean; tool: 'pen' | 'pan'; color: string; width: number; zoom: number; strokes: number; message: string | null
+  renderMode?: 'local' | 'captured'
+}
+export interface AnnotationHostStatus { ready: boolean; port: number | null; error: string | null }
 export interface IncomingControl {
   count: number
   startedAt: string | null
@@ -72,11 +79,15 @@ export interface AppSnapshot {
   version: string; portable: boolean; dataDirectory: string; preferences: Preferences; account: Account
   devices: Device[]; history: HistoryEntry[]; sunshine: SunshineStatus; session: SessionSnapshot
   directAcceptance?: DirectAcceptance | null
+  annotationHost?: AnnotationHostStatus
   components: ComponentStatus[]; powerStatus: string; storageWarning: string | null
 }
 export interface DeviceEdit { deviceId: string; displayName: string; favorite: boolean; note: string; wallpaperPath: string | null; resetWallpaper: boolean }
-export interface ConnectRequest { deviceId?: string; peerCode?: string; password?: string; app?: string; address?: string; direct?: boolean }
+export interface ConnectRequest { deviceId?: string; peerCode?: string; password?: string; app?: string; address?: string; direct?: boolean; viewing?: boolean }
 export type SessionPatch =
+  | { kind: 'annotation'; action: 'pen' | 'pan' | 'clear' | 'undo' | 'retry'; color?: string; width?: number }
+  | { kind: 'view'; action: 'zoomIn' | 'zoomOut' | 'reset' }
+  | { kind: 'viewing'; enabled: boolean }
   | { kind: 'resolution'; width: number; height: number }
   | { kind: 'bitrate'; bitrateKbps: number }
   | { kind: 'fps'; fps: number }
@@ -88,5 +99,6 @@ export interface Diagnostic { name: string; status: string; detail: string }
 export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true })
 export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
-export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false })
+export const defaultAnnotation = (): AnnotationState => ({ available: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
+export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation() })
 export const emptySnapshot = (): AppSnapshot => ({ version, portable: false, dataDirectory: '', preferences: defaultPreferences(), account: { username: null, authenticated: false, quotaMinutes: null, quotaState: 'unknown', updatedAt: null, localCode: null, localName: null, localVpnAddress: null, serverRunning: false, protocolSupported: false }, devices: [], history: [], sunshine: { running: false, ready: false, accountInitialized: false, accountUsername: null, credentialValid: false, external: false, port: 47990, locale: 'zh', apps: [], pendingPairings: [], config: { outputName: '', audioSink: '', adapterName: '' } }, session: emptySession(), components: [], powerStatus: '正在检查', storageWarning: null })

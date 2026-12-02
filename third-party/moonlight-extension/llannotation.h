@@ -1,0 +1,20 @@
+#pragma once
+#include <QJsonObject>
+#include <cstdint>
+#include "SDL_compat.h"
+class NvComputer;
+namespace Overlay { class OverlayManager; }
+
+namespace LLAnnotation {
+constexpr int EventCode = 0x4c50;
+void startSession(NvComputer* computer, SDL_Window* window, int width, int height);
+void stopSession();
+void viewingChanged(bool enabled);
+QJsonObject status();
+bool apply(const QJsonObject& patch, SDL_Window* window, Overlay::OverlayManager& overlay);
+bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayManager& overlay);
+void redraw();
+void refresh(SDL_Window* window, Overlay::OverlayManager& overlay);
+uint64_t viewRevision();
+void transformVideoRects(SDL_Rect* source, SDL_Rect* destination, int width, int height);
+}

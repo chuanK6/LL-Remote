@@ -78,6 +78,17 @@ pub fn stream_args(
     ])
 }
 
+fn annotation_endpoint(address: &str) -> Result<Value> {
+    let (host, port) = super::sunshine::validate_address(address)?;
+    // URL parsing preserves brackets for an IPv6 host; QSslSocket expects the
+    // host without them. Keep the validated LL route even if Moonlight finds LAN.
+    let host = host
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(&host);
+    Ok(json!({"address": host, "httpPort": port}))
+}
+
 pub enum AppList {
     Paired(Vec<PublishedApp>),
     NeedsPairing,
@@ -150,7 +161,12 @@ impl MoonlightAdapter {
             .kill_on_drop(true);
         tokio::select! { _ = cancel.cancelled() => Err(AppError::new(ErrorCode::Canceled, "连接已取消。")), value = tokio::time::timeout(limit, process.output()) => value.map_err(|_| AppError::new(ErrorCode::Timeout, "Moonlight 响应超时。"))?.map_err(|_| AppError::new(ErrorCode::StreamFailed, "Moonlight 无法启动，请检查随包依赖。")) }
     }
-    pub async fn list_apps(&self, address: &str, host_uuid: Option<&str>, cancel: &CancellationToken) -> Result<AppList> {
+    pub async fn list_apps(
+        &self,
+        address: &str,
+        host_uuid: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<AppList> {
         super::sunshine::validate_address(address)?;
         let output = self
             .cli(
@@ -193,15 +209,29 @@ impl MoonlightAdapter {
                 } else if error.contains("failed to connect to ")
                     || error.contains("request timed out")
                 {
-                    ("timeout", ErrorCode::Timeout, "Moonlight 等待对方 Sunshine 响应超时，请检查被控端 Sunshine 和组网连接。")
+                    (
+                        "timeout",
+                        ErrorCode::Timeout,
+                        "Moonlight 等待对方 Sunshine 响应超时，请检查被控端 Sunshine 和组网连接。",
+                    )
                 } else if error.contains("connection refused") {
-                    ("refused", ErrorCode::NetworkFailed, "对方拒绝了 Moonlight 的连接，请检查被控端 Sunshine 是否仍在运行。")
-                } else if error.contains("invalid applist xml")
-                    || error.contains("malformed xml")
-                {
-                    ("invalid_response", ErrorCode::StreamFailed, "Sunshine 返回的应用列表格式无效，请检查被控端的 Sunshine 日志。")
+                    (
+                        "refused",
+                        ErrorCode::NetworkFailed,
+                        "对方拒绝了 Moonlight 的连接，请检查被控端 Sunshine 是否仍在运行。",
+                    )
+                } else if error.contains("invalid applist xml") || error.contains("malformed xml") {
+                    (
+                        "invalid_response",
+                        ErrorCode::StreamFailed,
+                        "Sunshine 返回的应用列表格式无效，请检查被控端的 Sunshine 日志。",
+                    )
                 } else {
-                    ("unknown", ErrorCode::StreamFailed, "Moonlight 无法读取远程应用，请检查主机与配对状态。")
+                    (
+                        "unknown",
+                        ErrorCode::StreamFailed,
+                        "Moonlight 无法读取远程应用，请检查主机与配对状态。",
+                    )
                 };
                 tracing::warn!(reason, exit_code = ?output.status.code(), "Moonlight could not list remote applications");
                 Err(AppError::new(code, message))
@@ -232,7 +262,13 @@ impl MoonlightAdapter {
             )),
         }
     }
-    pub async fn pair(&self, address: &str, host_uuid: Option<&str>, pin: &str, cancel: &CancellationToken) -> Result<()> {
+    pub async fn pair(
+        &self,
+        address: &str,
+        host_uuid: Option<&str>,
+        pin: &str,
+        cancel: &CancellationToken,
+    ) -> Result<()> {
         super::sunshine::validate_address(address)?;
         if pin.len() != 4 || !pin.bytes().all(|b| b.is_ascii_digit()) {
             return Err(AppError::new(ErrorCode::InvalidInput, "配对 PIN 无效。"));
@@ -262,6 +298,7 @@ impl MoonlightAdapter {
         pipe_name: &str,
         token: &str,
         shortcuts: &Shortcuts,
+        viewing: bool,
     ) -> Result<StreamProcess> {
         let executable = self.paths.executable(&self.paths.manifest.moonlight)?;
         let mut process = command(&executable, executable.parent().unwrap());
@@ -273,8 +310,13 @@ impl MoonlightAdapter {
             .args(stream_args(address, app, preferences)?)
             .env("LLREMOTE_EXACT_ADDRESS", "stream")
             .env("LLREMOTE_TARGET_UUID", host_uuid.unwrap_or_default())
+            .env(
+                "LLREMOTE_ANNOTATION_ENDPOINT",
+                serde_json::to_string(&annotation_endpoint(address)?)?,
+            )
             .env("LLREMOTE_PIPE_NAME", pipe_name)
             .env("LLREMOTE_SESSION_TOKEN", token)
+            .env("LLREMOTE_VIEWING", if viewing { "1" } else { "0" })
             .env("LLREMOTE_SHORTCUTS", serde_json::to_string(shortcuts)?)
             .env("LLREMOTE_AUDIO_DEVICE", &preferences.audio_device)
             .env("LLREMOTE_AUDIO_VOLUME", preferences.volume.to_string())
@@ -300,15 +342,23 @@ impl MoonlightAdapter {
                 while let Ok(Some(line)) = reader.next_line().await {
                     match line.as_str() {
                         "LLREMOTE_STREAM_READY" => ready.store(true, Ordering::SeqCst),
-                        "LLREMOTE_SHORTCUT_DISCONNECT" => { let _ = shortcut_sender.try_send(ShortcutAction::Disconnect); }
-                        "LLREMOTE_SHORTCUT_DISPLAY" => { let _ = shortcut_sender.try_send(ShortcutAction::Display); }
+                        "LLREMOTE_SHORTCUT_DISCONNECT" => {
+                            let _ = shortcut_sender.try_send(ShortcutAction::Disconnect);
+                        }
+                        "LLREMOTE_SHORTCUT_DISPLAY" => {
+                            let _ = shortcut_sender.try_send(ShortcutAction::Display);
+                        }
                         _ => {}
                     }
                     // Never forward native stdout or request data to the app log.
                 }
             });
         }
-        Ok(StreamProcess { child, verified, shortcut_events })
+        Ok(StreamProcess {
+            child,
+            verified,
+            shortcut_events,
+        })
     }
     pub fn open_settings(&self) -> Result<Option<String>> {
         let executable = self.paths.executable(&self.paths.manifest.moonlight)?;
@@ -430,6 +480,36 @@ impl MoonlightAdapter {
 mod tests {
     use super::*;
     use crate::model::SessionPatch;
+
+    #[test]
+    fn annotation_endpoint_keeps_ll_route_and_http_port() {
+        assert_eq!(
+            annotation_endpoint("10.6.22.1").unwrap(),
+            json!({"address":"10.6.22.1","httpPort":47989})
+        );
+        assert_eq!(
+            annotation_endpoint("192.168.1.42:50000").unwrap(),
+            json!({"address":"192.168.1.42","httpPort":50000})
+        );
+        assert_eq!(
+            annotation_endpoint("[2001:db8::1]:50000").unwrap(),
+            json!({"address":"2001:db8::1","httpPort":50000})
+        );
+        assert_eq!(
+            annotation_endpoint("2001:db8::1").unwrap(),
+            json!({"address":"2001:db8::1","httpPort":47989})
+        );
+        assert!(annotation_endpoint("host.invalid/other").is_err());
+    }
+
+    #[test]
+    fn reads_live_bitrate_from_moonlight_metrics() {
+        let metrics = MoonlightAdapter::metrics(&json!({
+            "metrics": { "bitrateMbps": 23.7 }
+        }));
+        assert_eq!(metrics.bitrate_mbps, Some(23.7));
+    }
+
     #[test]
     fn independent_changes_always_pass_full_quality_snapshot() {
         let original = StreamPreferences {

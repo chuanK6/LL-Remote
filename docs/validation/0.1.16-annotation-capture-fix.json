@@ -1,0 +1,80 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Local v0.1.16 annotation capture compatibility release updated; affected host/two-machine retest pending",
+  "userReported": "Windows could not exclude the annotation layer from capture, so the annotation service did not start",
+  "diagnosis": "The previous implementation treated any SetWindowDisplayAffinity failure as a hard startup failure. Local native Qt tests can apply and read back 0x11, so the user's exact Windows/graphics rejection is not reproduced and the original error code was not recorded.",
+  "changes": [
+    "Start with a 1x1 pen window, apply display exclusion and verify the actual affinity; expand only when drawing.",
+    "If exclusion is unavailable, reset the window to ordinary capture and negotiate renderMode=captured over the authenticated channel; the client uses strokes already in the streamed desktop and suppresses the duplicate local pen overlay.",
+    "Do not accept WDA_MONITOR as true exclusion. Reject only invalid windows or failure to restore normal capture, preserving numeric Windows error codes.",
+    "Log the numeric reason for compatibility fallback without forwarding arbitrary native output. Keep pairing, input isolation and user data unchanged."
+  ],
+  "validation": {
+    "nativeWindowAndPolicyProbe": {
+      "command": "node scripts/probe-annotation-window.mjs",
+      "result": "passed",
+      "scope": "Own temporary empty, noninteractive Qt/native windows; no Sunshine, network streaming or user-data changes",
+      "dwmComposed": true,
+      "localApiError": 0,
+      "localCaptureMode": "local",
+      "affinityAfterExpansion": 17,
+      "simulatedUnsupportedApiFallback": true,
+      "olderWindowsBlackoutPrevention": true,
+      "unsafeResetRejected": true
+    },
+    "nativeTlsProtocolTests": {
+      "command": "node scripts/test-annotation.mjs",
+      "result": "passed",
+      "newCoverage": "Both local and captured render-mode advertisements; existing pairing/UUID/replay/ownership checks retained"
+    },
+    "frontendTargetedTests": {
+      "command": "npx vitest run tests/unit/session-viewing.test.ts",
+      "result": "passed",
+      "passed": 5,
+      "failed": 0
+    },
+    "rustErrorCodeTest": {
+      "command": "npm run rust:test -- capture_errors_keep_numeric",
+      "result": "passed",
+      "passed": 1,
+      "failed": 0
+    },
+    "moonlightCppRelease": "passed",
+    "nativeReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed"
+    },
+    "bundleVerification": {
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "localReleaseUpdated": true,
+    "userDataModified": false,
+    "realTwoMachineStreamTest": false,
+    "githubUpdated": false,
+    "frontendProductionBuild": "passed",
+    "releasePreservation": {
+      "copiedFiles": 1632,
+      "preservedFiles": 355,
+      "allPreservedHashesUnchanged": true,
+      "userDataCopied": false
+    }
+  },
+  "acceptancePending": [
+    "Retest the affected host with both complete updated packages: annotation service should start when exclusion is unavailable.",
+    "Confirm ordinary Sunshine capture contains the transparent host pen window, both screens show the same strokes, and the client does not duplicate them.",
+    "Confirm pen, undo/clear, zoom/pan/reset, normal-mode switching and disconnect cleanup in the affected Windows/graphics environment."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "07F786EDA7A78902264C1CAC0695176F4C01CC4BBC8CDBD17EC5B11E6D86D83D"
+  }
+}

@@ -1,8 +1,24 @@
 # LL远程工作区约定
 
+2026-12-02 · 0.1.17 发布整理：用户在最终标注路由修正后确认「目前挺完美的，可以使用」，明确要求先完成构建、再上传 GitHub 公开发布、更新说明并清理临时产物，同时更新本机。验收对象是当前 0.1.16 功能代码/EXE；0.1.17 统一 npm/Tauri/Rust/锁文件版本重新构建，主程序字节不同，Moonlight/其他内核及依赖不升级。用户没有提供逐项操作/网络/硬件矩阵，不据此扩展宣称所有场景均已验收。当前版本 0.1.17，README/CHANGELOG/交接已整理，最新验证与发布回执见 `docs/validation/0.1.17.json`、`docs/releases/0.1.17-publication.json`，使用见 `docs/releases/0.1.17.md`。本机目录升级保留整份 Data、配置、DPAPI 和配对；干净 ZIP 的 Data 为空。旧公开版本/标签保留，资产原始英文文件名及空 label。临时打包/上传只使用 `.work/package-current`，完成后用清理脚本删除。
+
+2026-12-02 修正皎月连标注路由：保持用户真实观看连接后，只读看到 Moonlight 的标注 SYN 发向其自动发现的 LAN 地址，而本次 LL 请求及被控标注绑定是组网地址。组网 TCP48020 可连通（约47ms），LAN 同端口超时，确认地址不匹配。`spawn_stream` 传入经既有校验的 `LLREMOTE_ANNOTATION_ENDPOINT`（address/httpPort），`llannotation.cpp` 优先使用它，保留原证书 DER 与 UUID 验证，不增加 LAN 防火墙开放。控制端重编 Moonlight/主程序；服务端协议和绑定不改。生产客户端回归故意设置另一发现地址，仍从 LL 路由认证/回显笔迹；错证书与非法目标拒绝，IPv6/自定义端口验证通过。最新交付和实际用户复测见 `docs/validation/0.1.16-annotation-route-fix.json`，Data/配置/配对保留，不发布 GitHub。
+
+2026-12-02 悬浮球标注连接进度修正：用户确认是悬浮球一直显示「正在准备标注连接…」，使用皎月连且两端已更新。控制端现在区分 TCP、证书握手、服务确认，10 秒无进展给固定错误和标注端口/数字网络码，自动重试期间保留失败，悬浮球增加「重连标注」；不重启普通串流。真实生产 client/network 与 LLRemoteBridge status 管道在隔离 TLS/SDL dummy 中验证，暂停主 Qt 事件循环仍可就绪，笔迹往返、正常/观看循环、重连、拒绝端口、TLS 超时通过。新测试复现退出时 heap corruption，修复 client 退出事件循环后的 socket 回调捕获和 Server 子 socket 在成员析构后回调。此次重编 Moonlight/主程序并更新匹配源码包；实际用户皎月连连接仍需新版复测，不能把隔离管道测试写成已修好跨机连接。见 `docs/validation/0.1.16-annotation-connection-progress.json`；Data/配置/配对保留，不发布 GitHub。
+
+2026-12-02 标注脚本路径修正：用户再次报告「规则调整」失败；用程序实际的 `\\?\` 路径调用复现 PowerShell 5 在 `Join-Path $PSScriptRoot` 导入依赖时抛错、未返回 JSON。脚本在入口 try 内将脚本目录和 StateFile 转为普通文件系统路径，使用 Path.Combine 导入；普通/扩展路径、中文空格真实 -File 入口以及扩展 Data 路径的事务应用/恢复新增回归。只更新脚本、文档和 ZIP，主程序/内核不重编，当前运行目录已更新。用户已确认「标注服务已启动，错误消失」，只读检查可见 schema=1 恢复记录及有效 TCP48020 放行；双端笔迹和真实关闭恢复未提供验收，不扩大结论。见 `docs/validation/0.1.16-annotation-script-path-fix.json`。保留标注和观看，Data/配置/配对保留，GitHub 不更新。上一轮模拟测试替换了导入语句，未覆盖实际 -File 入口，不能用其通过结论替代此次实测。
+
+2026-12-02 修正标注防火墙失败及接受控制页面周期性跳动：本机只读检查找到当前 Moonlight 的 Public TCP/UDP 默认阻止规则；按实际网卡配置匹配，仅对默认 TCP 全端口阻止临时排除标注端口，其他端口和 UDP 保持原阻止，专属放行仍限制程序/地址/接口。事务记录保存在 Data/annotation-firewall.json，失败/停止/下次启动恢复，保留用户后续端口编辑；自定义和组织阻止不改。同一启动或清理失败不再每 4 秒反复执行，错误保持稳定，协助和直连页增加「重试标注」；地址/端口/证书变化或接受控制关开可再试。定向测试、只读规则计划、构建和本机交付见 `docs/validation/0.1.16-annotation-firewall-fix.json`；真实双端及 live 防火墙应用/恢复待验，保留 Data/config，GitHub 不更新。
+
 ## 接手入口
 
-当前版本为 0.1.16。2026-11-28 用户确认最新修订可以保持不熄屏，授权更新 GitHub 源码及 v0.1.16 附件，版本保持不变。开启常亮时保留持续电源请求，并把当前 Windows 电源计划的普通空闲和锁屏显示超时临时设为「从不」，关闭常亮或完全退出时恢复原值；异常结束时下次启动会尝试恢复。此次沿用用户确认的 EXE，不重新构建或运行功能测试。用户未提供锁屏、超时恢复或首次串流逐项结果，相关场景仍待验。保留既有 Data、配置和配对。本机修订见 `docs/validation/0.1.16-display-timeouts.json`，最新发布回执见 `docs/releases/0.1.16-display-publication.json`，使用和已知问题见 `docs/releases/0.1.16.md`。先阅读：
+2026-12-02 修正标注因 Windows 无法排除采集而拒绝启动：先在小窗口设置并读回排除状态，接口拒绝时恢复普通采集，协商 `renderMode=captured`，控制端停止重复绘制。不能将旧系统的 `WDA_MONITOR` 当作排除成功，避免整屏黑色；仅在窗口无效/无法恢复状态时拒绝并保留错误码。定向协议、原生窗口/兼容策略、Rust 错误码和前端验证及交付见 `docs/validation/0.1.16-annotation-capture-fix.json`。本机不能复现用户环境的 API 拒绝，兼容笔迹实际双端效果待用户复测；保留 Data/config，不发布 GitHub。
+
+2026-12-02 继续实现双方可见标注及画面浏览：观看悬浮球增加画笔、六色、线宽、撤销/清空，50%–600% 缩放、滚轮、拖拽、还原；退出观看、断线和内部重连清除本次笔迹。两端需更新完整包并运行 LL 接受控制，复用 Sunshine/Moonlight 配对证书认证，标注 TCP 端口为串流 HTTP +31（默认48020），公网需额外转发。被控端使用点击穿透且排除采集的透明窗口，控制端直接在 D3D11/DXVA2/SDL 渲染层绘制。仅笔迹消息，不注入 OS 输入；自有助手和防火墙规则按生命周期清理。实际验证与待验见 `docs/validation/0.1.16-annotation.json`，使用和实现见 `docs/观看模式与标注方案.md`。真实双端及桌面窗口尚待验，不发布 GitHub。
+
+2026-12-02 本机同版本新增观看模式：设备详情「输入与声音」右侧入口直连观看桌面，悬浮球可即时切换正常/观看；键盘、鼠标、触摸、手柄及粘贴文本在 Moonlight 事件与发包层拦截，观看仍可使用悬浮球。仅会话保存模式，画质内部重连继承，新连接默认正常。定向测试、构建、交付与待验见 `docs/validation/0.1.16-viewing-mode.json`；双方可见画笔、缩放/拖拽/还原本轮只完成可行性评估，尚未实现，方案见 `docs/观看模式与标注方案.md`。保留 Data/config，不运行桌面真实串流，不更新 GitHub。
+
+当前版本为 0.1.16。2026-12-02 修正设置页电源状态显示问号，以及性能监测实时码率恒为 0：状态文案恢复为中文并以独立初始化标记替代问号哨兵；Moonlight 码率改读实际带宽追踪器。Rust 定向测试、Moonlight C++ 发布编译、主程序 Release 构建及便携包资源校验通过。本机 release 已更新并保留原 Data 与 config；未运行桌面/真实串流测试，也未发布 GitHub。记录见 `docs/validation/0.1.16-power-status-bitrate-fix.json`。此前 2026-11-28 显示常亮修订已确认有效并发布，保留持续电源请求及 Windows 显示超时临时调整/恢复行为；锁屏、关闭/退出恢复和首次串流场景仍待验。最新公开发布回执见 `docs/releases/0.1.16-display-publication.json`，使用和已知问题见 `docs/releases/0.1.16.md`。先阅读：
 
 1. `docs/项目总结.md`
 2. `docs/AI接手指南.md`

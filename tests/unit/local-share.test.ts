@@ -13,7 +13,7 @@ import AppsPage from '../../src/pages/AppsPage.vue'
 vi.mock('../../src/bridge', () => ({
   native: true,
   bridge: {
-    localServerPasswords: vi.fn(), acceptControl: vi.fn(), connect: vi.fn(),
+    localServerPasswords: vi.fn(), acceptControl: vi.fn(), connect: vi.fn(), retryAnnotationHost: vi.fn(),
     openAdvanced: vi.fn(), savePreferences: vi.fn(), saveStream: vi.fn(),
     sunshineSettings: vi.fn(), sunshineControl: vi.fn(), sunshinePair: vi.fn(),
   },
@@ -54,7 +54,7 @@ function passwordInputSnapshot(username: string) {
   return snapshot
 }
 
-async function render(path: string, snapshot: AppSnapshot) {
+async function render(path: string, snapshot: AppSnapshot, attach = false) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const app = useAppStore()
@@ -65,12 +65,59 @@ async function render(path: string, snapshot: AppSnapshot) {
   })
   await router.push(path)
   await router.isReady()
-  wrapper = mount(path.startsWith('/app/') ? AppsPage : AssistPage, { global: { plugins: [pinia, router] } })
+  wrapper = mount(path.startsWith('/app/') ? AppsPage : AssistPage, { ...(attach ? { attachTo: document.body } : {}), global: { plugins: [pinia, router] } })
   await flushPromises()
   return { app, page: wrapper, pinia, router }
 }
 
 describe('本机协助信息分享', () => {
+  it('接受控制期间连续快照保持标注提示、密码显示、焦点和滚动位置', async () => {
+    const snapshot = sharingSnapshot()
+    snapshot.annotationHost = { ready: false, port: 48020, error: '测试标注规则失败' }
+    const { app, page } = await render('/assist', snapshot, true)
+    await page.get('[aria-label="显示当前连接密码"]').trigger('click')
+    const field = page.get<HTMLInputElement>('[aria-label="当前本机连接密码"]')
+    field.element.focus()
+    page.element.scrollTop = 80
+    const warning = page.get('.annotation-notice').element
+    for (let tick = 0; tick < 8; tick++) {
+      const update = structuredClone(snapshot)
+      update.account.updatedAt = `2026-12-02T12:00:${tick.toString().padStart(2, '0')}Z`
+      app.apply(update)
+      await flushPromises()
+      expect(page.get('.annotation-notice').element).toBe(warning)
+      expect(page.get<HTMLInputElement>('[aria-label="当前本机连接密码"]').element).toBe(field.element)
+      expect(field.attributes('type')).toBe('text')
+      expect(document.activeElement).toBe(field.element)
+      expect(page.element.scrollTop).toBe(80)
+      expect(app.loading).toBe(false)
+    }
+    expect(bridge.localServerPasswords).toHaveBeenCalledTimes(1)
+  })
+
+  it('显式重试只调用标注命令，完成前保留原错误并防止重复提交', async () => {
+    const snapshot = sharingSnapshot()
+    snapshot.annotationHost = { ready: false, port: 48020, error: '测试标注规则失败' }
+    const { app, page } = await render('/assist', snapshot)
+    let finish!: (value: AppSnapshot) => void
+    vi.mocked(bridge.retryAnnotationHost).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const retry = page.get('.annotation-notice button')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(page.get('.annotation-notice').text()).toContain('测试标注规则失败')
+    expect(retry.attributes('disabled')).toBeDefined()
+    await retry.trigger('click')
+    expect(bridge.retryAnnotationHost).toHaveBeenCalledTimes(1)
+    expect(bridge.acceptControl).not.toHaveBeenCalled()
+    expect(bridge.sunshineControl).not.toHaveBeenCalled()
+    const recovered = structuredClone(snapshot)
+    recovered.annotationHost = { ready: true, port: 48020, error: null }
+    finish(recovered)
+    await flushPromises()
+    expect(page.find('.annotation-notice').exists()).toBe(false)
+    expect(app.snapshot.preferences.acceptControl).toBe(true)
+  })
+
   it('首次登录和同账号短暂认证变化保留未提交密码', async () => {
     const snapshot = passwordInputSnapshot('account-a')
     snapshot.account.authenticated = false

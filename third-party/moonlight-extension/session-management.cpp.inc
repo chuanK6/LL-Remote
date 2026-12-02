@@ -16,6 +16,16 @@ bool Session::llRemoteRequest(const QJsonObject& request)
     const auto patch = payload["patch"].toObject();
     const auto preferences = payload["preferences"].toObject();
     const auto kind = patch["kind"].toString();
+    if (kind == "viewing") {
+        if (!patch["enabled"].isBool()) return false;
+        m_InputHandler->llRemoteSetViewing(patch["enabled"].toBool());
+        LLAnnotation::viewingChanged(patch["enabled"].toBool());
+        LLAnnotation::refresh(m_Window, m_OverlayManager);
+        return true;
+    }
+    if (kind == "annotation" || kind == "view") {
+        return LLAnnotation::apply(patch, m_Window, m_OverlayManager);
+    }
     if (kind == "shortcuts") {
         m_InputHandler->llRemoteSetShortcuts(payload["shortcuts"].toObject());
         return true;

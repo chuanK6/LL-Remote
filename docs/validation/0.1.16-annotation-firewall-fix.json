@@ -1,0 +1,120 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Local v0.1.16 directory and clean ZIP updated; live firewall lifecycle and affected host/two-machine retest pending",
+  "userReported": [
+    "Annotation access rules failed with generic Windows firewall policy warning",
+    "Enabling acceptance causes visible page churn every few seconds"
+  ],
+  "diagnosis": [
+    "Read-only local inspection found ungrouped default Moonlight Public TCP Any-port and UDP Any-port inbound blocks for the exact current release executable. No dedicated annotation allow was present.",
+    "Previous checks ignored the selected interface network profile.",
+    "Every 4-second background tick could relaunch a failed helper and temporarily clear its error, causing status/layout/focus churn; frontend background refresh itself does not set loading or reload the route."
+  ],
+  "changes": [
+    "Match selected interface/profile; temporarily exclude only the annotation port from recognized local Moonlight TCP Any-port prompt blocks. Preserve UDP, all other ports, custom and GPO blocks. Dedicated allow remains scoped to exact program/address/interface.",
+    "Persist original and changed port lists in Data/annotation-firewall.json and .pending before mutation. Restore on failure/stop/startup and before rescan on reapply; preserve later user port changes.",
+    "Suppress the same failed helper startup and repeated cleanup until explicit retry, configuration change or acceptance cycle. Preserve errors until success.",
+    "Add main-window-only retry_annotation_host under administrative lock and shared retry notice in Assist/Direct pages; retry annotation only.",
+    "Map fixed error codes/phases and numeric HRESULT/native codes without forwarding private native text. Pass required firewall StateFile from runtime.",
+    "Serialize startup firewall recovery with helper lifecycle and preserve a live helper lease if acceptance started first."
+  ],
+  "validation": {
+    "powershellAstAndMockedRules": {
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-annotation-firewall.ps1",
+      "result": "passed",
+      "cases": 11,
+      "realFirewallMutations": 0,
+      "coverage": [
+        "TCP-only exception",
+        "UDP preservation",
+        "profile matching",
+        "custom/GPO/explicit-port rejection",
+        "scoped allow",
+        "restore",
+        "later user edits",
+        "rollback",
+        "reapply and interrupted journal recovery",
+        "port boundaries",
+        "IPv4/IPv6 subnet and address ranges",
+        "explicit all-program blockers"
+      ]
+    },
+    "localReadOnlyPlan": {
+      "result": "passed",
+      "dryRun": true,
+      "profile": "Public",
+      "promptBlockExceptions": 1,
+      "annotationPort": 48020,
+      "realFirewallMutations": 0
+    },
+    "frontendTypeCheck": {
+      "command": "npm run check",
+      "result": "passed"
+    },
+    "frontendTargetedTests": {
+      "command": "npx vitest run tests/unit/local-share.test.ts tests/unit/session-viewing.test.ts tests/unit/device-connection.test.ts",
+      "result": "passed",
+      "passed": 35,
+      "failed": 0,
+      "scope": "Vue with mocked bridge; repeated snapshots preserve warning, password display, focus and scroll. Explicit retry retains warning, prevents duplicate submit and does not restart acceptance/streaming services."
+    },
+    "rustTargetedTests": {
+      "command": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml annotation::capture_tests -- --nocapture",
+      "result": "passed",
+      "passed": 4,
+      "failed": 0,
+      "scope": "Failed startup/cleanup gates and localized/redacted capture/firewall diagnostics."
+    },
+    "nativeReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed"
+    },
+    "frontendProductionBuild": "passed",
+    "moonlightRebuilt": false,
+    "dependenciesOrKernelsUpgraded": false,
+    "workspaceStyleChecks": {
+      "scopedAnnotationRustfmt": "passed",
+      "wholeWorkspaceFmt": "Existing unrelated formatting differences remain; only annotation.rs was formatted",
+      "wholeDiffCheck": "Existing generated Moonlight patch blank context lines trigger trailing-space diagnostics; patch not changed in this task",
+      "scopedDiffCheck": "passed for files changed in this task"
+    },
+    "bundleVerification": {
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "localReleaseUpdated": true,
+    "existingUserFilesModified": false,
+    "liveFirewallApplyRestoreTest": false,
+    "desktopOrRealTwoMachineStreamTest": false,
+    "githubUpdated": false,
+    "releasePreservation": {
+      "copiedFiles": 1634,
+      "preservedFiles": 359,
+      "allPreservedHashesUnchanged": true,
+      "userDataCopied": false
+    },
+    "finalNativeBuild": {
+      "command": "node scripts/cargo.mjs build --release --manifest-path src-tauri/Cargo.toml",
+      "result": "passed",
+      "scope": "Refresh final Rust source after startup-recovery serialization; use already-built frontend assets."
+    }
+  },
+  "acceptancePending": [
+    "Run updated host acceptance: the default TCP prompt block should allow annotation on selected interface and stop should restore original port list.",
+    "Verify stable acceptance page and actionable warning/retry under a real failing policy.",
+    "Confirm actual bidirectional strokes, capture compatibility, zoom/pan/reset, switching modes and disconnect cleanup with both updated packages.",
+    "Retest custom/GPO policies and real lifecycle recovery without overwriting subsequent user rule edits."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77"
+  }
+}

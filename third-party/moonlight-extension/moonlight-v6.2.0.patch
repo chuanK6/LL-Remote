@@ -1,5 +1,5 @@
 diff --git a/app/app.pro b/app/app.pro
-index 1c0661b..62ac905 100644
+index 1c0661b..eea3810 100644
 --- a/app/app.pro
 +++ b/app/app.pro
 @@ -165,6 +165,9 @@ macx {
@@ -21,6 +21,14 @@ index 1c0661b..62ac905 100644
  }
  macx {
      # Create Info.plist in object dir with the correct version string
+@@ -580,3 +583,7 @@ macx {
+ 
+ VERSION = "$$cat(version.txt)"
+ DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"
++
++# LLRemote shared annotation sources
++SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp
++HEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h
 diff --git a/app/backend/computermanager.cpp b/app/backend/computermanager.cpp
 index 96177da..2412273 100644
 --- a/app/backend/computermanager.cpp
@@ -176,18 +184,19 @@ index 574098a..1b1d850 100644
      emit errorTimeout();
  }
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d7..8f22fb3 100644
+index 2b701d7..c30b01d 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
-@@ -45,6 +45,7 @@
+@@ -45,6 +45,8 @@
  #include "cli/pair.h"
  #include "cli/commandlineparser.h"
  #include "path.h"
 +#include "llremote/llremotebridge.h"
++#include "llremote/llannotationhost.h"
  #include "utils.h"
  #include "gui/computermodel.h"
  #include "gui/appmodel.h"
-@@ -420,6 +421,14 @@ void configureSignalHandlers()
+@@ -420,6 +422,14 @@ void configureSignalHandlers()
  
  int main(int argc, char *argv[])
  {
@@ -202,7 +211,7 @@ index 2b701d7..8f22fb3 100644
      SDL_SetMainReady();
  
      // Set the app version for the QCommandLineParser's showVersion() command
-@@ -432,7 +441,15 @@ int main(int argc, char *argv[])
+@@ -432,7 +442,15 @@ int main(int argc, char *argv[])
      QCoreApplication::setOrganizationDomain("moonlight-stream.com");
      QCoreApplication::setApplicationName("Moonlight");
  
@@ -219,15 +228,16 @@ index 2b701d7..8f22fb3 100644
          QSettings::setDefaultFormat(QSettings::IniFormat);
          QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::currentPath());
          QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, QDir::currentPath());
-@@ -754,6 +771,7 @@ int main(int argc, char *argv[])
+@@ -754,6 +772,8 @@ int main(int argc, char *argv[])
      }
  
      QGuiApplication app(argc, argv);
 +    LLRemoteBridge::start();
++    if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();
  
  #ifdef Q_OS_DARWIN
      // macOS defaults "Keyboard navigation" to text fields and lists only, which
-@@ -986,10 +1004,11 @@ int main(int argc, char *argv[])
+@@ -986,10 +1006,11 @@ int main(int argc, char *argv[])
      QQmlApplicationEngine engine;
      QString initialView;
      bool hasGUI = true;
@@ -240,7 +250,7 @@ index 2b701d7..8f22fb3 100644
          break;
      case GlobalCommandLineParser::StreamRequested:
          {
-@@ -1019,6 +1038,13 @@ int main(int argc, char *argv[])
+@@ -1019,6 +1040,13 @@ int main(int argc, char *argv[])
              pairParser.parse(app.arguments());
              auto launcher = new CliPair::Launcher(pairParser.getHost(), pairParser.getPredefinedPin(), &app);
              engine.rootContext()->setContextProperty("launcher", launcher);
@@ -254,7 +264,7 @@ index 2b701d7..8f22fb3 100644
              break;
          }
      case GlobalCommandLineParser::ListRequested:
-@@ -1026,7 +1052,8 @@ int main(int argc, char *argv[])
+@@ -1026,7 +1054,8 @@ int main(int argc, char *argv[])
              ListCommandLineParser listParser;
              listParser.parse(app.arguments());
              auto launcher = new CliListApps::Launcher(listParser.getHost(), listParser, &app);
@@ -264,7 +274,7 @@ index 2b701d7..8f22fb3 100644
              hasGUI = false;
              break;
          }
-@@ -1034,12 +1061,13 @@ int main(int argc, char *argv[])
+@@ -1034,12 +1063,13 @@ int main(int argc, char *argv[])
  
      if (hasGUI) {
          engine.rootContext()->setContextProperty("initialView", initialView);
@@ -279,7 +289,7 @@ index 2b701d7..8f22fb3 100644
      }
  
      int err = app.exec();
-@@ -1047,6 +1075,9 @@ int main(int argc, char *argv[])
+@@ -1047,6 +1077,9 @@ int main(int argc, char *argv[])
      // Give worker tasks time to properly exit. Fixes PendingQuitTask
      // sometimes freezing and blocking process exit.
      QThreadPool::globalInstance()->waitForDone(30000);
@@ -332,11 +342,74 @@ index 9ce494a..55fe7b2 100644
      if (m_AudioDevice == 0) {
          SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                       "Failed to open audio device: %s",
+diff --git a/app/streaming/input/abstouch.cpp b/app/streaming/input/abstouch.cpp
+index 0fe6dac..83ff979 100644
+--- a/app/streaming/input/abstouch.cpp
++++ b/app/streaming/input/abstouch.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
++#include "../../llremote/llremoteinput.h"
+ #include <SDL_syswm.h>
+ #include "streaming/streamutils.h"
+ 
+diff --git a/app/streaming/input/gamepad.cpp b/app/streaming/input/gamepad.cpp
+index b649971..4f85b0d 100644
+--- a/app/streaming/input/gamepad.cpp
++++ b/app/streaming/input/gamepad.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
++#include "../../llremote/llremoteinput.h"
+ #include "settings/mappingmanager.h"
+ #include "utils.h"
+ 
+@@ -211,6 +212,7 @@ static void updateTriggerAxis(unsigned char& value, unsigned char newValue, bool
+ 
+ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     SDL_JoystickID gameControllerId = event->which;
+     GamepadState* state = findStateForGamepad(gameControllerId);
+     if (state == NULL) {
+@@ -276,6 +278,7 @@ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
+ 
+ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     if (event->button >= SDL_arraysize(k_ButtonMap)) {
+         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                     "No mapping for gamepad button: %u",
+@@ -427,6 +430,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
+ 
+ void SdlInputHandler::handleControllerSensorEvent(SDL_ControllerSensorEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     GamepadState* state = findStateForGamepad(event->which);
+     if (state == NULL) {
+         return;
+@@ -462,6 +466,7 @@ void SdlInputHandler::handleControllerSensorEvent(SDL_ControllerSensorEvent* eve
+ 
+ void SdlInputHandler::handleControllerTouchpadEvent(SDL_ControllerTouchpadEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     GamepadState* state = findStateForGamepad(event->which);
+     if (state == NULL) {
+         return;
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f99..de36b52 100644
+index 2597f99..32be68f 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
-@@ -8,6 +8,8 @@
+@@ -1,5 +1,6 @@
+ #include <Limelight.h>
+ #include "SDL_compat.h"
++#include "../../llremote/llremoteinput.h"
+ #include "streaming/session.h"
+ #include "settings/mappingmanager.h"
+ #include "path.h"
+@@ -8,6 +9,8 @@
  #include <QtGlobal>
  #include <QDir>
  #include <QGuiApplication>
@@ -345,7 +418,7 @@ index 2597f99..de36b52 100644
  
  SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight)
      : m_MultiController(prefs.multiController),
-@@ -134,6 +136,9 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
+@@ -134,6 +137,9 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
      m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].keyCode = SDLK_k;
      m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].scanCode = SDL_SCANCODE_K;
      m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
@@ -355,7 +428,7 @@ index 2597f99..de36b52 100644
  
      m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
      m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
-@@ -276,7 +281,10 @@ void SdlInputHandler::notifyFocusLost()
+@@ -276,7 +282,10 @@ void SdlInputHandler::notifyFocusLost()
      // This lets user to interact with our window's title bar and with the buttons in it.
      // Doing this while the window is full-screen breaks the transition out of FS
      // (desktop and exclusive), so we must check for that before releasing mouse capture.
@@ -367,8 +440,11 @@ index 2597f99..de36b52 100644
          setCaptureActive(false);
      }
  
-@@ -354,9 +362,12 @@ void SdlInputHandler::setCaptureActive(bool active)
+@@ -352,11 +361,15 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+ 
+ void SdlInputHandler::setCaptureActive(bool active)
  {
++    if (LLRemoteInput::watching.load()) active = false;
      if (active) {
          // If we're in relative mode, try to activate SDL's relative mouse mode
 -        if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
@@ -383,8 +459,73 @@ index 2597f99..de36b52 100644
              m_FakeMouseCaptureActive = true;
          }
  
+@@ -406,6 +419,7 @@ void SdlInputHandler::setCaptureActive(bool active)
+ 
+ void SdlInputHandler::handleTouchFingerEvent(SDL_TouchFingerEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+ #if SDL_VERSION_ATLEAST(2, 0, 10)
+     if (SDL_GetTouchDeviceType(event->touchId) != SDL_TOUCH_DEVICE_DIRECT) {
+         // Ignore anything that isn't a touchscreen. We may get callbacks
+@@ -428,3 +442,56 @@ void SdlInputHandler::handleTouchFingerEvent(SDL_TouchFingerEvent* event)
+         handleRelativeFingerEvent(event);
+     }
+ }
++
++void SdlInputHandler::llRemoteSetViewing(bool enabled)
++{
++    {
++        std::lock_guard<std::recursive_mutex> lock(LLRemoteInput::mutex);
++        if (enabled == LLRemoteInput::watching.load()) return;
++        if (enabled) {
++            // Release input before blocking new packets. These are cleanup
++            // releases of the old normal mode, never user input in viewing mode.
++            raiseAllKeys();
++            for (int button = BUTTON_LEFT; button <= BUTTON_X2; ++button) {
++                LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, button);
++            }
++            for (int i = 0; i < MAX_GAMEPADS; ++i) {
++                auto& state = m_GamepadState[i];
++                if (state.controller && state.index >= 0) {
++                    LiSendMultiControllerEvent(state.index, m_GamepadMask, 0, 0, 0, 0, 0, 0, 0);
++                }
++            }
++            LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL_ALL, 0, 0, 0, 0, 0, 0, LI_ROT_UNKNOWN);
++            LiSendPenEvent(LI_TOUCH_EVENT_CANCEL, LI_TOOL_TYPE_PEN, 0, 0, 0, 0, 0, 0, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
++        }
++        LLRemoteInput::watching.store(enabled);
++    }
++    // Timers can call the guarded sender; remove them outside the sender lock.
++    SDL_RemoveTimer(m_LongPressTimer); m_LongPressTimer = 0;
++    SDL_RemoveTimer(m_LeftButtonReleaseTimer); m_LeftButtonReleaseTimer = 0;
++    SDL_RemoveTimer(m_RightButtonReleaseTimer); m_RightButtonReleaseTimer = 0;
++    SDL_RemoveTimer(m_DragTimer); m_DragTimer = 0;
++    for (int i = 0; i < MAX_GAMEPADS; ++i) {
++        auto& state = m_GamepadState[i];
++        SDL_RemoveTimer(state.mouseEmulationTimer);
++        state.mouseEmulationTimer = 0;
++        state.buttons = 0;
++        state.lt = state.rt = 0;
++        state.lsX = state.lsY = state.rsX = state.rsY = 0;
++        state.emulatedClickpadButtonDown = false;
++    }
++    m_KeysDown.clear();
++    m_NumFingersDown = 0;
++    m_DragButton = 0;
++    SDL_zero(m_TouchDownEvent);
++    m_MouseWasInVideoRegion = false;
++    m_PendingMouseButtonsAllUpOnVideoRegionLeave = false;
++    // Discard queued physical input from the previous mode, including held-key
++    // repeats. Normal mode resumes on fresh input, without replaying old clicks.
++    SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);
++    SDL_FlushEvents(SDL_FINGERDOWN, SDL_FINGERMOTION);
++    SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
++    setCaptureActive(false);
++    SDL_CaptureMouse(SDL_FALSE);
++    SDL_ShowCursor(SDL_ENABLE);
++}
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c..6a691ee 100644
+index 151c69c..72cae22 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,8 @@
@@ -396,11 +537,12 @@ index 151c69c..6a691ee 100644
  struct GamepadState {
      SDL_GameController* controller;
      SDL_JoystickID jsId;
-@@ -141,10 +143,18 @@ public:
+@@ -141,10 +143,19 @@ public:
      void notifyFocusGained();
  
      bool isCaptureActive();
 +    void llRemoteSetShortcuts(const QJsonObject& shortcuts);
++    void llRemoteSetViewing(bool enabled);
  
      bool isSystemKeyCaptureActive();
  
@@ -415,7 +557,7 @@ index 151c69c..6a691ee 100644
  
      bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
-@@ -186,6 +196,12 @@ private:
+@@ -186,6 +197,12 @@ private:
  
      void handleRelativeFingerEvent(SDL_TouchFingerEvent* event);
  
@@ -429,19 +571,74 @@ index 151c69c..6a691ee 100644
  
      static
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218d..d5f123e 100644
+index 29e218d..a3454fc 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
-@@ -2,6 +2,8 @@
+@@ -2,6 +2,63 @@
  
  #include <Limelight.h>
  #include "SDL_compat.h"
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
++#include <QJsonObject>
++#include <cstdio>
++#include "../../llremote/llremoteinput.h"
 +#include <QJsonObject>
 +#include <cstdio>
  
  #define VK_0 0x30
  #define VK_A 0x41
-@@ -182,6 +184,52 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -182,6 +239,52 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
      }
  }
  
@@ -494,20 +691,60 @@ index 29e218d..d5f123e 100644
  void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
  {
      short keyCode;
-@@ -195,6 +243,8 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +298,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
++    if (llRemoteHandleShortcut(event)) return;
++    if (LLRemoteInput::watching.load()) return;
++
 +    if (llRemoteHandleShortcut(event)) return;
 +
      // Check for our special key combos
      if ((event->state == SDL_PRESSED) &&
              (event->keysym.mod & KMOD_CTRL) &&
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fd..41fe0e8 100644
+index c5bd1fd..1a38d88 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
-@@ -300,7 +300,9 @@ void SdlInputHandler::updatePointerRegionLock()
+@@ -2,10 +2,12 @@
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
++#include "../../llremote/llremoteinput.h"
+ #include "streaming/streamutils.h"
+ 
+ void SdlInputHandler::notifyMouseLeave()
+ {
++    if (LLRemoteInput::watching.load()) return;
+     if (m_NeedsManualCaptureOnLeave) {
+         // SDL on Windows doesn't send the mouse button up until the mouse re-enters the window
+         // after leaving it. This breaks some of the Aero snap gestures, so we'll capture it to
+@@ -28,6 +30,7 @@ void SdlInputHandler::notifyMouseLeave()
+ 
+ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     int button;
+ 
+     if (event->which == SDL_TOUCH_MOUSEID) {
+@@ -92,6 +95,7 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
+ 
+ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     if (!isCaptureActive()) {
+         // Not capturing
+         return;
+@@ -180,6 +184,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+ 
+ void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
+ {
++    if (LLRemoteInput::watching.load()) return;
+     if (!isCaptureActive()) {
+         // Not capturing
+         return;
+@@ -300,7 +305,9 @@ void SdlInputHandler::updatePointerRegionLock()
      }
  
      // If region lock is enabled, grab the cursor so it can't accidentally leave our window.
@@ -518,19 +755,32 @@ index c5bd1fd..41fe0e8 100644
  #if SDL_VERSION_ATLEAST(2, 0, 18)
          SDL_Rect src, dst;
  
+diff --git a/app/streaming/input/reltouch.cpp b/app/streaming/input/reltouch.cpp
+index 0ddc778..9088789 100644
+--- a/app/streaming/input/reltouch.cpp
++++ b/app/streaming/input/reltouch.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
++#include "../../llremote/llremoteinput.h"
+ 
+ #include <QtMath>
+ 
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..00bb9d9 100644
+index 40c1e59..083a4ec 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
  #include "session.h"
 +#include "../llremote/llremotebridge.h"
 +#include <QJsonObject>
 +#include <memory>
++#include "../llremote/llannotation.h"
  #include "settings/streamingpreferences.h"
  #include "streaming/streamutils.h"
  #include "backend/richpresencemanager.h"
-@@ -1504,7 +1507,17 @@ void Session::updateOptimalWindowDisplayMode()
+@@ -1504,7 +1508,17 @@ void Session::updateOptimalWindowDisplayMode()
  
  void Session::toggleFullscreen()
  {
@@ -549,7 +799,7 @@ index 40c1e59..00bb9d9 100644
  
  #if defined(Q_OS_WIN32) || defined(Q_OS_DARWIN)
      // Destroy the video decoder before toggling full-screen because D3D9 can try
-@@ -1522,13 +1535,16 @@ void Session::toggleFullscreen()
+@@ -1522,13 +1536,16 @@ void Session::toggleFullscreen()
  #endif
  
      // Actually enter/leave fullscreen
@@ -568,7 +818,7 @@ index 40c1e59..00bb9d9 100644
          int x, y, width, height;
          getWindowDimensions(x, y, width, height);
          SDL_SetWindowSize(m_Window, width, height);
-@@ -1536,11 +1552,32 @@ void Session::toggleFullscreen()
+@@ -1536,11 +1553,32 @@ void Session::toggleFullscreen()
      }
  #endif
  
@@ -601,7 +851,7 @@ index 40c1e59..00bb9d9 100644
  }
  
  void Session::notifyMouseEmulationMode(bool enabled)
-@@ -1712,6 +1749,7 @@ bool Session::startConnectionAsync()
+@@ -1712,6 +1750,7 @@ bool Session::startConnectionAsync()
          return false;
      }
  
@@ -609,7 +859,7 @@ index 40c1e59..00bb9d9 100644
      emit connectionStarted();
      return true;
  }
-@@ -1814,6 +1852,9 @@ void Session::exec()
+@@ -1814,6 +1853,9 @@ void Session::exec()
      SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
  
      // We always want a resizable window with High DPI enabled
@@ -619,7 +869,23 @@ index 40c1e59..00bb9d9 100644
      Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
  
      // If we're starting in windowed mode and the Moonlight GUI is maximized or
-@@ -2003,6 +2044,12 @@ void Session::exec()
+@@ -1877,6 +1919,7 @@ void Session::exec()
+     }
+ 
+     m_InputHandler->setWindow(m_Window);
++    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);
+ 
+     QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
+     QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
+@@ -1995,6 +2038,7 @@ void Session::exec()
+             continue;
+         }
+ #endif
++        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;
+         switch (event.type) {
+         case SDL_QUIT:
+             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+@@ -2003,6 +2047,12 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -632,15 +898,16 @@ index 40c1e59..00bb9d9 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2313,6 +2360,7 @@ DispatchDeferredCleanup:
+@@ -2313,6 +2363,8 @@ DispatchDeferredCleanup:
  
      // Uncapture the mouse and hide the window immediately,
      // so we can return to the Qt GUI ASAP.
++    LLAnnotation::stopSession();
 +    LLRemoteBridge::setConnected(false);
      m_InputHandler->setCaptureActive(false);
      SDL_EnableScreenSaver();
      SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "0");
-@@ -2377,3 +2425,72 @@ DispatchDeferredCleanup:
+@@ -2377,3 +2429,82 @@ DispatchDeferredCleanup:
      // reference.
      QThreadPool::globalInstance()->start(new DeferredSessionCleanupTask(this));
  }
@@ -663,6 +930,16 @@ index 40c1e59..00bb9d9 100644
 +    const auto patch = payload["patch"].toObject();
 +    const auto preferences = payload["preferences"].toObject();
 +    const auto kind = patch["kind"].toString();
++    if (kind == "viewing") {
++        if (!patch["enabled"].isBool()) return false;
++        m_InputHandler->llRemoteSetViewing(patch["enabled"].toBool());
++        LLAnnotation::viewingChanged(patch["enabled"].toBool());
++        LLAnnotation::refresh(m_Window, m_OverlayManager);
++        return true;
++    }
++    if (kind == "annotation" || kind == "view") {
++        return LLAnnotation::apply(patch, m_Window, m_OverlayManager);
++    }
 +    if (kind == "shortcuts") {
 +        m_InputHandler->llRemoteSetShortcuts(payload["shortcuts"].toObject());
 +        return true;
@@ -735,8 +1012,151 @@ index 53ac9e0..7367ab3 100644
      void exec();
  
      bool startConnectionAsync();
+diff --git a/app/streaming/video/ffmpeg-renderers/d3d11va.cpp b/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
+index fed027f..8ad7c2c 100644
+--- a/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
++++ b/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
+@@ -2,6 +2,7 @@
+ #include <initguid.h>
+ 
+ #include "d3d11va.h"
++#include "../../../llremote/llannotation.h"
+ #include "dxutil.h"
+ #include "path.h"
+ #include "utils.h"
+@@ -887,7 +888,8 @@ void D3D11VARenderer::renderOverlay(Overlay::OverlayType type)
+ 
+ void D3D11VARenderer::bindVideoVertexBuffer(bool frameChanged, AVFrame* frame)
+ {
+-    if (frameChanged || !m_VideoVertexBuffer) {
++    if (frameChanged || !m_VideoVertexBuffer || m_LlViewRevision != LLAnnotation::viewRevision()) {
++        m_LlViewRevision = LLAnnotation::viewRevision();
+         // Scale video to the window size while preserving aspect ratio
+         SDL_Rect src, dst;
+         src.x = src.y = 0;
+@@ -897,6 +899,7 @@ void D3D11VARenderer::bindVideoVertexBuffer(bool frameChanged, AVFrame* frame)
+         dst.w = m_DisplayWidth;
+         dst.h = m_DisplayHeight;
+         StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
++        LLAnnotation::transformVideoRects(&src, &dst, m_DisplayWidth, m_DisplayHeight);
+ 
+         // Convert screen space to normalized device coordinates
+         SDL_FRect renderRect;
+@@ -904,15 +907,17 @@ void D3D11VARenderer::bindVideoVertexBuffer(bool frameChanged, AVFrame* frame)
+ 
+         // Don't sample from the alignment padding area
+         auto framesContext = (AVHWFramesContext*)frame->hw_frames_ctx->data;
+-        float uMax = (float)frame->width / framesContext->width;
+-        float vMax = (float)frame->height / framesContext->height;
++        float uMin = (float)src.x / framesContext->width;
++        float vMin = (float)src.y / framesContext->height;
++        float uMax = (float)(src.x + src.w) / framesContext->width;
++        float vMax = (float)(src.y + src.h) / framesContext->height;
+ 
+         VERTEX verts[] =
+         {
+-            {renderRect.x, renderRect.y, 0, vMax},
+-            {renderRect.x, renderRect.y+renderRect.h, 0, 0},
++            {renderRect.x, renderRect.y, uMin, vMax},
++            {renderRect.x, renderRect.y+renderRect.h, uMin, vMin},
+             {renderRect.x+renderRect.w, renderRect.y, uMax, vMax},
+-            {renderRect.x+renderRect.w, renderRect.y+renderRect.h, uMax, 0},
++            {renderRect.x+renderRect.w, renderRect.y+renderRect.h, uMax, vMin},
+         };
+ 
+         D3D11_BUFFER_DESC vbDesc = {};
+@@ -1193,8 +1198,8 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
+         renderRect.y = m_DisplayHeight - height;
+     }
+ 
+-    renderRect.w = width;
+-    renderRect.h = height;
++    renderRect.w = type == Overlay::OverlayAnnotation ? m_DisplayWidth : width;
++    renderRect.h = type == Overlay::OverlayAnnotation ? m_DisplayHeight : height;
+ 
+     // Convert screen space to normalized device coordinates
+     StreamUtils::screenSpaceToNormalizedDeviceCoords(&renderRect, m_DisplayWidth, m_DisplayHeight);
+diff --git a/app/streaming/video/ffmpeg-renderers/d3d11va.h b/app/streaming/video/ffmpeg-renderers/d3d11va.h
+index 864ad59..9ebe131 100644
+--- a/app/streaming/video/ffmpeg-renderers/d3d11va.h
++++ b/app/streaming/video/ffmpeg-renderers/d3d11va.h
+@@ -96,6 +96,7 @@ private:
+ 
+     std::array<Microsoft::WRL::ComPtr<ID3D11PixelShader>, PixelShaders::_COUNT> m_VideoPixelShaders;
+     Microsoft::WRL::ComPtr<ID3D11Buffer> m_VideoVertexBuffer;
++    uint64_t m_LlViewRevision = 0;
+ 
+     // Only valid if !m_BindDecoderOutputTextures
+     Microsoft::WRL::ComPtr<ID3D11Texture2D> m_VideoTexture;
+diff --git a/app/streaming/video/ffmpeg-renderers/dxva2.cpp b/app/streaming/video/ffmpeg-renderers/dxva2.cpp
+index e438615..cd6499e 100644
+--- a/app/streaming/video/ffmpeg-renderers/dxva2.cpp
++++ b/app/streaming/video/ffmpeg-renderers/dxva2.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <initguid.h>
+ #include "dxva2.h"
++#include "../../../llremote/llannotation.h"
+ #include "dxutil.h"
+ #include "utils.h"
+ #include "../ffmpeg.h"
+@@ -669,8 +670,8 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
+         renderRect.y = 0;
+     }
+ 
+-    renderRect.w = newSurface->w;
+-    renderRect.h = newSurface->h;
++    renderRect.w = type == Overlay::OverlayAnnotation ? m_DisplayWidth : newSurface->w;
++    renderRect.h = type == Overlay::OverlayAnnotation ? m_DisplayHeight : newSurface->h;
+ 
+     // The surface is no longer required
+     SDL_FreeSurface(newSurface);
+@@ -919,7 +920,9 @@ void DXVA2Renderer::renderFrame(AVFrame *frame)
+     dst.h = m_DisplayHeight;
+ 
+     StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
++    LLAnnotation::transformVideoRects(&src, &dst, m_DisplayWidth, m_DisplayHeight);
+ 
++    sample.SrcRect = {src.x, src.y, src.x + src.w, src.y + src.h};
+     sample.DstRect.left = dst.x;
+     sample.DstRect.right = dst.x + dst.w;
+     sample.DstRect.top = dst.y;
+diff --git a/app/streaming/video/ffmpeg-renderers/sdlvid.cpp b/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
+index 1faf3c4..143dc76 100644
+--- a/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
++++ b/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
+@@ -1,4 +1,5 @@
+ #include "sdlvid.h"
++#include "../../../llremote/llannotation.h"
+ 
+ #include "streaming/session.h"
+ #include "streaming/streamutils.h"
+@@ -249,6 +250,7 @@ void SdlRenderer::renderOverlay(Overlay::OverlayType type)
+ 
+             m_OverlayRects[type].w = newSurface->w;
+             m_OverlayRects[type].h = newSurface->h;
++            if (type == Overlay::OverlayAnnotation) SDL_GetRendererOutputSize(m_Renderer, &m_OverlayRects[type].w, &m_OverlayRects[type].h);
+ 
+             m_OverlayTextures[type] = SDL_CreateTextureFromSurface(m_Renderer, newSurface);
+             SDL_FreeSurface(newSurface);
+@@ -574,12 +576,14 @@ ReadbackRetry:
+     dst.x = dst.y = 0;
+     SDL_GetRendererOutputSize(m_Renderer, &dst.w, &dst.h);
+     StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
++    int llWidth, llHeight; SDL_GetRendererOutputSize(m_Renderer, &llWidth, &llHeight);
++    LLAnnotation::transformVideoRects(&src, &dst, llWidth, llHeight);
+ 
+     // Ensure the viewport is set to the desired video region
+     SDL_RenderSetViewport(m_Renderer, &dst);
+ 
+     // Draw the video content itself
+-    SDL_RenderCopy(m_Renderer, m_Texture, nullptr, nullptr);
++    SDL_RenderCopy(m_Renderer, m_Texture, &src, &dst);
+ 
+     // Reset the viewport to the full window for overlay rendering
+     SDL_RenderSetViewport(m_Renderer, nullptr);
 diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
-index c20d312..e5b6cd8 100644
+index c20d312..a95fbb3 100644
 --- a/app/streaming/video/ffmpeg.cpp
 +++ b/app/streaming/video/ffmpeg.cpp
 @@ -1,5 +1,6 @@
@@ -756,7 +1176,57 @@ index c20d312..e5b6cd8 100644
              addVideoStats(m_LastWndVideoStats, lastTwoWndStats);
              addVideoStats(m_ActiveWndVideoStats, lastTwoWndStats);
  
-+            LLRemoteBridge::publishMetrics(lastTwoWndStats);
++            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());
              stringifyVideoStats(lastTwoWndStats,
                                  Session::get()->getOverlayManager().getOverlayText(Overlay::OverlayDebug),
                                  Session::get()->getOverlayManager().getOverlayMaxTextLength());
+diff --git a/app/streaming/video/overlaymanager.cpp b/app/streaming/video/overlaymanager.cpp
+index ab1da16..e60f44f 100644
+--- a/app/streaming/video/overlaymanager.cpp
++++ b/app/streaming/video/overlaymanager.cpp
+@@ -1,4 +1,5 @@
+ #include "overlaymanager.h"
++#include "../../llremote/llannotation.h"
+ #include "path.h"
+ 
+ using namespace Overlay;
+@@ -114,6 +115,7 @@ SDL_Color OverlayManager::getOverlayColor(OverlayType type)
+ void OverlayManager::setOverlayRenderer(IOverlayRenderer* renderer)
+ {
+     m_Renderer = renderer;
++    if (renderer) LLAnnotation::redraw();
+ }
+ 
+ void OverlayManager::notifyOverlayUpdated(OverlayType type)
+@@ -208,4 +210,10 @@ SDL_Surface* OverlayManager::RenderTextOutlinedWrapped(TTF_Font* font, const cha
+     return outlineSurface;
+ }
+ 
+-
++void OverlayManager::setOverlayPixels(OverlayType type, SDL_Surface* surface)
++{
++    m_Overlays[type].enabled = surface != nullptr;
++    auto old = static_cast<SDL_Surface*>(SDL_AtomicSetPtr(reinterpret_cast<void**>(&m_Overlays[type].surface), surface));
++    if (m_Renderer) m_Renderer->notifyOverlayUpdated(type);
++    if (old) SDL_FreeSurface(old);
++}
+diff --git a/app/streaming/video/overlaymanager.h b/app/streaming/video/overlaymanager.h
+index 8f8a60b..84dd5e9 100644
+--- a/app/streaming/video/overlaymanager.h
++++ b/app/streaming/video/overlaymanager.h
+@@ -10,6 +10,7 @@ namespace Overlay {
+ enum OverlayType {
+     OverlayDebug,
+     OverlayStatusUpdate,
++    OverlayAnnotation,
+     OverlayMax
+ };
+ 
+@@ -38,6 +39,7 @@ public:
+     SDL_Surface* getUpdatedOverlaySurface(OverlayType type);
+ 
+     void setOverlayRenderer(IOverlayRenderer* renderer);
++    void setOverlayPixels(OverlayType type, SDL_Surface* surface);
+ 
+ private:
+     void notifyOverlayUpdated(OverlayType type);

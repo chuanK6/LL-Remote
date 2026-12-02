@@ -1,0 +1,97 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Local complete portable package updated; real two-machine acceptance deferred at user request until the controlled PC is configured",
+  "userReported": {
+    "location": "Floating-ball annotation hint",
+    "text": "正在准备标注连接… 始终显示",
+    "connection": "Jiaoyuelian",
+    "bothPackagesUpdated": true
+  },
+  "diagnosis": {
+    "confirmedCodeGap": "The initial message was not replaced when TCP/TLS attempts stalled. The 10-second watchdog aborted the socket without an explicit progress/failure update.",
+    "actualRouteCause": "Not established from local isolated tests; the updated native status is needed to identify TCP, certificate or service-confirmation failure on the user's route.",
+    "newShutdownFinding": "Production client/server lifecycle regression reproduced Windows heap corruption (0xC0000374). Socket callbacks could run after captured stack state or Server peer/document members were destroyed."
+  },
+  "changes": [
+    "Report TCP connection, TLS certificate validation and hello confirmation; include fixed localized failure phase, annotation TCP port and numeric network error. Preserve failures during automatic attempts until explicit retry or ready.",
+    "Add annotation/retry in native apply, Rust validation and floating-ball UI; only reconnect the annotation channel.",
+    "Detach native client socket callbacks before event-loop stack teardown, and Server child-socket callbacks before member teardown.",
+    "Extend production client/Server/control-pipe regression under temporary credentials and SDL dummy without processing main Qt events. No real streaming or personal credentials are used.",
+    "Rebuild Moonlight and main executable; refresh matching source archive and retain all user Data/configuration/pairing."
+  ],
+  "validation": {
+    "frontendTypeCheck": "passed",
+    "frontendTargetedTests": {
+      "command": "npx vitest run tests/unit/session-viewing.test.ts",
+      "result": "passed",
+      "passed": 6,
+      "failed": 0
+    },
+    "rustTargetedTest": {
+      "command": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml annotation_and_view_actions",
+      "result": "passed",
+      "passed": 1,
+      "failed": 0
+    },
+    "productionProtocolClientAndControlPipe": {
+      "command": "node scripts/test-annotation.mjs",
+      "result": "passed",
+      "scope": "Isolated temporary TLS credentials, production client/network/Server/control-pipe code and SDL dummy; identity configuration and renderer are fixture boundaries.",
+      "coverage": [
+        "Mutual TLS, UUID, replay, revocation, ownership, atomic batches and geometry",
+        "Main Qt event loop paused while network and status pipe respond",
+        "Authenticated client ready status through production control pipe",
+        "Client pen command and host echo",
+        "Normal/viewing cycle and immediate annotation retry",
+        "Refused TCP port error",
+        "10-second TLS handshake timeout remains visible during automatic retry",
+        "Orderly live-connection teardown after the reproduced heap corruption"
+      ]
+    },
+    "moonlightReleaseBuild": {
+      "command": "node scripts/build-moonlight.mjs",
+      "result": "passed"
+    },
+    "mainReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed"
+    },
+    "matchingSourceArchive": "refreshed",
+    "bundleVerification": {
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "localReleaseUpdated": true,
+    "realUserJiaoyuelianAnnotationConnectionConfirmed": false,
+    "realTwoMachineVisibleStrokes": false,
+    "githubUpdated": false,
+    "releasePreservation": {
+      "copiedFiles": 1638,
+      "preservedFiles": 363,
+      "allPreservedHashesUnchanged": true,
+      "userDataCopied": false
+    },
+    "realTwoMachineValidationDeferredByUser": true
+  },
+  "acceptancePending": [
+    "Reconnect with the new complete packages and confirm the floating ball reaches ready/pen-enabled, or record its specific TCP/TLS/confirmation error.",
+    "Actual two-machine pen visibility, capture fallback and real stop/firewall restoration remain to be verified."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "2832BEF4392963FD8C7C0678B3D603998F730A0FC9ED493F793588F373E1274E",
+    "moonlightSha256": "8688091A07ECA8687095ECC5838912E38872A62DE1AFF24FED3E98E654CD6939"
+  },
+  "userClarification": {
+    "text": "先暂停，我还没配置被控端电脑；先把安装包更新了",
+    "scope": "Pause live functional validation; finish updating the package"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Local v0.1.16 viewing-mode release updated; real desktop/stream acceptance pending",
+  "scope": "Same-version local viewing-mode update; GitHub publication not requested or performed",
+  "changes": [
+    "Device detail has a viewing-mode action immediately after input and audio; it starts a watching Desktop session or changes the current stream without reconnecting.",
+    "The floating panel switches normal/viewing modes after native acknowledgement. Video, sound, local shortcuts and floating controls remain available.",
+    "Viewing is applied before input handler startup. SDL dispatch and every host-bound LiSend input call block keyboard, mouse, scroll, touch/pen, gamepad and clipboard text, including asynchronous timers.",
+    "The transition releases old pressed input, neutralizes gamepads and touch/pen, stops timers, discards queued input and releases cursor/system-key capture.",
+    "Viewing belongs only to the session/request. Saved preferences remain unchanged. Direct connections, address/password completion, retry and internal stream restarts carry the mode; fresh connections default to normal.",
+    "Viewing ensures the floating ball is created even when the normal global ball preference is disabled, without persisting a preference change."
+  ],
+  "validation": {
+    "frontendTargetedTests": {
+      "command": "npx vitest run tests/unit/session-viewing.test.ts tests/unit/device-connection.test.ts",
+      "result": "passed",
+      "passed": 14,
+      "failed": 0
+    },
+    "nativeInputGateTest": {
+      "command": "node scripts/test-moonlight-input.mjs",
+      "result": "passed",
+      "coverage": "Normal/viewing/resume, cleanup sends under a recursive lock, and four concurrent simulated input/timer senders after acknowledgement; does not run Moonlight or Sunshine"
+    },
+    "rustTargetedTest": {
+      "command": "npm run rust:test -- viewing_is_session_only",
+      "result": "passed",
+      "passed": 1,
+      "failed": 0
+    },
+    "moonlightCppReleaseBuild": {
+      "command": "node scripts/build-moonlight.mjs",
+      "result": "passed",
+      "stagedIntoEngines": true,
+      "notes": "Existing Qt SIMD macro, ffmpeg C4065 and Qt entrypoint LNK4291 warnings; translation catalogs.json absent. Build and DLL deployment succeeded."
+    },
+    "frontendBuild": "passed",
+    "nativeReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed"
+    },
+    "portableBundleVerification": {
+      "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.16 --reference . --require-clean-data",
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanPackageDataFiles": 0
+    },
+    "desktopOrStreamRuntimeTest": false,
+    "localReleaseUpdated": true,
+    "githubUpdated": false,
+    "userDataModified": false,
+    "releasePreservation": {
+      "copiedFiles": 1629,
+      "preservedFiles": 349,
+      "allPreservedHashesUnchanged": true,
+      "userDataCopied": false,
+      "note": "User exited the running elevated release app before sync. Data, root config, credentials, pairing and all other files absent from the clean package were preserved."
+    }
+  },
+  "additionalFeatures": {
+    "userRequirement": "Pen annotations must be visible to both the controller and the person at the host",
+    "feasibility": "Feasible with an authenticated session-bound annotation channel and a noninteractive transparent host overlay; client zoom/pan needs shared transforms across D3D11, DXVA2 and SDL render paths",
+    "implementationStatus": "Assessed only; pen, zoom, pan and reset are not included in this build",
+    "designDocument": "docs/观看模式与标注方案.md"
+  },
+  "acceptancePending": [
+    "Connect a real host in viewing mode, confirm live video/audio and that keyboard, mouse, wheel, touch, pen and gamepads cannot operate the host.",
+    "Switch via the floating panel in windowed, borderless and exclusive fullscreen; confirm the ball remains clickable and normal mode resumes fresh input.",
+    "Switch while holding keys, mouse buttons, a touch gesture or gamepad controls; confirm release and no input replay.",
+    "Change resolution/FPS/bitrate while watching and confirm internal reconnect preserves viewing; disconnect and enter normally to confirm a fresh session controls again.",
+    "Verify viewing with the global floating-ball preference disabled, IP direct and multiple monitors/DPI settings."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "DD1767211BA8D60D6FAB0AEE0FB4F981249B37FEE949AD3E653B67B943476E5D"
+  }
+}

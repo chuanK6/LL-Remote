@@ -1,0 +1,362 @@
+#include "llannotation.h"
+#include "llannotationmodel.h"
+#include "llremoteinputgate.h"
+#include "../backend/nvcomputer.h"
+#include "../backend/identitymanager.h"
+#include "../streaming/video/overlaymanager.h"
+#include <QSslSocket>
+#include <QSslConfiguration>
+#include <QNetworkProxy>
+#include <QThread>
+#include <QTimer>
+#include <QEventLoop>
+#include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QImage>
+#include <QUuid>
+#include <QStringList>
+#include <atomic>
+#include <mutex>
+#include <deque>
+#include <cmath>
+
+namespace LLAnnotation {
+namespace {
+std::recursive_mutex stateLock;
+Document document;
+View view;
+QString tool = "pan", color = "#ff4d4f", message;
+double penWidth = 4;
+bool connected = false, dirty = true, panning = false, pointerCaptured = false, hostCaptured = false;
+QString connectionPhase = "idle";
+QString strokeId;
+QJsonArray pendingPoints;
+QPointF lastPointer;
+std::deque<QJsonObject> commands;
+int streamWidth = 1920, streamHeight = 1080, outputWidth = 0, outputHeight = 0;
+Uint32 windowId = 0;
+Uint64 lastSurfaceAt = 0;
+QThread* worker = nullptr;
+std::atomic<bool> stopping{false};
+std::atomic<bool> reconnectRequested{false};
+std::atomic<uint64_t> revision{1};
+
+double aspect() { return double(streamWidth) / streamHeight; }
+void flushPoints() {
+    if (!pendingPoints.isEmpty() && !strokeId.isEmpty()) {
+        commands.push_back({{"op", "points"}, {"id", strokeId}, {"points", pendingPoints}});
+        pendingPoints = {};
+    }
+}
+void endStroke() {
+    flushPoints();
+    if (!strokeId.isEmpty()) commands.push_back({{"op", "end"}, {"id", strokeId}});
+    if (pointerCaptured) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
+    strokeId.clear(); panning = false;
+}
+void disconnected(const QString& reason, const QString& phase = "failed") {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    connected = false; tool = "pan"; strokeId.clear(); pendingPoints = {};
+    commands.clear(); document.clear(); dirty = true; message = reason; connectionPhase = phase;
+    redraw();
+}
+void progress(const QString& phase, const QString& text) {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    connectionPhase = phase; message = text;
+}
+bool annotationAddress(const NvAddress& discovered, NvAddress& selected) {
+    const auto explicitEndpoint = qgetenv("LLREMOTE_ANNOTATION_ENDPOINT");
+    if (explicitEndpoint.isEmpty()) { selected = discovered; return !selected.isNull() && selected.port() > 0 && selected.port() <= 65535 - PortOffset; }
+    QJsonParseError error;
+    const auto parsed = QJsonDocument::fromJson(explicitEndpoint, &error);
+    const auto endpoint = parsed.object();
+    const auto host = endpoint["address"].toString();
+    const auto port = endpoint["httpPort"];
+    if (error.error != QJsonParseError::NoError || !parsed.isObject() || host.isEmpty() || host.size() > 253 ||
+        host != host.trimmed() || host.contains(QChar('\0')) || host.contains('\n') || host.contains('\r') ||
+        !port.isDouble() || port.toDouble() < 1 || port.toDouble() > 65535 - PortOffset ||
+        std::floor(port.toDouble()) != port.toDouble()) return false;
+    selected = NvAddress(host, quint16(port.toInt()));
+    return true;
+}
+void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QSslConfiguration ssl) {
+    QSslSocket socket; socket.setProxy(QNetworkProxy::NoProxy);
+    socket.setSslConfiguration(ssl); socket.setReadBufferSize(MaxMessageBytes + 1);
+    QEventLoop loop; QTimer timer; QElapsedTimer clock; clock.start();
+    QByteArray buffer;
+    QString owner;
+    qint64 nextInput = 1, nextOutput = 1, lastReceived = 0, lastAttempt = -3000, lastPing = 0;
+    bool ready = false;
+    QString attemptPhase = "tcp";
+    const auto reportProgress = [&](const QString& phase, const QString& text) {
+        attemptPhase = phase;
+        std::lock_guard<std::recursive_mutex> guard(stateLock);
+        // Keep the last failure visible during automatic retries. An explicit
+        // retry or successful ready response starts a new visible status.
+        if (connectionPhase != "failed") progress(phase, text);
+    };
+    const auto write = [&](QJsonObject command, bool hello = false) {
+        if (!socket.isEncrypted() || socket.bytesToWrite() > 256 * 1024) { socket.abort(); return; }
+        command["version"] = 1; command["seq"] = double(hello ? 0 : nextOutput++);
+        socket.write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
+    };
+    QObject::connect(&socket, qOverload<const QList<QSslError>&>(&QSslSocket::sslErrors), &socket, [&](const QList<QSslError>& errors) {
+        if (!pinned.isNull() && socket.peerCertificate().toDer() == pinned.toDer()) socket.ignoreSslErrors(errors);
+        else disconnected(QStringLiteral("标注服务证书与已配对主机不一致，请核对被控端的 Sunshine 配对。"));
+    });
+    QObject::connect(&socket, &QSslSocket::connected, &socket, [&] {
+        reportProgress("tls", QStringLiteral("标注端口已连接，正在验证配对证书…"));
+    });
+    QObject::connect(&socket, &QSslSocket::encrypted, &socket, [&] {
+        if (socket.peerCertificate().toDer() != pinned.toDer()) { disconnected(QStringLiteral("标注服务证书与已配对主机不一致。")); socket.abort(); return; }
+        reportProgress("hello", QStringLiteral("配对证书已验证，正在等待标注服务确认…"));
+        write({{"op", "hello"}, {"host", expectedHost}, {"session", owner}}, true);
+    });
+    QObject::connect(&socket, &QSslSocket::disconnected, &socket, [&] {
+        ready = false; buffer.clear();
+        std::lock_guard<std::recursive_mutex> guard(stateLock);
+        if (connectionPhase != "failed") disconnected(LLRemoteInput::watching.load() ? QStringLiteral("标注连接已断开，正在等待重试。") : QString(), LLRemoteInput::watching.load() ? "failed" : "idle");
+    });
+    QObject::connect(&socket, &QSslSocket::errorOccurred, &socket, [&](QAbstractSocket::SocketError error) {
+        ready = false;
+        QString reason;
+        switch (error) {
+        case QAbstractSocket::ConnectionRefusedError: reason = QStringLiteral("被控端拒绝标注连接，请在被控端重试标注服务。"); break;
+        case QAbstractSocket::HostNotFoundError: reason = QStringLiteral("无法解析被控端标注地址，请核对当前组网地址。"); break;
+        case QAbstractSocket::SslHandshakeFailedError: reason = QStringLiteral("标注配对证书验证失败，请核对被控端 Sunshine 和当前配对身份。"); break;
+        default: reason = QStringLiteral("标注网络连接失败，请检查被控端服务与标注端口。"); break;
+        }
+        disconnected(reason + QStringLiteral("（TCP %1，网络错误 %2）").arg(address.port() + PortOffset).arg(int(error)));
+    });
+    QObject::connect(&socket, &QSslSocket::readyRead, &socket, [&] {
+        if (!socket.isEncrypted()) { socket.abort(); return; }
+        while (socket.bytesAvailable()) {
+            buffer += socket.read(MaxMessageBytes + 1 - buffer.size());
+            int newline;
+            while ((newline = buffer.indexOf('\n')) >= 0) {
+                QJsonParseError error;
+                const auto parsed = QJsonDocument::fromJson(buffer.left(newline), &error);
+                buffer.remove(0, newline + 1);
+                const auto packet = parsed.object();
+                if (error.error != QJsonParseError::NoError || !parsed.isObject() || packet["version"] != QJsonValue(1)) { socket.abort(); return; }
+                lastReceived = clock.elapsed();
+                if (!ready) {
+                    if (packet["op"] != QJsonValue("ready") || packet["seq"] != QJsonValue(0) || packet["session"] != QJsonValue(owner) || !validId(packet["owner"].toString()) || packet["host"].toString().compare(expectedHost, Qt::CaseInsensitive) != 0) { socket.abort(); return; }
+                    ready = true;
+                    const auto renderMode = packet["renderMode"].toString("local");
+                    if (renderMode != "local" && renderMode != "captured") { socket.abort(); return; }
+                    { std::lock_guard<std::recursive_mutex> guard(stateLock); connected = true; connectionPhase = "ready"; hostCaptured = renderMode == "captured"; message.clear(); document.clear(); dirty = true; }
+                    redraw(); continue;
+                }
+                if (!packet["seq"].isDouble() || packet["seq"].toDouble() != double(nextInput++)) { socket.abort(); return; }
+                const auto op = packet["op"].toString();
+                if (op == "pong") continue;
+                std::lock_guard<std::recursive_mutex> guard(stateLock);
+                if (op == "error") {
+                    // Use a fixed local message; don't surface arbitrary remote text.
+                    message = QStringLiteral("标注被拒绝或已达上限，请清空后重试。");
+                    tool = "pan"; strokeId.clear(); pendingPoints = {}; commands.clear();
+                } else if (!document.apply(packet["owner"].toString(), packet)) { socket.abort(); return; }
+                dirty = true; redraw();
+            }
+            if (buffer.size() > MaxMessageBytes) { socket.abort(); return; }
+        }
+    });
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+        if (stopping.load() || QThread::currentThread()->isInterruptionRequested()) { socket.abort(); loop.quit(); return; }
+        { std::lock_guard<std::recursive_mutex> guard(stateLock); if (dirty) redraw(); }
+        if (reconnectRequested.exchange(false)) {
+            socket.abort(); lastAttempt = -3000;
+            if (LLRemoteInput::watching.load()) progress("tcp", QStringLiteral("正在重新连接被控端标注服务…"));
+        }
+        if (!LLRemoteInput::watching.load()) { if (socket.state() != QAbstractSocket::UnconnectedState) socket.abort(); return; }
+        if (socket.state() == QAbstractSocket::UnconnectedState && clock.elapsed() - lastAttempt >= 3000) {
+            lastAttempt = clock.elapsed(); lastReceived = clock.elapsed(); nextInput = nextOutput = 1; ready = false; buffer.clear();
+            owner = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            reportProgress("tcp", QStringLiteral("正在连接被控端标注端口 TCP %1…").arg(address.port() + PortOffset));
+            socket.connectToHostEncrypted(address.address(), quint16(address.port() + PortOffset));
+        }
+        if (socket.state() != QAbstractSocket::UnconnectedState && clock.elapsed() - lastReceived > 10000) {
+            const auto reason = ready ? QStringLiteral("标注心跳超时") : attemptPhase == "tls" ? QStringLiteral("标注配对证书握手超时") : attemptPhase == "hello" ? QStringLiteral("标注服务确认超时") : QStringLiteral("无法连接被控端标注端口");
+            disconnected(reason + QStringLiteral("（TCP %1，已等待 10 秒），请检查被控端服务后重试。").arg(address.port() + PortOffset));
+            socket.abort(); return;
+        }
+        if (!ready) return;
+        if (clock.elapsed() - lastPing >= 3000) { write({{"op", "ping"}}); lastPing = clock.elapsed(); }
+        std::deque<QJsonObject> pending;
+        { std::lock_guard<std::recursive_mutex> guard(stateLock); flushPoints(); pending.swap(commands); }
+        for (const auto& command : pending) write(command);
+    });
+    timer.start(20); loop.exec();
+    // QThread::quit can end this loop before the timer aborts the socket.
+    // Disconnect callbacks while their captured stack state still exists.
+    timer.stop(); QObject::disconnect(&socket, nullptr, nullptr, nullptr); socket.abort();
+}
+}
+
+void redraw() {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    dirty = true;
+    SDL_Event event{}; event.type = SDL_USEREVENT; event.user.code = EventCode; event.user.windowID = windowId;
+    if (windowId) SDL_PushEvent(&event);
+}
+void startSession(NvComputer* computer, SDL_Window* window, int width, int height) {
+    stopSession();
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    streamWidth = width; streamHeight = height; windowId = SDL_GetWindowID(window);
+    view.reset(); ++revision; outputWidth = outputHeight = 0; dirty = true; lastSurfaceAt = 0;
+    message = QStringLiteral("正在准备标注连接…"); connectionPhase = "preparing"; stopping.store(false); reconnectRequested.store(false);
+    if (!computer || computer->serverCert.isNull() || !validId(computer->uuid)) {
+        message = QStringLiteral("此主机尚未提供受信任的标注连接。"); connectionPhase = "failed"; return;
+    }
+    NvAddress address;
+    if (!annotationAddress(computer->activeAddress, address)) {
+        message = QStringLiteral("本次连接的标注地址或端口无效，请重新建立连接。"); connectionPhase = "failed"; return;
+    }
+    const auto uuid = computer->uuid;
+    const auto certificate = computer->serverCert;
+    auto ssl = IdentityManager::get()->getSslConfig();
+    ssl.setProtocol(QSsl::TlsV1_2OrLater); ssl.setPeerVerifyMode(QSslSocket::VerifyPeer);
+    ssl.setCaCertificates({certificate});
+    worker = QThread::create([address, uuid, certificate, ssl] { network(address, uuid, certificate, ssl); });
+    worker->start();
+}
+void stopSession() {
+    // Don't wait while holding the shared document lock; network callbacks use it.
+    stopping.store(true);
+    if (worker) { worker->requestInterruption(); worker->quit(); worker->wait(); delete worker; worker = nullptr; }
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    windowId = 0; connected = false; dirty = true; panning = false; hostCaptured = false;
+    if (pointerCaptured) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
+    document.clear(); commands.clear(); pendingPoints = {}; strokeId.clear();
+    view.reset(); ++revision; tool = "pan"; message.clear(); connectionPhase = "idle";
+}
+void viewingChanged(bool enabled) {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    endStroke(); tool = "pan"; view.reset(); ++revision; dirty = true;
+    if (!enabled) { document.clear(); connected = false; commands.clear(); pendingPoints = {}; reconnectRequested.store(true); connectionPhase = "idle"; message.clear(); }
+    else if (!connected) { progress("tcp", QStringLiteral("正在连接被控端标注服务…")); reconnectRequested.store(true); }
+    redraw();
+}
+QJsonObject status() {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    return {{"available", connected}, {"tool", tool}, {"color", color}, {"width", penWidth}, {"zoom", view.zoom},
+        {"strokes", document.strokeCount()}, {"message", message}, {"renderMode", hostCaptured ? "captured" : "local"}, {"phase", connectionPhase}};
+}
+uint64_t viewRevision() { return revision.load(); }
+void transformVideoRects(SDL_Rect* src, SDL_Rect* dst, int width, int height) {
+    if (!LLRemoteInput::watching.load() || width <= 0 || height <= 0) return;
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (outputWidth != width || outputHeight != height) {
+        outputWidth = width; outputHeight = height; view.clamp(width, height, aspect()); dirty = true; redraw();
+    }
+    const auto rect = view.rectangle(width, height, double(src->w) / src->h);
+    const auto clipped = rect.intersected(QRectF(0, 0, width, height));
+    const int frameWidth = src->w, frameHeight = src->h;
+    // DXVA chroma planes require even source coordinates and extents.
+    const int left = qBound(0, int(std::floor((clipped.x() - rect.x()) / rect.width() * frameWidth)) & ~1, frameWidth - 2);
+    const int top = qBound(0, int(std::floor((clipped.y() - rect.y()) / rect.height() * frameHeight)) & ~1, frameHeight - 2);
+    const int right = qBound(left + 2, int(std::ceil((clipped.right() - rect.x()) / rect.width() * frameWidth)) & ~1, frameWidth);
+    const int bottom = qBound(top + 2, int(std::ceil((clipped.bottom() - rect.y()) / rect.height() * frameHeight)) & ~1, frameHeight);
+    *src = {left, top, right - left, bottom - top};
+    *dst = {int(std::round(clipped.x())), int(std::round(clipped.y())), qMax(1, int(std::round(clipped.width()))), qMax(1, int(std::round(clipped.height())))};
+}
+void refresh(SDL_Window* window, Overlay::OverlayManager& overlay) {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (!dirty || !window) return;
+    if (!connected && pointerCaptured && !panning) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
+    if (!LLRemoteInput::watching.load() || document.empty() || hostCaptured) { dirty = false; overlay.setOverlayPixels(Overlay::OverlayAnnotation, nullptr); return; }
+    const auto now = SDL_GetTicks64();
+    if (now - lastSurfaceAt < 20) return;
+    lastSurfaceAt = now; dirty = false;
+    int width = outputWidth, height = outputHeight;
+    if (width <= 0 || height <= 0) SDL_GetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return;
+    // Keep pen texture uploads bounded on 4K/8K screens. Renderers stretch this
+    // alpha surface to their actual viewport; geometry remains normalized.
+    const double scale = qMin(1.0, 2048.0 / qMax(width, height));
+    width = qMax(1, int(width * scale)); height = qMax(1, int(height * scale));
+    auto surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) return;
+    QImage image(static_cast<uchar*>(surface->pixels), width, height, surface->pitch, QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    QPainter painter(&image); document.paint(painter, view.rectangle(width, height, aspect())); painter.end();
+    overlay.setOverlayPixels(Overlay::OverlayAnnotation, surface);
+}
+bool apply(const QJsonObject& patch, SDL_Window* window, Overlay::OverlayManager& overlay) {
+    if (!window || !LLRemoteInput::watching.load()) return false;
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    int width, height; SDL_GetWindowSize(window, &width, &height);
+    const auto action = patch["action"].toString();
+    if (patch["kind"] == QJsonValue("view")) {
+        if (action == "reset") view.reset();
+        else if (action == "zoomIn" || action == "zoomOut") view.zoomAt(action == "zoomIn" ? 1.25 : 0.8, {width / 2.0, height / 2.0}, width, height, aspect());
+        else return false;
+        endStroke(); ++revision; dirty = true;
+    } else if (patch["kind"] == QJsonValue("annotation")) {
+        if (action == "retry") {
+            endStroke(); disconnected(QStringLiteral("正在重新连接被控端标注服务…"), "tcp"); reconnectRequested.store(true); return true;
+        }
+        if (action != "pen" && action != "pan" && action != "clear" && action != "undo") return false;
+        if (action != "pan" && !connected) return false;
+        endStroke();
+        if (action == "clear" || action == "undo") commands.push_back({{"op", action}});
+        else {
+            const auto requestedColor = patch["color"].toString(color);
+            const double requestedWidth = patch["width"].toDouble(penWidth);
+            const QStringList allowed{"#ff4d4f", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff"};
+            if (!allowed.contains(requestedColor) || requestedWidth < 1 || requestedWidth > 12 || !std::isfinite(requestedWidth)) return false;
+            tool = action; color = requestedColor; penWidth = requestedWidth; message.clear();
+        }
+    } else return false;
+    refresh(window, overlay); return true;
+}
+bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayManager& overlay) {
+    if (!window) return false;
+    if (event.type == SDL_USEREVENT && event.user.code == EventCode) {
+        if (event.user.windowID == SDL_GetWindowID(window)) refresh(window, overlay);
+        return true;
+    }
+    if (event.type == SDL_WINDOWEVENT && (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || event.window.event == SDL_WINDOWEVENT_EXPOSED)) {
+        std::lock_guard<std::recursive_mutex> guard(stateLock); dirty = true; ++revision; redraw(); return false;
+    }
+    if (!LLRemoteInput::watching.load()) return false;
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    int width, height; SDL_GetWindowSize(window, &width, &height);
+    const auto point = [&](double x, double y) {
+        QPointF normalized;
+        if (!view.point({x, y}, width, height, aspect(), normalized)) return;
+        if (pendingPoints.size() >= 64) flushPoints();
+        pendingPoints.append(QJsonArray{normalized.x(), normalized.y()});
+    };
+    if (event.type == SDL_MOUSEBUTTONDOWN) {
+        if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) return true;
+        endStroke(); lastPointer = {double(event.button.x), double(event.button.y)};
+        SDL_CaptureMouse(SDL_TRUE);
+        pointerCaptured = true;
+        if (tool == "pan" || event.button.button == SDL_BUTTON_RIGHT) { panning = true; return true; }
+        QPointF normalized;
+        if (connected && view.point(lastPointer, width, height, aspect(), normalized) && commands.size() < 128) {
+            strokeId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            commands.push_back({{"op", "begin"}, {"id", strokeId}, {"color", color}, {"width", penWidth}, {"point", QJsonArray{normalized.x(), normalized.y()}}});
+        }
+        return true;
+    }
+    if (event.type == SDL_MOUSEBUTTONUP) { endStroke(); return true; }
+    if (event.type == SDL_MOUSEMOTION) {
+        const QPointF now(event.motion.x, event.motion.y);
+        if (panning) { view.pan(now - lastPointer, width, height, aspect()); ++revision; dirty = true; refresh(window, overlay); }
+        else if (!strokeId.isEmpty() && connected && commands.size() < 128) point(now.x(), now.y());
+        lastPointer = now; return true;
+    }
+    if (event.type == SDL_MOUSEWHEEL) {
+        int x, y; SDL_GetMouseState(&x, &y);
+        const int amount = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+        endStroke(); view.zoomAt(std::pow(1.15, qBound(-3, amount, 3)), {double(x), double(y)}, width, height, aspect());
+        ++revision; dirty = true; refresh(window, overlay); return true;
+    }
+    if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) { endStroke(); tool = "pan"; return true; }
+    if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) endStroke();
+    return false;
+}
+}

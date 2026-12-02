@@ -43,11 +43,23 @@ foreach ($taskDirectory in @('engines','notices','component-tools')) {
 }
 $taskPackageDocs = Join-Path $taskStage 'docs'
 New-Item -ItemType Directory -Path $taskPackageDocs -Force | Out-Null
-foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md')) {
+foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
     Copy-Item -LiteralPath (Join-Path (Join-Path $taskWorkspace 'docs') $taskDocName) -Destination $taskPackageDocs -Force
+}
+$taskReleaseNotes = Join-Path $taskWorkspace ('docs\releases\' + $taskVersion + '.md')
+if (Test-Path -LiteralPath $taskReleaseNotes) {
+    $taskReleaseNotesTarget = Join-Path $taskPackageDocs 'releases'
+    New-Item -ItemType Directory -Path $taskReleaseNotesTarget -Force | Out-Null
+    Copy-Item -LiteralPath $taskReleaseNotes -Destination $taskReleaseNotesTarget -Force
 }
 $taskValidationSource = Join-Path $taskWorkspace ('docs\validation\' + $taskVersion + '.json')
 if (Test-Path -LiteralPath $taskValidationSource) { New-Item -ItemType Directory -Path (Join-Path $taskPackageDocs 'validation') -Force | Out-Null; Copy-Item -LiteralPath $taskValidationSource -Destination (Join-Path $taskPackageDocs 'validation') -Force }
+$taskValidationDirectory = Join-Path $taskWorkspace 'docs\validation'
+foreach ($taskSupplementalValidation in Get-ChildItem -LiteralPath $taskValidationDirectory -File -Filter ($taskVersion + '-*.json')) {
+    $taskValidationTarget = Join-Path $taskPackageDocs 'validation'
+    New-Item -ItemType Directory -Path $taskValidationTarget -Force | Out-Null
+    Copy-Item -LiteralPath $taskSupplementalValidation.FullName -Destination $taskValidationTarget -Force
+}
 # Updating a directory preserves its Data path and existing encrypted credentials.
 # Remove only the retired browser runtime; Data/WebView2 is the user's cache.
 foreach ($taskLegacyRelativePath in @('runtimes\WebView2','WebView2')) {

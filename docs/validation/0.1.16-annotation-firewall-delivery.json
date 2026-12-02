@@ -1,0 +1,21 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "validationRecord": "docs/validation/0.1.16-annotation-firewall-fix.json",
+  "scope": "Final archive verification evidence created after assembling the ZIP; this record is stored beside source validation and in the local release, outside the verified ZIP.",
+  "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77",
+  "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+  "zipSha256": "316F8605923556C3413714A2C8A672033423AA5FA4CC140FF27A2F5C9DDCAC01",
+  "filesComparedAgainstCleanStage": 1634,
+  "zipCrcPassed": true,
+  "zipPathsAndUniqueNamesChecked": true,
+  "zipDataFiles": 0,
+  "installedExeMoonlightFirewallScriptsAndBuildReceiptMatch": true,
+  "preservedLocalFiles": 359,
+  "preservedHashesUnchanged": true,
+  "realFirewallMutations": 0,
+  "realDesktopOrTwoMachineTest": false,
+  "githubUpdated": false,
+  "temporaryDeliveryCleanup": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute (after archive verification)"
+}

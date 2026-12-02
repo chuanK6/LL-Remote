@@ -92,6 +92,32 @@ impl StreamPreferences {
     pub fn patched(&self, patch: &SessionPatch) -> Result<Self> {
         let mut value = self.clone();
         match patch {
+            SessionPatch::Viewing { .. } => {}
+            SessionPatch::Annotation {
+                action,
+                color,
+                width,
+            } => {
+                if !["pen", "pan", "clear", "undo", "retry"].contains(&action.as_str())
+                    || width.is_some_and(|width| !(1..=12).contains(&width))
+                    || color.as_ref().is_some_and(|color| {
+                        ![
+                            "#ff4d4f", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff",
+                        ]
+                        .contains(&color.as_str())
+                    })
+                {
+                    return Err(AppError::new(
+                        ErrorCode::InvalidInput,
+                        "标注工具、颜色或线宽无效。",
+                    ));
+                }
+            }
+            SessionPatch::View { action } => {
+                if !["zoomIn", "zoomOut", "reset"].contains(&action.as_str()) {
+                    return Err(AppError::new(ErrorCode::InvalidInput, "画面浏览操作无效。"));
+                }
+            }
             SessionPatch::Resolution { width, height } => {
                 value.width = *width;
                 value.height = *height;
@@ -120,6 +146,17 @@ impl StreamPreferences {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionPatch {
+    Annotation {
+        action: String,
+        color: Option<String>,
+        width: Option<u32>,
+    },
+    View {
+        action: String,
+    },
+    Viewing {
+        enabled: bool,
+    },
     Resolution {
         width: u32,
         height: u32,
@@ -463,6 +500,44 @@ pub struct SessionSnapshot {
     pub extension_available: bool,
     #[serde(default)]
     pub local_acceptance_paused: bool,
+    #[serde(default)]
+    pub viewing: bool,
+    #[serde(default)]
+    pub annotation: AnnotationState,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AnnotationState {
+    pub available: bool,
+    pub tool: String,
+    pub color: String,
+    pub width: u32,
+    pub zoom: f64,
+    pub strokes: u32,
+    pub message: Option<String>,
+    pub render_mode: String,
+}
+impl Default for AnnotationState {
+    fn default() -> Self {
+        Self {
+            available: false,
+            tool: "pan".into(),
+            color: "#ff4d4f".into(),
+            width: 4,
+            zoom: 1.0,
+            strokes: 0,
+            message: None,
+            render_mode: "local".into(),
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationHostStatus {
+    pub ready: bool,
+    pub port: Option<u16>,
+    pub error: Option<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -495,6 +570,7 @@ pub struct AppSnapshot {
     pub history: Vec<HistoryEntry>,
     pub sunshine: SunshineStatus,
     pub direct_acceptance: Option<DirectAcceptanceStatus>,
+    pub annotation_host: AnnotationHostStatus,
     pub session: SessionSnapshot,
     pub components: Vec<ComponentStatus>,
     pub power_status: String,
@@ -530,6 +606,8 @@ pub struct DeviceEdit {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectRequest {
+    #[serde(default)]
+    pub viewing: bool,
     pub device_id: Option<String>,
     pub peer_code: Option<String>,
     pub password: Option<String>,
@@ -542,5 +620,81 @@ impl Drop for ConnectRequest {
         if let Some(password) = &mut self.password {
             password.zeroize();
         }
+    }
+}
+
+#[cfg(test)]
+mod viewing_tests {
+    use super::*;
+
+    #[test]
+    fn annotation_and_view_actions_are_validated_and_never_saved_as_stream_preferences() {
+        let preferences = StreamPreferences::default();
+        for patch in [
+            SessionPatch::Annotation {
+                action: "retry".into(),
+                color: None,
+                width: None,
+            },
+            SessionPatch::Annotation {
+                action: "pen".into(),
+                color: Some("#339af0".into()),
+                width: Some(8),
+            },
+            SessionPatch::View {
+                action: "zoomIn".into(),
+            },
+            SessionPatch::View {
+                action: "reset".into(),
+            },
+        ] {
+            assert_eq!(preferences.patched(&patch).unwrap(), preferences);
+        }
+        assert!(preferences
+            .patched(&SessionPatch::Annotation {
+                action: "pen".into(),
+                color: Some("arbitrary".into()),
+                width: None
+            })
+            .is_err());
+        assert!(preferences
+            .patched(&SessionPatch::Annotation {
+                action: "pen".into(),
+                color: None,
+                width: Some(100)
+            })
+            .is_err());
+        assert!(preferences
+            .patched(&SessionPatch::View {
+                action: "injectInput".into()
+            })
+            .is_err());
+        let state: AnnotationState = serde_json::from_str(r##"{"available":true,"tool":"pen","color":"#339af0","width":4,"zoom":1.25,"strokes":2,"message":""}"##).unwrap();
+        assert!(state.available);
+        assert_eq!(state.zoom, 1.25);
+    }
+
+    #[test]
+    fn viewing_is_session_only_and_old_requests_use_normal_mode() {
+        let normal: ConnectRequest = serde_json::from_str(r#"{"deviceId":"host"}"#).unwrap();
+        assert!(!normal.viewing);
+        let watching: ConnectRequest =
+            serde_json::from_str(r#"{"deviceId":"host","viewing":true}"#).unwrap();
+        assert!(watching.viewing);
+        let preferences = StreamPreferences::default();
+        assert_eq!(
+            preferences
+                .patched(&SessionPatch::Viewing { enabled: true })
+                .unwrap(),
+            preferences
+        );
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("viewing")
+            .is_none());
+        let session: SessionSnapshot =
+            serde_json::from_value(serde_json::to_value(SessionSnapshot::default()).unwrap())
+                .unwrap();
+        assert!(!session.viewing);
     }
 }

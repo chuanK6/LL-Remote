@@ -293,6 +293,17 @@ impl SunshineAdapter {
     pub fn port(&self) -> Result<u16> {
         web_port(&self.config_path)
     }
+    pub fn annotation_parameters(&self) -> Result<(PathBuf, PathBuf, PathBuf, String, u16)> {
+        let base = self.config_path.parent().and_then(|path| path.parent())
+            .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "Sunshine 配置目录不可用。"))?;
+        let key = config_value(&self.config_path, "pkey").map(PathBuf::from)
+            .map(|path| if path.is_absolute() { path } else { base.join(path) })
+            .unwrap_or_else(|| base.join("config/credentials/cakey.pem"));
+        let port = self.port()?.checked_add(30)
+            .ok_or_else(|| AppError::new(ErrorCode::InvalidInput, "Sunshine 端口无法用于标注。"))?;
+        Ok((self.state_path.clone(), self.certificate_path.clone(), key,
+            config_value(&self.config_path, "output_name").unwrap_or_default(), port))
+    }
     async fn client(&self, refresh_pin: bool) -> Result<Client> {
         let port = self.port()?;
         let certificate = if let Ok(pem) = fs::read(&self.certificate_path) {

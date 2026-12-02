@@ -229,6 +229,7 @@ impl Runtime {
             self.nat.set_server(false, "", "").await?;
             self.store()?.preferences.accept_control = false;
             self.sunshine.stop().await?;
+            self.stop_annotation_host().await?;
             let warning = self
                 .sunshine
                 .restore_vpn_firewall()

@@ -7,6 +7,7 @@ import { useAppStore } from '../stores/app'
 import type { DirectAccess } from '../types'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import PageHeading from '../components/PageHeading.vue'
+import AnnotationHostNotice from '../components/AnnotationHostNotice.vue'
 
 const app = useAppStore()
 const route = useRoute()
@@ -47,7 +48,7 @@ async function readAddresses() {
 async function connect() {
   const address = target.value.trim()
   if (!address) return
-  await app.connect({ direct: true, deviceId: device.value?.id, address, app: 'Desktop' })
+  await app.connect({ direct: true, deviceId: device.value?.id, address, app: 'Desktop', ...(route.query.viewing === '1' ? { viewing: true } : {}) })
 }
 
 async function setAccepting() {
@@ -74,6 +75,7 @@ onMounted(readAddresses)
   <PageHeading title="IP 直连" />
   <form class="assist-card direct-card" @submit.prevent="connect">
     <h2>{{ device ? `连接 ${deviceName(device)}` : '连接对方电脑' }}</h2>
+    <FeedbackMessage v-if="route.query.viewing === '1'" message="本次将以观看模式连接，只能观看，无法操作对方。" />
     <label class="form-label" for="direct-target">被控电脑地址</label>
     <div class="direct-row">
       <input id="direct-target" v-model="target" type="text" class="text-input" autocomplete="off" maxlength="80" placeholder="局域网或公网 IP，可带端口" required />
@@ -82,6 +84,7 @@ onMounted(readAddresses)
     <p class="setting-detail">IPv4 示例 <code>192.168.1.20:47989</code>。IPv6 带端口使用 <code>[IP]:端口</code>，例如 <code>[2001:db8::20]:47989</code>。</p>
   </form>
   <section class="assist-card direct-card">
+    <AnnotationHostNotice />
     <h2>本机接受直连</h2>
     <div v-if="accepting" class="setting-row">
       <div>
@@ -114,6 +117,7 @@ onMounted(readAddresses)
     </template>
     <p v-if="(accepting?.access || access) === 'internet'" class="setting-detail direct-help">
       控制端填写被控端可访问的公网 IP。路由器持有公网 IPv4 时，将 TCP {{ port - 5 }}、{{ port }}、{{ port + 21 }} 和 UDP {{ port + 9 }}、{{ port + 10 }}、{{ port + 11 }}、{{ port + 13 }} 转发到所选本机地址。Sunshine 管理网页端口 {{ port + 1 }} 请留在本机。
+      双方可见标注还需转发 TCP {{ port + 31 }}。
     </p>
     <p v-else class="setting-detail direct-help">两台电脑接入同一局域网后，控制端使用这里的本机地址连接。首次连接由被控端确认 PIN。</p>
   </section>

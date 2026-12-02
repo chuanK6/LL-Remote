@@ -13,7 +13,7 @@ function updatePassword() { router.push({ path: '/assist', query: { mode: 'other
   <div v-if="!['idle', 'canceled', 'disconnected', ''].includes(app.snapshot.session.stage)" :class="['connection-banner', { failed: ['failed', 'disconnectFailed'].includes(app.snapshot.session.stage) }]" role="status">
     <div>
       <span v-if="isConnecting(app.snapshot.session.stage) || app.snapshot.session.stage === 'disconnecting'" class="spinner" />
-      <strong>{{ stageLabel(app.snapshot.session.stage) }}</strong>
+      <strong>{{ app.snapshot.session.stage === 'streaming' && app.snapshot.session.viewing ? '观看中' : stageLabel(app.snapshot.session.stage) }}</strong>
       <p v-if="app.snapshot.session.error">{{ app.snapshot.session.error.message }}</p>
       <p v-else-if="app.snapshot.session.deviceName">{{ app.snapshot.session.deviceName }}<span v-if="app.snapshot.session.attempt > 1"> · 第 {{ app.snapshot.session.attempt }} 次尝试</span></p>
       <p v-if="app.snapshot.session.stage === 'pairing' && app.snapshot.session.pin" class="banner-pin">配对 PIN <strong>{{ app.snapshot.session.pin }}</strong></p>
@@ -26,7 +26,7 @@ function updatePassword() { router.push({ path: '/assist', query: { mode: 'other
       <button v-if="app.snapshot.session.stage === 'disconnectFailed'" class="tiny-button" :disabled="app.loading" @click="disconnect">重试断开</button>
       <button v-if="app.snapshot.session.error?.reauthenticate" class="small-button" @click="updatePassword">更新连接密码</button>
       <template v-if="['QUOTA_INSUFFICIENT', 'SERVICE_EXPIRED'].includes(app.snapshot.session.error?.code || '')"><button class="small-button" :data-signin="app.signinAvailability" @click="app.openSignin">签到</button><button class="tiny-button" @click="app.refresh">刷新时长</button></template>
-      <button v-if="app.snapshot.session.stage === 'failed' && app.snapshot.session.error?.retryable && app.snapshot.session.deviceId" class="small-button" @click="app.connect({ deviceId: app.snapshot.session.deviceId! })">重试</button>
+      <button v-if="app.snapshot.session.stage === 'failed' && app.snapshot.session.error?.retryable && app.snapshot.session.deviceId" class="small-button" @click="app.connect({ deviceId: app.snapshot.session.deviceId!, viewing: app.snapshot.session.viewing })">重试</button>
     </div>
   </div>
 </template>

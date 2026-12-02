@@ -1,0 +1,83 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Annotation startup fixed and confirmed by user; corrected script and clean ZIP synchronized to local release",
+  "userReported": "Annotation access-rule adjustment failed with only the generic rule-adjustment phase",
+  "diagnosis": {
+    "reproduced": true,
+    "ordinaryPathBeforeFix": "passed",
+    "extendedPathBeforeFix": "failed before firewall policy commands; no JSON stdout",
+    "nativeFailure": "Windows PowerShell 5 Join-Path cannot resolve the drive of a PSScriptRoot beginning with the Win32 extended path prefix",
+    "previousVerificationGap": "Mock tests substituted the dependency import and did not exercise the real powershell.exe -File entry point used by the application"
+  },
+  "changes": [
+    "Move script dependency import and state-path preparation into the guarded try.",
+    "Normalize Win32 extended prefixes for script directory and StateFile before provider operations, and use System.IO.Path.Combine for dependency import.",
+    "Add actual PowerShell -File regression tests from a temporary directory with Chinese characters and spaces, using ordinary and extended script/program/state paths.",
+    "Add mocked-rule transaction tests with actual persisted extended Data paths.",
+    "Deploy the corrected script to the running release without replacing executable, kernels, configuration or pairing."
+  ],
+  "validation": {
+    "mockedRulesAndAst": {
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-annotation-firewall.ps1",
+      "result": "passed",
+      "cases": 12,
+      "automationFirewallMutations": 0
+    },
+    "nativeEntryPoint": {
+      "command": "node scripts/test-annotation-script-paths.mjs",
+      "result": "passed",
+      "cases": 2,
+      "ordinaryPath": true,
+      "extendedPath": true,
+      "spacesAndChinese": true,
+      "actualPowershellFileInvocation": true,
+      "scope": "Read-only plan against real Windows interface/policy; no helper or real rules modified by the regression tool"
+    },
+    "applicationFeedback": {
+      "source": "User reply in this conversation",
+      "text": "标注服务已启动，错误消失",
+      "confirmed": true,
+      "scope": "Actual annotation helper startup/error disappearance only"
+    },
+    "postRetryReadOnlyInspection": {
+      "stateSchema": 1,
+      "annotationPort": 48020,
+      "exceptionBlocks": 0,
+      "ownedActiveRuleEnabled": true,
+      "ownedActiveRuleAction": "Allow",
+      "ownedRuleGroup": "LLRemote Annotation"
+    },
+    "localScriptDeployment": {
+      "copiedScriptHashVerified": true,
+      "exeHashUnchanged": true,
+      "userDataOrConfigCopied": false
+    },
+    "exeRebuilt": false,
+    "kernelsRebuilt": false,
+    "dependenciesUpgraded": false,
+    "bundleVerification": {
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "realTwoMachineStrokeTest": false,
+    "actualStopRestoreTest": false,
+    "githubUpdated": false
+  },
+  "acceptancePending": [
+    "Actual two-machine strokes, capture compatibility, zoom/pan/reset and switching modes have not been reported in this follow-up.",
+    "Actual close/stop firewall restoration has not been verified in this follow-up; mocked extended-path transaction restore passed."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77"
+  },
+  "fallback": "User authorized removal of annotation if it could not be repaired. Annotation retained after the user confirmed successful startup."
+}

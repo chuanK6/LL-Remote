@@ -1,0 +1,63 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Local v0.1.16 release updated; real desktop stream acceptance pending",
+  "scope": "Same-version local release update; GitHub publication not performed",
+  "changes": [
+    {
+      "problem": "The power status setting showed question marks, including after enabling display-awake mode.",
+      "fix": "Restored readable Chinese status and error messages; replaced the localized status string sentinel with an explicit initialization flag."
+    },
+    {
+      "problem": "The performance monitor reported a real-time bitrate of 0 Mbps.",
+      "fix": "Pass the actual average Mbps from Moonlight's BandwidthTracker into the LL session metrics. The pinned VIDEO_STATS videoMegabitsPerSec field is not populated by Moonlight."
+    }
+  ],
+  "validation": {
+    "rustTargetedTest": {
+      "commands": [
+        "npm run rust:test -- reads_live_bitrate_from_moonlight_metrics",
+        "npm run rust:test -- power_status_text_is_readable"
+      ],
+      "result": "passed",
+      "passed": 2,
+      "failed": 0
+    },
+    "moonlightCppReleaseBuild": {
+      "result": "passed",
+      "output": ".work/moonlight-build/app/release/Moonlight.exe",
+      "stagedIntoEngines": false,
+      "unrelatedCompilerWarnings": [
+        "C4065 in ffmpeg.cpp: switch has a default label but no case labels",
+        "LNK4291 from Qt6EntryPoint.lib: control-flow guard metadata warning"
+      ],
+      "qmakeNotes": "The path-with-spaces project emitted three 'E:\\LL is not recognized' command messages; the Release target still compiled and linked successfully."
+    },
+    "frontendBuild": "Passed as part of the release build",
+    "nativeReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed",
+      "executableSha256": "BA6B228B15DFA1F8D7C43FB37F6513D0A852B6CF0E665772B741AE27C77DDF8C"
+    },
+    "portableBundleVerification": {
+      "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.16 --reference . --require-clean-data",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanPackageDataFiles": 0
+    },
+    "releaseDataFilesObservedAfterSync": 347,
+    "releaseDataSync": "The Data directory was excluded from release copying. The running application held log and WebView cache files open, preventing a full hash comparison; no Data files were copied or overwritten.",
+    "releaseRootConfigPreserved": true,
+    "desktopOrStreamRuntimeTest": false,
+    "localReleaseUpdated": true,
+    "githubUpdated": false,
+    "userDataModified": false
+  },
+  "acceptancePending": [
+    "Run LLRemote and confirm both power status messages render as Chinese when disabled/enabled.",
+    "Start a real stream and confirm the performance monitor shows a nonzero bitrate that changes with stream activity."
+  ]
+}

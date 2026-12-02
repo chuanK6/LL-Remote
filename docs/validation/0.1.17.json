@@ -1,0 +1,96 @@
+{
+  "version": "0.1.17",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Build, local upgrade and clean archive verification complete; GitHub publication pending",
+  "userAcceptance": {
+    "source": "User message after final v0.1.16 annotation route correction",
+    "text": "目前挺完美的，可以使用",
+    "acceptedVersion": "0.1.16",
+    "acceptedExecutableSha256": "6190A95F728BD6520117663B9D282C0092008DCE791A682B06CB542B5A107C44",
+    "scope": "Current functionality confirmed usable; no individual operation/network/hardware matrix supplied"
+  },
+  "authorization": "Build first, then upload GitHub and publicly publish, update release notes, clean temporary products, and update local program",
+  "changes": [
+    "Viewing mode and normal/viewing switching",
+    "Authenticated shared pen, zoom/pan/reset",
+    "Annotation route uses LL-selected endpoint",
+    "Capture compatibility, Windows script path and scoped firewall recovery fixes",
+    "Bounded progress/retry, orderly native socket teardown",
+    "Power-status text and actual receive-bitrate correction"
+  ],
+  "versionSynchronization": {
+    "npm": "0.1.17",
+    "npmLockRoot": "0.1.17",
+    "tauri": "0.1.17",
+    "rust": "0.1.17",
+    "cargoLockApplication": "0.1.17",
+    "dependenciesOrKernelsUpgraded": false
+  },
+  "validation": {
+    "frontendProductionBuild": "passed",
+    "nativeReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed"
+    },
+    "newRuntimeOrTwoMachineTests": false,
+    "priorTargetedEvidence": [
+      "0.1.16-viewing-mode.json",
+      "0.1.16-annotation.json",
+      "0.1.16-annotation-capture-fix.json",
+      "0.1.16-annotation-firewall-fix.json",
+      "0.1.16-annotation-script-path-fix.json",
+      "0.1.16-annotation-connection-progress.json",
+      "0.1.16-annotation-route-fix.json"
+    ],
+    "bundleVerification": {
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "localReleaseUpdated": true,
+    "githubPublished": false,
+    "localUpgrade": {
+      "from": "release/LLRemote-Portable-x64-0.1.16",
+      "to": "release/LLRemote-Portable-x64-0.1.17",
+      "directoryRenamed": true,
+      "copiedPackageFiles": 1631,
+      "preservedFiles": 382,
+      "preservedHashesUnchanged": true,
+      "userDataCopied": false,
+      "oldZipPreserved": true
+    },
+    "windowsVersionInfo": {
+      "fileVersion": "0.1.17",
+      "productVersion": "0.1.17"
+    },
+    "archiveVerification": {
+      "zipSha256": "9C107CC7E09501D98D5F7B63450F53BF2D0717C53360DA0AF0661AF30E9F1DAE",
+      "filesCompared": 1631,
+      "crcPassed": true,
+      "cleanData": true,
+      "installedFilesMatch": true,
+      "utf8Documentation": true
+    },
+    "gitStagingReview": {
+      "changedFiles": 82,
+      "forbiddenFiles": 0,
+      "secretMarkers": 0,
+      "generatedPatchWhitespace": "Blank context markers in the generated Moonlight patch are retained"
+    },
+    "embeddedBuildReceiptCapturedBeforeArchiveDigest": true
+  },
+  "buildIdentity": "Functional code retained from user-accepted candidate; 0.1.17 main EXE rebuilt to embed the new version and is not byte-identical to the accepted 0.1.16 EXE. Moonlight binary retained.",
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.17",
+    "zip": "release/LLRemote-Portable-x64-0.1.17.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.17.zip.sha256.txt",
+    "releaseNotes": "LLRemote-0.1.17-release-notes.md",
+    "executableSha256": "812C8C7243685A6741B723C276677D0A286916D929A66C461277F79D1E3C606B",
+    "moonlightSha256": "E0EFB15B6340FA535C2A2179271E7FCB67668E5170C3986C5608FD3D5B419E32"
+  },
+  "remainingScope": "User supplied no detailed environment matrix. Public-network, fullscreen/DPI/multi-display, lock-screen/timeout restore and parallel-control-software scenarios are not declared newly validated."
+}

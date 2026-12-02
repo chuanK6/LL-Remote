@@ -18,7 +18,7 @@ def replace(file, old, new):
 
 addon = source / 'app' / 'llremote'
 addon.mkdir(parents=True, exist_ok=True)
-for name in ['llremotebridge.h', 'llremotebridge.cpp']:
+for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp']:
     shutil.copyfile(extension / name, addon / name)
 replace('app/app.pro', 'SOURCES += \\\n    backend/nvaddress.cpp', 'SOURCES += llremote/llremotebridge.cpp\nHEADERS += llremote/llremotebridge.h\n\nSOURCES += \\\n    backend/nvaddress.cpp')
 replace('app/app.pro', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$$shell_quote($$system_path($$PWD/Moonlight.exe.manifest))')
@@ -314,10 +314,92 @@ replace('app/streaming/input/keyboard.cpp', '    // Check for our special key co
 
     // Check for our special key combos''')
 replace('app/streaming/video/ffmpeg.cpp', '#include "ffmpeg.h"', '#include "ffmpeg.h"\n#include "../../llremote/llremotebridge.h"')
+replace('app/streaming/video/ffmpeg.cpp', '            LLRemoteBridge::publishMetrics(lastTwoWndStats);', '            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());')
 replace('app/streaming/video/ffmpeg.cpp', '        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug)) {', '        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) || !qgetenv("LLREMOTE_PIPE_NAME").isEmpty()) {')
-replace('app/streaming/video/ffmpeg.cpp', '            stringifyVideoStats(lastTwoWndStats,', '            LLRemoteBridge::publishMetrics(lastTwoWndStats);\n            stringifyVideoStats(lastTwoWndStats,')
+replace('app/streaming/video/ffmpeg.cpp', '            stringifyVideoStats(lastTwoWndStats,', '            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());\n            stringifyVideoStats(lastTwoWndStats,')
 replace('app/streaming/audio/renderers/sdlaud.cpp', '#include "sdl.h"', '#include "sdl.h"\n#include <QByteArray>')
 replace('app/streaming/audio/renderers/sdlaud.cpp', '    m_AudioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);', '    const auto llDevice = qgetenv("LLREMOTE_AUDIO_DEVICE");\n    m_AudioDevice = SDL_OpenAudioDevice(llDevice.isEmpty() ? NULL : llDevice.constData(), 0, &want, &have, 0);')
+# Viewing mode blocks at both event dispatch and the final input sender. The
+# sender guard also covers SDL timer threads that don't use session dispatch.
+for leaf in ['input.cpp', 'keyboard.cpp', 'mouse.cpp', 'gamepad.cpp', 'abstouch.cpp', 'reltouch.cpp']:
+    replace(f'app/streaming/input/{leaf}', '#include "SDL_compat.h"', '#include "SDL_compat.h"\n#include "../../llremote/llremoteinput.h"')
+replace('app/streaming/input/input.h', '    void llRemoteSetShortcuts(const QJsonObject& shortcuts);', '    void llRemoteSetShortcuts(const QJsonObject& shortcuts);\n    void llRemoteSetViewing(bool enabled);')
+replace('app/streaming/input/input.cpp', 'void SdlInputHandler::setCaptureActive(bool active)\n{', 'void SdlInputHandler::setCaptureActive(bool active)\n{\n    if (LLRemoteInput::watching.load()) active = false;')
+replace('app/streaming/input/keyboard.cpp', '    if (llRemoteHandleShortcut(event)) return;', '    if (llRemoteHandleShortcut(event)) return;\n    if (LLRemoteInput::watching.load()) return;')
+for file, signatures in {
+    'mouse.cpp': ['handleMouseButtonEvent(SDL_MouseButtonEvent* event)', 'handleMouseMotionEvent(SDL_MouseMotionEvent* event)', 'handleMouseWheelEvent(SDL_MouseWheelEvent* event)', 'notifyMouseLeave()'],
+    'input.cpp': ['handleTouchFingerEvent(SDL_TouchFingerEvent* event)'],
+    'gamepad.cpp': ['handleControllerAxisEvent(SDL_ControllerAxisEvent* event)', 'handleControllerButtonEvent(SDL_ControllerButtonEvent* event)', 'handleControllerSensorEvent(SDL_ControllerSensorEvent* event)', 'handleControllerTouchpadEvent(SDL_ControllerTouchpadEvent* event)'],
+}.items():
+    for signature in signatures:
+        declaration = f'void SdlInputHandler::{signature}\n{{'
+        replace(f'app/streaming/input/{file}', declaration, declaration + '\n    if (LLRemoteInput::watching.load()) return;')
+input_source = source / 'app/streaming/input/input.cpp'
+input_text = input_source.read_text(encoding='utf-8')
+if '\nvoid SdlInputHandler::llRemoteSetViewing(' in input_text:
+    input_text = input_text.split('\nvoid SdlInputHandler::llRemoteSetViewing(', 1)[0].rstrip() + '\n'
+input_source.write_text(input_text + '\n' + (extension / 'input-viewing.cpp.inc').read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
+
+project_path = source / 'app/app.pro'
+project_text = project_path.read_text(encoding='utf-8')
+project_marker = '\n# LLRemote shared annotation sources\n'
+project_text = project_text.split(project_marker, 1)[0].rstrip() + '\n'
+project_path.write_text(project_text + project_marker + 'SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp\nHEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h\n', encoding='utf-8', newline='\n')
+replace('app/main.cpp', '#include "llremote/llremotebridge.h"', '#include "llremote/llremotebridge.h"\n#include "llremote/llannotationhost.h"')
+replace('app/main.cpp', '    LLRemoteBridge::start();', '    LLRemoteBridge::start();\n    if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();')
+replace('app/streaming/session.cpp', '#include <memory>', '#include <memory>\n#include "../llremote/llannotation.h"')
+replace('app/streaming/session.cpp', '    m_InputHandler->setWindow(m_Window);', '    m_InputHandler->setWindow(m_Window);\n    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);')
+replace('app/streaming/session.cpp', '    LLRemoteBridge::setConnected(false);', '    LLAnnotation::stopSession();\n    LLRemoteBridge::setConnected(false);')
+replace('app/streaming/session.cpp', '        switch (event.type) {', '        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;\n        switch (event.type) {')
+replace('app/streaming/video/overlaymanager.h', '    OverlayStatusUpdate,', '    OverlayStatusUpdate,\n    OverlayAnnotation,')
+replace('app/streaming/video/overlaymanager.h', '    void setOverlayRenderer(IOverlayRenderer* renderer);', '    void setOverlayRenderer(IOverlayRenderer* renderer);\n    void setOverlayPixels(OverlayType type, SDL_Surface* surface);')
+replace('app/streaming/video/overlaymanager.cpp', '#include "overlaymanager.h"', '#include "overlaymanager.h"\n#include "../../llremote/llannotation.h"')
+replace('app/streaming/video/overlaymanager.cpp', '    m_Renderer = renderer;', '    m_Renderer = renderer;\n    if (renderer) LLAnnotation::redraw();')
+overlay_path = source / 'app/streaming/video/overlaymanager.cpp'
+overlay_text = overlay_path.read_text(encoding='utf-8')
+overlay_marker = '\nvoid OverlayManager::setOverlayPixels('
+overlay_text = overlay_text.split(overlay_marker, 1)[0].rstrip() + '\n'
+overlay_path.write_text(overlay_text + '''
+void OverlayManager::setOverlayPixels(OverlayType type, SDL_Surface* surface)
+{
+    m_Overlays[type].enabled = surface != nullptr;
+    auto old = static_cast<SDL_Surface*>(SDL_AtomicSetPtr(reinterpret_cast<void**>(&m_Overlays[type].surface), surface));
+    if (m_Renderer) m_Renderer->notifyOverlayUpdated(type);
+    if (old) SDL_FreeSurface(old);
+}
+''', encoding='utf-8', newline='\n')
+for renderer in ['d3d11va.cpp', 'dxva2.cpp', 'sdlvid.cpp']:
+    file = f'app/streaming/video/ffmpeg-renderers/{renderer}'
+    # Each Windows renderer keeps its native acceleration and applies the same
+    # clipped source/destination geometry, without changing the host resolution.
+    first_include = '#include "' + renderer.replace('.cpp', '.h') + '"'
+    replace(file, first_include, first_include + '\n#include "../../../llremote/llannotation.h"')
+    dimensions = 'SDL_GetRendererOutputSize(m_Renderer, &dst.w, &dst.h);' if renderer == 'sdlvid.cpp' else 'dst.h = m_DisplayHeight;'
+    context = dimensions + '\n' + ('\n' if renderer == 'dxva2.cpp' else '') + '    ' + ('    ' if renderer == 'd3d11va.cpp' else '') + 'StreamUtils::scaleSourceToDestinationSurface(&src, &dst);'
+    # The D3D11 code sits one indentation level deeper.
+    if renderer == 'd3d11va.cpp': context = 'dst.h = m_DisplayHeight;\n        StreamUtils::scaleSourceToDestinationSurface(&src, &dst);'
+    indent = '        ' if renderer == 'd3d11va.cpp' else '    '
+    window_size = 'dst.w, dst.h' if renderer == 'sdlvid.cpp' else 'm_DisplayWidth, m_DisplayHeight'
+    if renderer == 'sdlvid.cpp':
+        replace(file, context, context + '\n    int llWidth, llHeight; SDL_GetRendererOutputSize(m_Renderer, &llWidth, &llHeight);\n    LLAnnotation::transformVideoRects(&src, &dst, llWidth, llHeight);')
+    else: replace(file, context, context + '\n' + indent + f'LLAnnotation::transformVideoRects(&src, &dst, {window_size});')
+replace('app/streaming/video/ffmpeg-renderers/d3d11va.h', '    Microsoft::WRL::ComPtr<ID3D11Buffer> m_VideoVertexBuffer;', '    Microsoft::WRL::ComPtr<ID3D11Buffer> m_VideoVertexBuffer;\n    uint64_t m_LlViewRevision = 0;')
+replace('app/streaming/video/ffmpeg-renderers/d3d11va.cpp', '    if (frameChanged || !m_VideoVertexBuffer) {', '    if (frameChanged || !m_VideoVertexBuffer || m_LlViewRevision != LLAnnotation::viewRevision()) {\n        m_LlViewRevision = LLAnnotation::viewRevision();')
+replace('app/streaming/video/ffmpeg-renderers/d3d11va.cpp', '        float uMax = (float)frame->width / framesContext->width;\n        float vMax = (float)frame->height / framesContext->height;', '        float uMin = (float)src.x / framesContext->width;\n        float vMin = (float)src.y / framesContext->height;\n        float uMax = (float)(src.x + src.w) / framesContext->width;\n        float vMax = (float)(src.y + src.h) / framesContext->height;')
+replace('app/streaming/video/ffmpeg-renderers/d3d11va.cpp', '''            {renderRect.x, renderRect.y, 0, vMax},
+            {renderRect.x, renderRect.y+renderRect.h, 0, 0},
+            {renderRect.x+renderRect.w, renderRect.y, uMax, vMax},
+            {renderRect.x+renderRect.w, renderRect.y+renderRect.h, uMax, 0},''', '''            {renderRect.x, renderRect.y, uMin, vMax},
+            {renderRect.x, renderRect.y+renderRect.h, uMin, vMin},
+            {renderRect.x+renderRect.w, renderRect.y, uMax, vMax},
+            {renderRect.x+renderRect.w, renderRect.y+renderRect.h, uMax, vMin},''')
+replace('app/streaming/video/ffmpeg-renderers/dxva2.cpp', '    sample.DstRect.left = dst.x;', '    sample.SrcRect = {src.x, src.y, src.x + src.w, src.y + src.h};\n    sample.DstRect.left = dst.x;')
+replace('app/streaming/video/ffmpeg-renderers/sdlvid.cpp', '    SDL_RenderSetViewport(m_Renderer, &dst);', '    SDL_RenderSetViewport(m_Renderer, nullptr);')
+replace('app/streaming/video/ffmpeg-renderers/sdlvid.cpp', '    SDL_RenderCopy(m_Renderer, m_Texture, nullptr, nullptr);', '    SDL_RenderCopy(m_Renderer, m_Texture, &src, &dst);')
+replace('app/streaming/video/ffmpeg-renderers/d3d11va.cpp', '    renderRect.w = width;\n    renderRect.h = height;', '    renderRect.w = type == Overlay::OverlayAnnotation ? m_DisplayWidth : width;\n    renderRect.h = type == Overlay::OverlayAnnotation ? m_DisplayHeight : height;')
+replace('app/streaming/video/ffmpeg-renderers/dxva2.cpp', '    renderRect.w = newSurface->w;\n    renderRect.h = newSurface->h;', '    renderRect.w = type == Overlay::OverlayAnnotation ? m_DisplayWidth : newSurface->w;\n    renderRect.h = type == Overlay::OverlayAnnotation ? m_DisplayHeight : newSurface->h;')
+replace('app/streaming/video/ffmpeg-renderers/sdlvid.cpp', '            m_OverlayRects[type].h = newSurface->h;', '            m_OverlayRects[type].h = newSurface->h;\n            if (type == Overlay::OverlayAnnotation) SDL_GetRendererOutputSize(m_Renderer, &m_OverlayRects[type].w, &m_OverlayRects[type].h);')
+
 patch = subprocess.check_output(['git', '-C', str(source), 'diff', '--binary'], text=True, encoding='utf-8')
 (extension / 'moonlight-v6.2.0.patch').write_text(patch, encoding='utf-8', newline='\n')
 print('Applied LLRemote management extension to pinned Moonlight source.')

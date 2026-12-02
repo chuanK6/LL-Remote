@@ -201,6 +201,17 @@ pub async fn get_local_server_passwords(
 }
 
 #[tauri::command]
+pub async fn retry_annotation_host(
+    window: WebviewWindow,
+    runtime: Backend<'_>,
+) -> Result<AppSnapshot> {
+    main_only(&window)?;
+    let _guard = runtime.administrative_lock.lock().await;
+    runtime.retry_annotation_host().await;
+    runtime.snapshot().await
+}
+
+#[tauri::command]
 pub async fn set_accept_control(
     window: WebviewWindow,
     runtime: Backend<'_>,
@@ -281,6 +292,7 @@ pub async fn set_accept_control(
     runtime.store()?.preferences.accept_control = true;
     runtime.pause_automatic_acceptance(false);
     runtime.inner().schedule_acceptance_firewall();
+    runtime.sync_annotation_host().await;
     runtime.snapshot().await
 }
 #[tauri::command]
@@ -614,9 +626,10 @@ pub async fn connect_direct(
     device_id: Option<String>,
     address: Option<String>,
     app: Option<String>,
+    viewing: Option<bool>,
 ) -> Result<SessionSnapshot> {
     main_only(&window)?;
-    runtime.inner().connect_direct(device_id, address, app).await
+    runtime.inner().connect_direct(device_id, address, app, viewing.unwrap_or(false)).await
 }
 
 #[tauri::command]

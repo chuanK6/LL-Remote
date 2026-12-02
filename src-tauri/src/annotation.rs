@@ -1,0 +1,504 @@
+use crate::{
+    engines::command,
+    error::{AppError, ErrorCode, Result},
+    model::AnnotationHostStatus,
+    runtime::Runtime,
+};
+use serde_json::json;
+use std::{path::PathBuf, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::Child,
+};
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+pub struct HostService {
+    child: Option<Child>,
+    configuration: Option<String>,
+    pipe: String,
+    token: Zeroizing<String>,
+    attempts: AttemptGate,
+    firewall_pending: bool,
+    cleanup_blocked: bool,
+    pub status: AnnotationHostStatus,
+}
+
+#[derive(Default)]
+struct AttemptGate {
+    failed_configuration: Option<String>,
+}
+
+impl AttemptGate {
+    fn enter(&mut self, configuration: &str, force: bool) -> bool {
+        if !force && self.failed_configuration.as_deref() == Some(configuration) {
+            return false;
+        }
+        // Every early return remains blocked until success, config change or retry.
+        self.failed_configuration = Some(configuration.to_owned());
+        true
+    }
+    fn reset(&mut self) {
+        self.failed_configuration = None;
+    }
+}
+
+impl HostService {
+    fn begin_cleanup(&mut self, force: bool) -> bool {
+        if self.cleanup_blocked && !force {
+            return false;
+        }
+        self.cleanup_blocked = true;
+        true
+    }
+}
+
+fn firewall_error(response: &serde_json::Value) -> AppError {
+    let (code, message) = match response["code"].as_str().unwrap_or_default() {
+        "access-denied" => (
+            ErrorCode::PermissionDenied,
+            "Windows 拒绝调整标注访问规则，请以管理员权限运行。",
+        ),
+        "explicit-port-block" => (
+            ErrorCode::PermissionDenied,
+            "Windows 自定义或组织防火墙规则阻止了标注端口，请检查对应阻止规则后重试标注。",
+        ),
+        "policy-inbound-disabled" | "policy-local-rules-disabled" => (
+            ErrorCode::PermissionDenied,
+            "Windows 防火墙策略禁止本机放行标注端口，请检查组织策略后重试标注。",
+        ),
+        "address-not-bound" => (
+            ErrorCode::SystemFailed,
+            "标注使用的网卡地址尚未就绪，请在网卡就绪后重试标注。",
+        ),
+        "state-conflict" | "state-invalid" | "owned-rule-conflict" => (
+            ErrorCode::SystemFailed,
+            "标注防火墙恢复记录或规则发生冲突，请检查现有规则后重试标注。",
+        ),
+        "rules-ineffective" => (
+            ErrorCode::SystemFailed,
+            "标注访问规则未进入 Windows 有效策略，请检查防火墙策略后重试标注。",
+        ),
+        _ => (
+            ErrorCode::SystemFailed,
+            "标注访问规则调整失败，请检查 Windows 防火墙后重试标注。",
+        ),
+    };
+    let phase = match response["phase"].as_str().unwrap_or_default() {
+        "validation" => "参数检查",
+        "interfaces" => "网卡检查",
+        "policy" => "策略检查",
+        "recovery" | "restore" => "规则恢复",
+        "port-exception" => "端口例外",
+        "create-rule" => "创建规则",
+        "verify-rule" => "规则验证",
+        _ => "规则调整",
+    };
+    let mut diagnostics = Vec::new();
+    if let Some(value) = response["hresult"]
+        .as_i64()
+        .filter(|value| i32::try_from(*value).is_ok())
+    {
+        diagnostics.push(format!("HRESULT {value}"));
+    }
+    if let Some(value) = response["nativeErrorCode"]
+        .as_u64()
+        .filter(|value| u32::try_from(*value).is_ok())
+    {
+        diagnostics.push(format!("Windows {value}"));
+    }
+    let detail = if diagnostics.is_empty() {
+        phase.into()
+    } else {
+        format!("{phase}，{}", diagnostics.join("，"))
+    };
+    AppError::new(code, format!("{message}（{detail}）"))
+}
+
+fn capture_start_error(line: &str) -> Option<AppError> {
+    let value = line.strip_prefix("LLREMOTE_ANNOTATION_ERROR_CAPTURE:")?;
+    let message = value
+        .parse::<u32>()
+        .ok()
+        .map(|code| {
+            format!("Windows 未能恢复标注窗口的正常采集状态（错误 {code}），请检查图形驱动。")
+        })
+        .unwrap_or_else(|| "Windows 未能恢复标注窗口的正常采集状态，请检查图形驱动。".into());
+    Some(AppError::new(ErrorCode::SystemFailed, message))
+}
+
+impl Runtime {
+    async fn annotation_firewall(
+        &self,
+        action: &str,
+        program: &std::path::Path,
+        address: Option<&str>,
+        port: u16,
+    ) -> Result<()> {
+        let script = self
+            .engines
+            .paths
+            .root
+            .join("component-tools/ConfigureAnnotation.ps1");
+        let mut process = command(
+            std::path::Path::new("powershell.exe"),
+            &self.engines.paths.root,
+        );
+        process
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(script)
+            .args(["-Action", action, "-Program"])
+            .arg(program)
+            .args(["-Port", &port.to_string(), "-StateFile"])
+            .arg(self.store()?.root.join("annotation-firewall.json"));
+        if let Some(address) = address {
+            process.args(["-LocalAddress", address]);
+        }
+        let output =
+            tokio::time::timeout(Duration::from_secs(15), process.kill_on_drop(true).output())
+                .await
+                .map_err(|_| AppError::new(ErrorCode::Timeout, "标注访问规则调整超时。"))??;
+        let response: serde_json::Value =
+            serde_json::from_slice(&output.stdout).unwrap_or_default();
+        if output.status.success() && response["ok"] == true {
+            return Ok(());
+        }
+        Err(firewall_error(&response))
+    }
+
+    async fn stop_annotation_inner(&self, service: &mut HostService, force: bool) -> Result<bool> {
+        if let Some(child) = service.child.as_mut() {
+            if child.try_wait()?.is_none() {
+                if let Some(pid) = child.id() {
+                    let _ = self
+                        .moonlight
+                        .ipc(&service.pipe, &service.token, "disconnect", json!({}), pid)
+                        .await;
+                }
+                match tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
+                    Ok(result) => {
+                        result?;
+                    }
+                    Err(_) => child.kill().await?,
+                }
+            }
+        }
+        service.child = None;
+        service.status.ready = false;
+        if service.firewall_pending {
+            if !service.begin_cleanup(force) {
+                return Ok(false);
+            }
+            let program = self
+                .engines
+                .paths
+                .executable(&self.engines.paths.manifest.moonlight)?;
+            self.annotation_firewall(
+                "remove",
+                &program,
+                None,
+                service.status.port.unwrap_or(48020),
+            )
+            .await?;
+            service.firewall_pending = false;
+            service.cleanup_blocked = false;
+        }
+        service.configuration = None;
+        Ok(true)
+    }
+
+    pub async fn stop_annotation_host(&self) -> Result<()> {
+        let mut service = self.annotation_host.lock().await;
+        service.attempts.reset();
+        // Nothing was started or changed: do not touch system firewall rules.
+        if service.child.is_none() && service.configuration.is_none() && !service.firewall_pending {
+            service.status = AnnotationHostStatus::default();
+            return Ok(());
+        }
+        let result = self.stop_annotation_inner(&mut service, true).await;
+        if let Err(error) = result {
+            service.status.error = Some(error.message.clone());
+            if service.child.is_some() {
+                return Err(error);
+            }
+            // Retain the lease for explicit retry/next launch. Optional cleanup
+            // must not block Sunshine/NAT teardown or repeat every polling tick.
+            tracing::warn!(code = ?error.code, "Annotation helper stopped; firewall cleanup pending");
+        } else {
+            service.status = AnnotationHostStatus::default();
+        }
+        Ok(())
+    }
+
+    pub async fn recover_annotation_firewall(&self) {
+        // Startup recovery and a user opening acceptance must not mutate the
+        // same journal/rules concurrently.
+        let mut service = self.annotation_host.lock().await;
+        if service.child.is_some() {
+            // Acceptance may have finished before the startup task acquired
+            // this lock; its live lease belongs to the current helper.
+            return;
+        }
+        if let Ok(program) = self
+            .engines
+            .paths
+            .executable(&self.engines.paths.manifest.moonlight)
+        {
+            if let Err(error) = self
+                .annotation_firewall("remove", &program, None, 48020)
+                .await
+            {
+                service.status.error = Some(error.message);
+                service.firewall_pending = true;
+                service.cleanup_blocked = true;
+            }
+        }
+    }
+
+    pub async fn sync_annotation_host(&self) {
+        self.update_annotation_host(false).await;
+    }
+
+    pub async fn retry_annotation_host(&self) {
+        self.update_annotation_host(true).await;
+    }
+
+    async fn update_annotation_host(&self, force: bool) {
+        let mut service = self.annotation_host.lock().await;
+        let result = self.sync_annotation_inner(&mut service, force).await;
+        if let Err(error) = result {
+            tracing::warn!(code = ?error.code, "Annotation host unavailable");
+            service.status.ready = false;
+            service.status.error = Some(error.message);
+        }
+    }
+
+    async fn sync_annotation_inner(&self, service: &mut HostService, force: bool) -> Result<()> {
+        let account = self.nat.cached_account().await;
+        let direct = self.annotation_direct_address().await;
+        let accepting = self.store()?.preferences.accept_control
+            && account.authenticated
+            && account.server_running;
+        let address = direct.or_else(|| accepting.then_some(account.local_vpn_address).flatten());
+        let active = address.is_some()
+            && !self.exiting.load(std::sync::atomic::Ordering::SeqCst)
+            && self.sunshine.running().await;
+        if !active {
+            service.attempts.reset();
+            if self.stop_annotation_inner(service, force).await? {
+                service.status = AnnotationHostStatus::default();
+            }
+            return Ok(());
+        }
+        let address = address.unwrap();
+        let (state, certificate, key, output, port) = self.sunshine.annotation_parameters()?;
+        let generation = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+        };
+        let configuration = format!(
+            "{address}:{port}:{output}:{}:{}:{}",
+            certificate.display(),
+            generation(&certificate),
+            generation(&key)
+        );
+        if service.status.ready
+            && service.configuration.as_ref() == Some(&configuration)
+            && service
+                .child
+                .as_mut()
+                .is_some_and(|child| child.try_wait().ok() == Some(None))
+        {
+            return Ok(());
+        }
+        let configuration_changed = service
+            .attempts
+            .failed_configuration
+            .as_deref()
+            .is_some_and(|previous| previous != configuration);
+        if !service.attempts.enter(&configuration, force) {
+            return Ok(());
+        }
+        if !self
+            .stop_annotation_inner(service, force || configuration_changed)
+            .await?
+        {
+            return Ok(());
+        }
+        let executable = self
+            .engines
+            .paths
+            .executable(&self.engines.paths.manifest.moonlight)?;
+        let data: PathBuf = self.store()?.root.join("engines/Moonlight/annotation-host");
+        std::fs::create_dir_all(&data)?;
+        let id = uuid::Uuid::new_v4();
+        let pipe = format!("LLRemote-Annotation-{id}");
+        let token = Zeroizing::new(format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mut process = command(&executable, executable.parent().unwrap());
+        process
+            .current_dir(executable.parent().unwrap())
+            .arg("--ll-annotation-host")
+            .env("LLREMOTE_ANNOTATION_HOST", "1")
+            .env("LLREMOTE_ANNOTATION_STATE", state)
+            .env("LLREMOTE_ANNOTATION_CERT", certificate)
+            .env("LLREMOTE_ANNOTATION_KEY", key)
+            .env("LLREMOTE_ANNOTATION_BIND", &address)
+            .env("LLREMOTE_ANNOTATION_PORT", port.to_string())
+            .env("LLREMOTE_ANNOTATION_OUTPUT", output)
+            .env("LLREMOTE_ANNOTATION_PARENT", std::process::id().to_string())
+            .env("LLREMOTE_PIPE_NAME", &pipe)
+            .env("LLREMOTE_SESSION_TOKEN", token.as_str())
+            .env("LLREMOTE_MOONLIGHT_DATA_DIR", data)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let mut child = process.spawn()?;
+        let output = child
+            .stdout
+            .take()
+            .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "标注服务没有提供就绪信号。"))?;
+        let mut reader = BufReader::new(output).lines();
+        let readiness = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(line) = reader.next_line().await? {
+                if line == "LLREMOTE_ANNOTATION_READY" {
+                    return Ok(());
+                }
+                if line.starts_with("LLREMOTE_ANNOTATION_ERROR_") {
+                    if let Some(error) = capture_start_error(&line) { return Err(error); }
+                    return Err(AppError::new(
+                        ErrorCode::SystemFailed,
+                        match line.as_str() {
+                            "LLREMOTE_ANNOTATION_ERROR_DISPLAY" => {
+                                "标注显示器与 Sunshine 采集设置不匹配，请核对采集显示器。"
+                            }
+                            "LLREMOTE_ANNOTATION_ERROR_CAPTURE" => {
+                                "Windows 未能排除标注层的画面采集，标注服务未启动。"
+                            }
+                            "LLREMOTE_ANNOTATION_ERROR_TLS" => {
+                                "标注无法读取有效的 Sunshine 配对与证书，请先完成 Sunshine 设置。"
+                            }
+                            _ => "标注服务未能启动，请检查地址、端口及配对设置。",
+                        },
+                    ));
+                }
+                if let Some(code) = line.strip_prefix("LLREMOTE_ANNOTATION_CAPTURE_FALLBACK:").and_then(|code| code.parse::<u32>().ok()) {
+                    tracing::warn!(win32_code = code, "Annotation uses captured host pixels because display exclusion is unavailable");
+                }
+            }
+            Err(AppError::new(
+                ErrorCode::SystemFailed,
+                "标注服务在就绪前退出。",
+            ))
+        })
+        .await
+        .map_err(|_| AppError::new(ErrorCode::Timeout, "标注服务启动超时。"))?;
+        readiness?;
+        service.pipe = pipe;
+        service.token = token;
+        service.child = Some(child);
+        service.configuration = Some(configuration);
+        service.status = AnnotationHostStatus {
+            ready: false,
+            port: Some(port),
+            error: service.status.error.clone(),
+        };
+        service.firewall_pending = true;
+        if let Err(error) = self
+            .annotation_firewall("apply", &executable, Some(&address), port)
+            .await
+        {
+            if let Err(cleanup) = self.stop_annotation_inner(service, true).await {
+                tracing::warn!(code = ?cleanup.code, "Annotation firewall rollback pending");
+                return Err(AppError::new(
+                    error.code,
+                    format!("{}；{}", error.message, cleanup.message),
+                ));
+            }
+            return Err(error);
+        }
+        // Drain only fixed readiness output; do not forward native output or paths.
+        tokio::spawn(async move { while reader.next_line().await.ok().flatten().is_some() {} });
+        service.status = AnnotationHostStatus {
+            ready: true,
+            port: Some(port),
+            error: None,
+        };
+        service.attempts.reset();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+    #[test]
+    fn failed_cleanup_waits_for_explicit_retry_and_keeps_the_error() {
+        let mut service = HostService::default();
+        service.firewall_pending = true;
+        service.status.error = Some("规则恢复失败".into());
+        assert!(service.begin_cleanup(false));
+        for _ in 0..12 {
+            assert!(!service.begin_cleanup(false));
+        }
+        assert_eq!(service.status.error.as_deref(), Some("规则恢复失败"));
+        assert!(service.begin_cleanup(true));
+        assert!(service.firewall_pending);
+    }
+    #[test]
+    fn failed_attempts_wait_for_retry_change_or_acceptance_cycle() {
+        let mut gate = AttemptGate::default();
+        assert!(gate.enter("address:port:cert", false));
+        for _ in 0..12 {
+            assert!(!gate.enter("address:port:cert", false));
+        }
+        assert!(gate.enter("address:port:cert", true));
+        assert!(!gate.enter("address:port:cert", false));
+        assert!(gate.enter("new-address:port:cert", false));
+        gate.reset(); // success or acceptance stopped
+        assert!(gate.enter("new-address:port:cert", false));
+    }
+
+    #[test]
+    fn firewall_diagnostics_are_localized_and_do_not_forward_private_text() {
+        let denied = firewall_error(
+            &json!({"code":"access-denied","phase":"create-rule","hresult":-2147024891i64,"nativeErrorCode":5}),
+        );
+        assert_eq!(denied.code, ErrorCode::PermissionDenied);
+        assert!(denied.message.contains("创建规则"));
+        assert!(denied.message.contains("HRESULT -2147024891"));
+        assert!(denied.message.contains("Windows 5"));
+        let unknown = firewall_error(
+            &json!({"code":"private-secret","phase":"C:/private-path","hresult":"private-secret","stderr":"private-secret"}),
+        );
+        assert_eq!(unknown.code, ErrorCode::SystemFailed);
+        assert!(!unknown.message.contains("private"));
+        let policy = firewall_error(&json!({"code":"explicit-port-block","phase":"policy"}));
+        assert!(policy.message.contains("自定义或组织"));
+    }
+    #[test]
+    fn capture_errors_keep_numeric_codes_without_forwarding_native_text() {
+        assert!(capture_start_error("LLREMOTE_ANNOTATION_ERROR_CAPTURE:87")
+            .unwrap()
+            .message
+            .contains("错误 87"));
+        let invalid =
+            capture_start_error("LLREMOTE_ANNOTATION_ERROR_CAPTURE:private-path-or-secret")
+                .unwrap();
+        assert!(!invalid.message.contains("private-path-or-secret"));
+        assert!(capture_start_error("LLREMOTE_ANNOTATION_CAPTURE_FALLBACK:87").is_none());
+    }
+}

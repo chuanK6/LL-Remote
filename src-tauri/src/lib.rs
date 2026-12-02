@@ -1,4 +1,5 @@
 mod commands;
+mod annotation;
 mod controls;
 mod engines;
 mod error;
@@ -98,6 +99,7 @@ pub fn run() {
             commands::setup_sunshine,
             commands::control_sunshine,
             commands::set_accept_control,
+            commands::retry_annotation_host,
             commands::get_local_server_passwords,
             commands::confirm_sunshine_pin,
             commands::save_sunshine_settings,

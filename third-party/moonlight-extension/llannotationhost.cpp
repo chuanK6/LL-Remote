@@ -1,0 +1,352 @@
+#include "llannotationhost.h"
+#include "llannotationmodel.h"
+#include <QGuiApplication>
+#include <QWindow>
+#include <QBackingStore>
+#include <QScreen>
+#include <QTcpServer>
+#include <QSslSocket>
+#include <QSslKey>
+#include <QSslConfiguration>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QJsonDocument>
+#include <QFile>
+#include <QTimer>
+#include <QPointer>
+#include <QElapsedTimer>
+#include <QUuid>
+#include <QNetworkProxy>
+#include <memory>
+#include <functional>
+#ifdef Q_OS_WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+namespace LLAnnotation {
+namespace {
+QJsonObject readState(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 8 * 1024 * 1024) return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+QByteArray readPem(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 65536) return {};
+    return file.readAll();
+}
+bool tokenMatches(const QByteArray& a, const QByteArray& b) {
+    if (a.size() != 64 || a.size() != b.size()) return false;
+    unsigned char difference = 0;
+    for (int i = 0; i < a.size(); ++i) difference |= a[i] ^ b[i];
+    return difference == 0;
+}
+
+struct CaptureApi {
+#ifdef Q_OS_WIN32
+    std::function<BOOL(HWND, DWORD)> set = SetWindowDisplayAffinity;
+    std::function<BOOL(HWND, DWORD*)> get = GetWindowDisplayAffinity;
+    std::function<DWORD()> error = GetLastError;
+#endif
+};
+class PenWindow : public QWindow {
+    QBackingStore m_Backing{this};
+    const Document& m_Document;
+public:
+    quint32 captureError = 0;
+    bool hostCaptured = false;
+    PenWindow(const Document& document, QScreen* screen) : m_Document(document) {
+        setSurfaceType(QSurface::RasterSurface);
+        QSurfaceFormat format; format.setAlphaBufferSize(8); setFormat(format);
+        setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+                 Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
+        setScreen(screen); resize(1, 1);
+        create();
+    }
+    bool excludeCapture(const CaptureApi& api = {}) {
+#ifdef Q_OS_WIN32
+        hostCaptured = false;
+        const auto hwnd = reinterpret_cast<HWND>(winId());
+        DWORD owner = 0;
+        if (!IsWindow(hwnd)) { captureError = ERROR_INVALID_WINDOW_HANDLE; return false; }
+        GetWindowThreadProcessId(hwnd, &owner);
+        if (owner != GetCurrentProcessId() || GetAncestor(hwnd, GA_ROOT) != hwnd) { captureError = ERROR_ACCESS_DENIED; return false; }
+        DWORD affinity = 0;
+        SetLastError(0);
+        const bool applied = api.set(hwnd, 0x11) != FALSE;
+        captureError = applied ? 0 : api.error();
+        if (applied && api.get(hwnd, &affinity) && affinity == 0x11) return true;
+        if (!captureError) captureError = ERROR_NOT_SUPPORTED;
+        // WDA_EXCLUDEFROMCAPTURE is not supported by every Windows/graphics
+        // configuration. WDA_MONITOR is unsuitable for this full-screen pen
+        // window: it could black out the streamed desktop. Reset to ordinary
+        // capture and tell the client to use the pen already in the video.
+        const bool reset = api.set(hwnd, 0) != FALSE;
+        if (!reset && api.error()) captureError = api.error();
+        affinity = 0;
+        const bool verified = api.get(hwnd, &affinity) != FALSE;
+        if ((verified && affinity != 0) || (!reset && !verified && applied)) return false;
+        hostCaptured = true;
+        return true;
+#else
+        return false;
+#endif
+    }
+    void refresh() {
+        if (m_Document.empty()) { hide(); return; }
+        setGeometry(screen()->geometry()); show(); requestUpdate();
+    }
+    bool event(QEvent* event) override {
+        if (event->type() == QEvent::UpdateRequest) { render(); return true; }
+        return QWindow::event(event);
+    }
+    void exposeEvent(QExposeEvent*) override { if (isExposed()) render(); }
+    void render() {
+        if (!isExposed()) return;
+        m_Backing.resize(size());
+        const QRect rect(QPoint(0, 0), size());
+        m_Backing.beginPaint(rect);
+        QPainter painter(m_Backing.paintDevice());
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(rect, Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        m_Document.paint(painter, rect);
+        painter.end(); m_Backing.endPaint(); m_Backing.flush(rect);
+    }
+};
+
+struct Peer {
+    QPointer<QSslSocket> socket;
+    QString session;
+    QString clientSession;
+    QString host;
+    QByteArray buffer;
+    qint64 nextInput = 1, nextOutput = 1, lastSeen = 0;
+    int messages = 0;
+    qint64 bucket = 0;
+    bool ready = false;
+};
+class Server : public QTcpServer {
+public:
+    Document document;
+    QString statePath;
+    QSslConfiguration ssl;
+    PenWindow* window = nullptr;
+    QVector<std::shared_ptr<Peer>> peers;
+    bool hostCaptured = false;
+    QElapsedTimer clock;
+    QTimer heartbeat;
+
+    Server() {
+        setProxy(QNetworkProxy::NoProxy); clock.start();
+        QObject::connect(&heartbeat, &QTimer::timeout, this, [this] {
+            const auto state = readState(statePath);
+            const auto current = peers;
+            for (const auto& peer : current) {
+                if (!peer->socket || clock.elapsed() - peer->lastSeen > 10000 ||
+                    (peer->ready && (!trustedCertificate(peer->socket->peerCertificate(), state) || peer->host != hostId(state)))) {
+                    if (peer->socket) peer->socket->abort();
+                }
+            }
+        });
+        heartbeat.start(1000);
+    }
+    ~Server() override {
+        // QObject destroys child sockets after our document/peer members.
+        // Their disconnected callbacks must not access destroyed members.
+        heartbeat.stop(); close();
+        const auto current = peers;
+        for (const auto& peer : current) if (peer->socket) {
+            QObject::disconnect(peer->socket, nullptr, nullptr, nullptr);
+            peer->socket->abort();
+        }
+        peers.clear();
+    }
+    void write(const std::shared_ptr<Peer>& peer, QJsonObject message, bool hello = false) {
+        if (!peer->socket || peer->socket->state() != QAbstractSocket::ConnectedState) return;
+        if (peer->socket->bytesToWrite() > 2 * 1024 * 1024) { peer->socket->abort(); return; }
+        message["version"] = 1;
+        message["seq"] = double(hello ? 0 : peer->nextOutput++);
+        peer->socket->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+    }
+    void broadcast(const QJsonObject& message) {
+        const auto current = peers;
+        for (const auto& peer : current) if (peer->ready) write(peer, message);
+        if (window) window->refresh();
+    }
+    void disconnectPeer(const std::shared_ptr<Peer>& peer) {
+        peers.removeAll(peer);
+        if (peer->ready) {
+            document.removeOwner(peer->session);
+            broadcast({{"op", "clear"}, {"owner", peer->session}});
+        }
+    }
+    void replay(const std::shared_ptr<Peer>& peer) {
+        // Each line stays bounded even when a complete document is large.
+        for (const auto& value : document.snapshot()) {
+            const auto stroke = value.toObject();
+            const auto points = stroke["points"].toArray();
+            write(peer, {{"op", "begin"}, {"owner", stroke["owner"]}, {"id", stroke["id"]}, {"color", stroke["color"]}, {"width", stroke["width"]}, {"point", points[0]}});
+            for (int start = 1; start < points.size(); start += 64) {
+                QJsonArray chunk;
+                for (int i = start; i < qMin(start + 64, int(points.size())); ++i) chunk.append(points[i]);
+                write(peer, {{"op", "points"}, {"owner", stroke["owner"]}, {"id", stroke["id"]}, {"points", chunk}});
+            }
+            if (stroke["ended"].toBool()) write(peer, {{"op", "end"}, {"owner", stroke["owner"]}, {"id", stroke["id"]}});
+        }
+    }
+    void receive(const std::shared_ptr<Peer>& peer, const QJsonObject& message) {
+        const auto state = readState(statePath);
+        if (message["version"] != QJsonValue(1) || !trustedCertificate(peer->socket->peerCertificate(), state) || (peer->ready && peer->host != hostId(state))) { peer->socket->abort(); return; }
+        peer->lastSeen = clock.elapsed();
+        if (!peer->ready) {
+            const auto session = message["session"].toString();
+            if (message["op"] != QJsonValue("hello") || message["seq"] != QJsonValue(0) ||
+                !validId(session) || message["host"].toString().compare(hostId(state), Qt::CaseInsensitive) != 0) { peer->socket->abort(); return; }
+            // One document owner per certificate; replacement clears the prior
+            // owner's strokes and cannot inherit its network session.
+            const auto current = peers;
+            for (const auto& other : current) {
+                if (other != peer && other->ready && other->socket &&
+                    other->socket->peerCertificate().toDer() == peer->socket->peerCertificate().toDer()) other->socket->abort();
+            }
+            // Document ownership is generated by the server. An authenticated
+            // client cannot choose another peer's owner ID to clear its notes.
+            peer->session = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            peer->clientSession = session; peer->host = hostId(state); peer->ready = true;
+            write(peer, {{"op", "ready"}, {"host", hostId(state)}, {"session", session}, {"owner", peer->session},
+                {"renderMode", hostCaptured ? "captured" : "local"}}, true);
+            replay(peer); return;
+        }
+        if (!message["seq"].isDouble() || message["seq"].toDouble() != double(peer->nextInput++)) { peer->socket->abort(); return; }
+        const auto bucket = clock.elapsed() / 1000;
+        if (peer->bucket != bucket) { peer->bucket = bucket; peer->messages = 0; }
+        if (++peer->messages > 160) { peer->socket->abort(); return; }
+        const auto op = message["op"].toString();
+        if (op == "ping") { write(peer, {{"op", "pong"}}); return; }
+        if (!document.apply(peer->session, message)) {
+            write(peer, {{"op", "error"}, {"message", QStringLiteral("标注被拒绝或已达上限，请清空标注后重试。")}});
+            return;
+        }
+        QJsonObject accepted = message; accepted.remove("seq"); accepted["owner"] = peer->session;
+        broadcast(accepted);
+    }
+protected:
+    void incomingConnection(qintptr descriptor) override {
+        auto socket = new QSslSocket(this);
+        if (!socket->setSocketDescriptor(descriptor)) { socket->deleteLater(); return; }
+        if (peers.size() >= 4) { socket->abort(); socket->deleteLater(); return; }
+        auto peer = std::make_shared<Peer>(); peer->socket = socket; peer->lastSeen = clock.elapsed(); peers.append(peer);
+        socket->setProxy(QNetworkProxy::NoProxy);
+        socket->setSslConfiguration(ssl); socket->setReadBufferSize(MaxMessageBytes + 1);
+        QObject::connect(socket, qOverload<const QList<QSslError>&>(&QSslSocket::sslErrors), socket, [this, socket](const QList<QSslError>& errors) {
+            // Self-signed pairing certificates are accepted only after exact
+            // DER matching against Sunshine's enabled paired client list.
+            if (trustedCertificate(socket->peerCertificate(), readState(statePath))) socket->ignoreSslErrors(errors);
+        });
+        QObject::connect(socket, &QSslSocket::encrypted, socket, [this, socket] {
+            if (!trustedCertificate(socket->peerCertificate(), readState(statePath))) socket->abort();
+        });
+        QObject::connect(socket, &QSslSocket::readyRead, socket, [this, peer] {
+            if (!peer->socket->isEncrypted()) { peer->socket->abort(); return; }
+            while (peer->socket && peer->socket->bytesAvailable()) {
+                peer->buffer += peer->socket->read(MaxMessageBytes + 1 - peer->buffer.size());
+                int newline;
+                while ((newline = peer->buffer.indexOf('\n')) >= 0) {
+                    QJsonParseError error;
+                    const auto parsed = QJsonDocument::fromJson(peer->buffer.left(newline), &error);
+                    peer->buffer.remove(0, newline + 1);
+                    if (error.error != QJsonParseError::NoError || !parsed.isObject()) { peer->socket->abort(); return; }
+                    receive(peer, parsed.object());
+                    if (peer->socket->state() != QAbstractSocket::ConnectedState) return;
+                }
+                if (peer->buffer.size() > MaxMessageBytes) { peer->socket->abort(); return; }
+            }
+        });
+        QObject::connect(socket, &QSslSocket::disconnected, socket, [this, peer, socket] { disconnectPeer(peer); socket->deleteLater(); });
+        socket->startServerEncryption();
+    }
+};
+}
+
+int runHost() {
+    const auto fail = [](const char* code) { fprintf(stdout, "LLREMOTE_ANNOTATION_ERROR_%s\n", code); fflush(stdout); return 2; };
+    const QString statePath = qEnvironmentVariable("LLREMOTE_ANNOTATION_STATE");
+    const auto state = readState(statePath);
+    const QSslCertificate certificate(readPem(qEnvironmentVariable("LLREMOTE_ANNOTATION_CERT")), QSsl::Pem);
+    const auto pemKey = readPem(qEnvironmentVariable("LLREMOTE_ANNOTATION_KEY"));
+    QSslKey key(pemKey, QSsl::Rsa, QSsl::Pem, QSsl::PrivateKey);
+    if (key.isNull()) key = QSslKey(pemKey, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey);
+    const QHostAddress address(qEnvironmentVariable("LLREMOTE_ANNOTATION_BIND"));
+    bool validPort = false;
+    const int port = qEnvironmentVariable("LLREMOTE_ANNOTATION_PORT").toInt(&validPort);
+    if (certificate.isNull() || key.isNull() || !validId(hostId(state)) || !QSslSocket::supportsSsl()) return fail("TLS");
+    if (address.isNull() || address.isMulticast() || address == QHostAddress::Any || address == QHostAddress::AnyIPv6 || !validPort || port <= 0 || port > 65535) return fail("BIND");
+    QScreen* screen = nullptr;
+    const auto output = qEnvironmentVariable("LLREMOTE_ANNOTATION_OUTPUT");
+    for (auto candidate : QGuiApplication::screens()) {
+        if (candidate->name().compare(output, Qt::CaseInsensitive) == 0) screen = candidate;
+    }
+    if (output.isEmpty()) screen = QGuiApplication::primaryScreen();
+    if (!screen) return fail("DISPLAY");
+
+    Server server; server.statePath = statePath;
+    PenWindow window(server.document, screen);
+    if (!window.excludeCapture()) {
+        fprintf(stdout, "LLREMOTE_ANNOTATION_ERROR_CAPTURE:%lu\n", static_cast<unsigned long>(window.captureError)); fflush(stdout);
+        return 2;
+    }
+    server.hostCaptured = window.hostCaptured;
+    if (window.hostCaptured) {
+        fprintf(stdout, "LLREMOTE_ANNOTATION_CAPTURE_FALLBACK:%lu\n", static_cast<unsigned long>(window.captureError)); fflush(stdout);
+    }
+    server.window = &window;
+    QObject::connect(qGuiApp, &QGuiApplication::screenRemoved, &server, [screen](QScreen* removed) { if (removed == screen) QCoreApplication::quit(); });
+    QObject::connect(qGuiApp, &QGuiApplication::primaryScreenChanged, &server, [screen, output](QScreen* current) { if (output.isEmpty() && current != screen) QCoreApplication::quit(); });
+    server.ssl = QSslConfiguration::defaultConfiguration();
+    server.ssl.setProtocol(QSsl::TlsV1_2OrLater);
+    server.ssl.setLocalCertificate(certificate); server.ssl.setPrivateKey(key);
+    server.ssl.setPeerVerifyMode(QSslSocket::VerifyPeer);
+    if (!server.listen(address, quint16(port))) return fail("BIND");
+
+    const QByteArray pipe = qgetenv("LLREMOTE_PIPE_NAME"), token = qgetenv("LLREMOTE_SESSION_TOKEN");
+    if (!pipe.startsWith("LLRemote-") || token.size() != 64) return fail("CONTROL");
+    QLocalServer control; control.setSocketOptions(QLocalServer::UserAccessOption);
+    if (!control.listen(QString::fromUtf8(pipe))) return fail("CONTROL");
+    QObject::connect(&control, &QLocalServer::newConnection, &control, [&control, token] {
+        while (auto socket = control.nextPendingConnection()) {
+            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+            auto deadline = new QTimer(socket); deadline->setSingleShot(true);
+            QObject::connect(deadline, &QTimer::timeout, socket, &QLocalSocket::abort); deadline->start(2000);
+            QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, token] {
+                auto buffer = socket->property("buffer").toByteArray() + socket->read(4097);
+                if (buffer.size() > 4096) { socket->abort(); return; }
+                if (!buffer.contains('\n')) { socket->setProperty("buffer", buffer); return; }
+                const auto request = QJsonDocument::fromJson(buffer.left(buffer.indexOf('\n'))).object();
+                const auto action = request["action"].toString();
+                const bool ok = request["version"] == QJsonValue(1) && tokenMatches(token, request["token"].toString().toUtf8()) && (action == "status" || action == "disconnect");
+                socket->write(QJsonDocument(QJsonObject{{"version", 1}, {"ok", ok}, {"connected", true}}).toJson(QJsonDocument::Compact) + '\n');
+                socket->disconnectFromServer();
+                if (ok && action == "disconnect") QTimer::singleShot(30, QCoreApplication::instance(), &QCoreApplication::quit);
+            });
+        }
+    });
+#ifdef Q_OS_WIN32
+    bool validParent = false;
+    const auto parentPid = qEnvironmentVariable("LLREMOTE_ANNOTATION_PARENT").toUInt(&validParent);
+    HANDLE parent = validParent ? OpenProcess(SYNCHRONIZE, FALSE, parentPid) : nullptr;
+    if (!parent) return fail("PARENT");
+    QTimer parentTimer;
+    QObject::connect(&parentTimer, &QTimer::timeout, &parentTimer, [parent] { if (WaitForSingleObject(parent, 0) != WAIT_TIMEOUT) QCoreApplication::quit(); });
+    parentTimer.start(500);
+#endif
+    fprintf(stdout, "LLREMOTE_ANNOTATION_READY\n"); fflush(stdout);
+    const int result = QCoreApplication::exec();
+    server.window = nullptr;
+#ifdef Q_OS_WIN32
+    CloseHandle(parent);
+#endif
+    return result;
+}
+}

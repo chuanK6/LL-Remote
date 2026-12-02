@@ -1,0 +1,22 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "validationRecord": "docs/validation/0.1.16-annotation-connection-progress.json",
+  "scope": "Final archive verification evidence stored outside the verified ZIP after verification",
+  "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+  "zipSha256": "7E90437FD6744FD0311BFDF855EB86296E3E702CDA06356DB45DA62FBAEF59B2",
+  "executableSha256": "2832BEF4392963FD8C7C0678B3D603998F730A0FC9ED493F793588F373E1274E",
+  "moonlightSha256": "8688091A07ECA8687095ECC5838912E38872A62DE1AFF24FED3E98E654CD6939",
+  "filesComparedAgainstCleanStageAndInstalledRelease": 1638,
+  "zipCrcPassed": true,
+  "zipDataFiles": 0,
+  "installedFilesMatch": true,
+  "preservedFiles": 363,
+  "preservedHashesUnchanged": true,
+  "userDataCopied": false,
+  "realTwoMachineValidationDeferredByUser": true,
+  "userReason": "Controlled PC not configured; user requested package update first",
+  "githubUpdated": false,
+  "temporaryDeliveryCleanupCommand": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute"
+}

@@ -29,6 +29,9 @@ fn direct_target(value: &str) -> Result<(IpAddr, u16)> {
 }
 
 impl Runtime {
+    pub(crate) async fn annotation_direct_address(&self) -> Option<String> {
+        self.direct_acceptance.lock().await.as_ref().map(|value| value.status.address.clone())
+    }
     pub async fn require_no_direct_acceptance(&self) -> Result<()> {
         if self.direct_acceptance.lock().await.is_some() {
             return Err(AppError::new(
@@ -102,6 +105,7 @@ impl Runtime {
         } else {
             self.stop_direct_acceptance().await?;
         }
+        self.sync_annotation_host().await;
         let snapshot = self.snapshot().await?;
         let _ = self.app.emit_to("main", "ll:snapshot", &snapshot);
         Ok(snapshot)
@@ -117,6 +121,8 @@ impl Runtime {
             self.sunshine.stop().await?;
         }
         *acceptance = None;
+        drop(acceptance);
+        self.stop_annotation_host().await?;
         Ok(())
     }
 
@@ -125,6 +131,7 @@ impl Runtime {
         device_id: Option<String>,
         address: Option<String>,
         app: Option<String>,
+        viewing: bool,
     ) -> Result<SessionSnapshot> {
         let permit =
             self.gate.clone().try_acquire_owned().map_err(|_| {
@@ -153,6 +160,7 @@ impl Runtime {
             })?;
         let (ip, port) = direct_target(address)?;
         let request = ConnectRequest {
+            viewing,
             device_id,
             peer_code: None,
             password: None,

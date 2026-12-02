@@ -1,0 +1,88 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Route correction synchronized to local complete package; actual annotation retest awaiting user",
+  "userReported": "Annotation TCP48020 times out after 10 seconds; workspace is controller, host acceptance is enabled without errors",
+  "liveReadOnlyDiagnosis": {
+    "controllerMoonlightPid": 13756,
+    "requestedVpnHost": "10.6.22.1",
+    "controllerVpnAddress": "10.6.22.2",
+    "observedAnnotationTarget": "192.168.1.42",
+    "observedAnnotationState": "SYN_SENT",
+    "annotationPort": 48020,
+    "vpnTcpProbe": {
+      "connected": true,
+      "elapsedMs": 47
+    },
+    "lanTcpProbe": {
+      "connected": false,
+      "timeoutSeconds": 3
+    },
+    "conclusion": "Moonlight selected an alternate LAN activeAddress for video, while the annotation service listened/allowed the selected VPN route. The old client derived its annotation endpoint from activeAddress."
+  },
+  "changes": [
+    "Pass validated LL request address/httpPort through LLREMOTE_ANNOTATION_ENDPOINT when spawning every stream, including internal reconnects.",
+    "Prefer the explicit endpoint for annotations; malformed/unsupported explicit values fail without fallback to discovered LAN. Native calls without an explicit endpoint retain discovered-address behavior.",
+    "Normalize IPv6 URI brackets on the Rust boundary and preserve custom HTTP port plus the annotation offset.",
+    "Retain exact paired certificate DER and host UUID checks. Keep video routing, host listener binding and firewall scope unchanged."
+  ],
+  "validation": {
+    "rustEndpointTests": {
+      "command": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml annotation_endpoint_keeps_ll_route",
+      "result": "passed",
+      "passed": 1,
+      "coverage": [
+        "VPN IPv4",
+        "LAN/custom port",
+        "bare/bracketed IPv6",
+        "invalid request rejection"
+      ]
+    },
+    "productionClientRegression": {
+      "command": "node scripts/test-annotation.mjs",
+      "result": "passed",
+      "scope": "Temporary certificates, production client/Server/status pipe, SDL dummy, no personal identity or real streaming",
+      "coverage": [
+        "Unreachable discovered address plus reachable explicit LL endpoint still completes TLS/ready and stroke echo",
+        "Wrong pinned server certificate rejects the explicit route",
+        "Invalid JSON/overflow target refuses fallback",
+        "IPv6/custom-port selection",
+        "Existing ownership/replay/revocation, mode/retry and failure/timeout regressions retained"
+      ]
+    },
+    "moonlightReleaseBuild": "passed",
+    "mainReleaseBuild": "passed",
+    "matchingSourceArchive": "refreshed",
+    "bundleVerification": {
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "localReleaseUpdated": true,
+    "windowsFirewallMutatedByAutomation": false,
+    "userDataReset": false,
+    "realUserAnnotationRetestConfirmed": false,
+    "githubUpdated": false,
+    "releasePreservation": {
+      "copiedFiles": 1640,
+      "preservedFiles": 365,
+      "allPreservedHashesUnchanged": true,
+      "userDataCopied": false
+    }
+  },
+  "acceptancePending": [
+    "Restart the updated controller and reconnect through Jiaoyuelian; verify annotation uses the selected VPN endpoint and the floating ball enables the pen.",
+    "Actual two-machine pen visibility and real shutdown cleanup remain pending unless the user explicitly confirms them."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "6190A95F728BD6520117663B9D282C0092008DCE791A682B06CB542B5A107C44",
+    "moonlightSha256": "E0EFB15B6340FA535C2A2179271E7FCB67668E5170C3986C5608FD3D5B419E32"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "validationRecord": "docs/validation/0.1.16-annotation-route-fix.json",
+  "scope": "Archive verification evidence stored after assembly, outside the verified ZIP",
+  "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+  "zipSha256": "E35259DCA43607B3D0B6C2369D545AF58E944DAEF3C29A5EB3125F87F4EB2401",
+  "executableSha256": "6190A95F728BD6520117663B9D282C0092008DCE791A682B06CB542B5A107C44",
+  "moonlightSha256": "E0EFB15B6340FA535C2A2179271E7FCB67668E5170C3986C5608FD3D5B419E32",
+  "filesComparedAgainstCleanStageAndInstalledRelease": 1640,
+  "zipCrcPassed": true,
+  "zipDataFiles": 0,
+  "installedFilesMatch": true,
+  "preservedFiles": 365,
+  "preservedHashesUnchanged": true,
+  "userDataCopied": false,
+  "actualRouteMismatchAndVpnTcpReachabilityVerified": true,
+  "userAnnotationRetestConfirmed": false,
+  "githubUpdated": false,
+  "temporaryDeliveryCleanupCommand": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute"
+}

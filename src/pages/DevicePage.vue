@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Monitor, AudioLines, Activity, MoreVertical, ArrowLeft, ArrowRight, Plus, Gamepad2, MonitorUp, ChevronDown, Star } from 'lucide-vue-next'
+import { Monitor, AudioLines, Eye, Activity, MoreVertical, ArrowLeft, ArrowRight, Plus, Gamepad2, MonitorUp, ChevronDown, Star } from 'lucide-vue-next'
 import { bridge } from '../bridge'
 import { deviceName, formatTime, hasActiveDeviceSession, onlineDeviceName, sourceLabel, stageLabel, statusLabel } from '../domain'
 import { useAppStore } from '../stores/app'
@@ -33,16 +33,27 @@ const networkConnected = computed(() => device.value?.networkConnected === true)
 const associationCandidates = computed(() => app.snapshot.devices.filter(d => d.natId && d.id !== device.value?.id))
 const quickApps = computed(() => device.value?.quickApps.filter(name => device.value!.apps.some(a => a.name === name)) || [])
 watch(device, value => { if (value) app.selectedDeviceId = value.id }, { immediate: true })
-async function connect(application = 'Desktop') {
+async function connect(application = 'Desktop', viewing = false) {
   const deviceId = device.value?.id
   if (!deviceId) return
-  await app.connect({ deviceId, app: application })
+  await app.connect({ deviceId, app: application, viewing })
   if (device.value?.source === 'direct') {
-    if (app.error?.code === 'ADDRESS_REQUIRED') await router.push({ name: 'direct', query: { device: deviceId } })
+    if (app.error?.code === 'ADDRESS_REQUIRED') await router.push({ name: 'direct', query: { device: deviceId, ...(viewing ? { viewing: '1' } : {}) } })
     return
   }
-  if (app.error?.reauthenticate || app.error?.code === 'ADDRESS_REQUIRED') await router.push({ path: '/assist', query: { mode: 'other', device: deviceId } })
+  if (app.error?.reauthenticate || app.error?.code === 'ADDRESS_REQUIRED') await router.push({ path: '/assist', query: { mode: 'other', device: deviceId, ...(viewing ? { viewing: '1' } : {}) } })
   if (app.error?.code === 'LOGIN_REQUIRED') await router.push('/login')
+}
+async function watchDesktop() {
+  if (streaming.value && session.value?.id) {
+    await app.run(async () => {
+      app.snapshot.session = await bridge.updateSession(session.value!.id!, { kind: 'viewing', enabled: true })
+      await bridge.showRemoteWindow()
+      app.tell('已进入观看模式。')
+    })
+  } else {
+    await connect('Desktop', true)
+  }
 }
 async function associate() { if (device.value && association.value) await app.run(async () => { app.apply(await bridge.associateHost(device.value!.id, association.value)); app.tell('设备关联已保存。') }) }
 async function toggleFavorite() {
@@ -83,7 +94,7 @@ function showHistory() { if (device.value) return router.push({ path: '/history'
       <button class="secondary" :disabled="app.loading" @click="app.disconnectDevice(device.id)">断开连接</button>
     </div>
     <div v-if="streaming && !historyDetail" class="connection-banner active-control" aria-label="设备连接状态">
-      <div class="active-status" role="status"><MonitorUp :size="21" aria-hidden="true" /><strong>被控中</strong><span>本机正在控制此电脑</span></div>
+      <div class="active-status" role="status"><Eye v-if="session?.viewing" :size="21" aria-hidden="true" /><MonitorUp v-else :size="21" aria-hidden="true" /><strong>{{ session?.viewing ? '观看中' : '被控中' }}</strong><span>{{ session?.viewing ? '仅观看此电脑，无法操作' : '本机正在控制此电脑' }}</span></div>
       <div class="active-actions">
         <button class="secondary" :disabled="app.loading" @click="app.disconnectDevice(device.id)">断开所有远控</button>
         <details class="active-options">
@@ -112,7 +123,7 @@ function showHistory() { if (device.value) return router.push({ path: '/history'
         </div>
       </div>
       <button v-else class="cover" type="button" :aria-label="`进入 ${heading} 的桌面`" :disabled="app.busy || app.loading" @click="connect()"><DeviceWallpaper :path="device.wallpaper"/><span class="enter">{{ session ? '连接进行中' : '进入桌面' }}<ArrowRight :size="29"/></span></button>
-      <div class="tools"><button class="tool" @click="router.push('/app/moonlight')"><Monitor class="icon"/>画质设置</button><button class="tool" @click="router.push({ path: '/app/moonlight', query: { section: 'input' } })"><AudioLines class="icon"/>输入与声音</button><button class="tool" @click="router.push({ path: '/diagnostics', query: { device: device.id } })"><Activity class="icon"/>连接诊断</button></div>
+      <div class="tools"><button class="tool" @click="router.push('/app/moonlight')"><Monitor class="icon"/>画质设置</button><button class="tool" @click="router.push({ path: '/app/moonlight', query: { section: 'input' } })"><AudioLines class="icon"/>输入与声音</button><button class="tool" :class="{ 'viewing-active': streaming && session?.viewing }" :disabled="app.loading || (app.busy && !streaming)" @click="watchDesktop"><Eye class="icon"/>观看模式</button><button class="tool" @click="router.push({ path: '/diagnostics', query: { device: device.id } })"><Activity class="icon"/>连接诊断</button></div>
     </section>
     <h2 class="quick-title">快速启动</h2><section class="quick-area"><button v-for="name in quickApps" :key="name" class="quick-card" :disabled="app.busy || app.loading" @click="connect(name)"><span class="quick-icon"><Monitor v-if="name === 'Desktop'" :size="39"/><Gamepad2 v-else :size="39"/></span>{{ name }}</button><button class="quick-card" @click="router.push(`/quick-apps/${device.id}`)"><span class="add-circle"><Plus :size="27"/></span>添加</button></section>
     <FeedbackMessage v-if="!historyDetail && device.source === 'code' && device.status === 'unknown'" message="这是已保存的连接设备。连接时会检查对方状态。"/>
@@ -127,6 +138,8 @@ function showHistory() { if (device.value) return router.push({ path: '/history'
   </template>
 </template>
 <style scoped>
+.tools { flex-wrap: wrap; gap: 10px 18px; }
+.viewing-active { color: var(--blue); }
 .device-note { overflow-wrap: anywhere; }
 .device-header { min-width: 0; height: auto; min-height: 38px; gap: 12px; }
 .device-header h1 { min-width: 0; overflow-wrap: anywhere; }

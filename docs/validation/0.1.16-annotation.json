@@ -1,0 +1,97 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "status": "Local v0.1.16 shared-annotation release updated; real desktop/two-machine acceptance pending",
+  "scope": "Local implementation of shared annotations and viewing zoom/pan/reset; no GitHub publication",
+  "changes": [
+    "Viewing floating panel has pen, six colors, four widths, undo and owner-scoped clear, 50%-600% zoom, wheel-at-pointer zoom, drag/right-button pan and reset.",
+    "A supervised helper in the bundled Moonlight binary displays a noninteractive, click-through host overlay excluded from capture. Client pen pixels are rendered by the native D3D11/DXVA2/SDL video overlay paths.",
+    "A separate Qt thread handles mutual TLS without relying on the suspended GUI event loop during streaming. Existing pairing certificates are reused; enabled Sunshine clients and the pinned host certificate/UUID are verified.",
+    "Server-generated owner IDs, monotonic sequence checks, packet/point/stroke/rate/backlog limits and certificate revocation prevent cross-owner changes and unbounded input. Only annotation operations are accepted; no OS input injection.",
+    "Normal-mode exit, network disconnect/timeout, helper/host identity/display changes and internal stream restarts clear session pen state. Zoom does not change the remote resolution or saved stream preferences.",
+    "Annotation port is stream HTTP+31 TCP (48020 by default); public routing needs an extra forwarding rule. Dedicated local firewall rules are scoped to the helper program, selected IP/interface and port, and cleaned on shutdown/recovery."
+  ],
+  "validation": {
+    "frontendTargetedTests": {
+      "command": "npx vitest run tests/unit/session-viewing.test.ts tests/unit/device-connection.test.ts",
+      "result": "passed",
+      "passed": 16,
+      "failed": 0
+    },
+    "nativeAnnotationTests": {
+      "command": "node scripts/test-annotation.mjs",
+      "result": "passed",
+      "environment": "Temporary generated certificates and a loopback production TLS server with no desktop window",
+      "coverage": [
+        "Pen document and image output",
+        "Atomic invalid-point batch rejection",
+        "DPI/zoom anchor and pan bounds",
+        "Owner-scoped clear/undo",
+        "Server-assigned ownership collision isolation",
+        "Mutual TLS",
+        "Unpaired certificate rejection",
+        "Host UUID binding",
+        "Repeated-sequence rejection",
+        "Certificate revocation and disconnect cleanup"
+      ]
+    },
+    "rustTargetedTest": {
+      "command": "npm run rust:test -- annotation_and_view_actions",
+      "result": "passed",
+      "passed": 1,
+      "failed": 0
+    },
+    "firewallScriptSyntax": "passed; firewall rules were not executed or tested on the user's machine",
+    "moonlightCppReleaseBuild": {
+      "command": "node scripts/build-moonlight.mjs",
+      "result": "passed",
+      "stagedIntoEngines": true
+    },
+    "frontendProductionBuild": "passed",
+    "nativeReleaseBuild": {
+      "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "result": "passed"
+    },
+    "bundleVerification": {
+      "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.16 --reference . --require-clean-data",
+      "result": "passed",
+      "checkedNativeBinaries": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanDataFiles": 0
+    },
+    "localReleaseUpdated": true,
+    "personalDataModified": false,
+    "desktopOrRealStreamTest": false,
+    "githubUpdated": false,
+    "releasePreservation": {
+      "copiedFiles": 1631,
+      "preservedFiles": 351,
+      "allPreservedHashesUnchanged": true,
+      "userDataCopied": false
+    }
+  },
+  "requirements": [
+    "Both endpoints use this complete package and run LL; the host enables accepting control.",
+    "Host Sunshine certificate/key and enabled pairing state must be readable by its own LL helper.",
+    "A specified Sunshine output_name must match a Qt screen name; unknown identifiers fail explicitly rather than annotating a guessed screen.",
+    "Windows must support successful capture exclusion for the host overlay."
+  ],
+  "acceptancePending": [
+    "Real two-machine video/audio and both screens showing the same pen strokes, with no remote mouse/keyboard operation.",
+    "Click-through and capture exclusion of the host window; no duplicate client strokes.",
+    "Windowed, borderless, exclusive fullscreen, multiple DPI/monitors, and specified capture-output matching.",
+    "Pen-to-video alignment during zoom/pan and on D3D11, DXVA2 and SDL fallback renderers.",
+    "Normal/view switching, held-pointer gestures, quality restart, disconnect/reconnect and host display changes clearing the appropriate owner.",
+    "LAN/VPN and internet port forwarding plus Windows firewall policy behavior on both endpoints."
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.16",
+    "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+    "executableSha256": "A8371DDE6714F6F00E607628DD2629BDCF82B2949A2B71A8A16A9EF4652FCDA1",
+    "moonlightSha256": "9805f06df90b78a5959a8cb819eb3f6cf467376ff77cfec3a4744758fc10be5b"
+  }
+}

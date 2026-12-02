@@ -12,6 +12,9 @@ import ConnectionBanner from '../../src/components/ConnectionBanner.vue'
 vi.mock('../../src/bridge', () => ({
   bridge: {
     connect: vi.fn(),
+    connectDirect: vi.fn(),
+    updateSession: vi.fn(),
+    showRemoteWindow: vi.fn(),
     disconnectDevice: vi.fn(),
     associateHost: vi.fn(),
   },
@@ -64,10 +67,92 @@ async function renderPage(path: string, snapshot: AppSnapshot) {
   wrapper = mount(DevicePage, {
     global: { plugins: [pinia, router], stubs: { DeviceWallpaper: true, DeviceEditor: true } },
   })
-  return { app, page: wrapper }
+  return { app, page: wrapper, router }
 }
 
 describe('设备网络连接状态与断开操作', () => {
+  it('详情观看入口直接建立只读桌面会话，普通进入桌面仍使用正常模式', async () => {
+    const snapshot = connectedSnapshot()
+    snapshot.session = emptySession()
+    const { app, page } = await renderPage('/device/preview-home', snapshot)
+    vi.mocked(bridge.connect).mockResolvedValue({ ...emptySession(), id: 'view-session', stage: 'checkingHost', viewing: true })
+    await page.findAll('button').find(button => button.text() === '观看模式')!.trigger('click')
+    await flushPromises()
+    expect(bridge.connect).toHaveBeenCalledWith({ deviceId: 'preview-home', app: 'Desktop', viewing: true })
+    app.snapshot.session = emptySession()
+    await flushPromises()
+    await page.get('button.cover').trigger('click')
+    await flushPromises()
+    expect(bridge.connect).toHaveBeenLastCalledWith({ deviceId: 'preview-home', app: 'Desktop', viewing: false })
+  })
+
+  it('已串流时观看入口即时切换同一会话并显示远控窗口', async () => {
+    const snapshot = connectedSnapshot()
+    snapshot.session.stage = 'streaming'
+    const { app, page } = await renderPage('/device/preview-home', snapshot)
+    vi.mocked(bridge.updateSession).mockResolvedValue({ ...snapshot.session, viewing: true })
+    await page.findAll('button').find(button => button.text() === '观看模式')!.trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenCalledWith('session-home', { kind: 'viewing', enabled: true })
+    expect(bridge.connect).not.toHaveBeenCalled()
+    expect(bridge.showRemoteWindow).toHaveBeenCalledOnce()
+    expect(app.snapshot.session.viewing).toBe(true)
+    expect(page.get('[aria-label="设备连接状态"]').text()).toContain('仅观看此电脑，无法操作')
+  })
+
+  it('观看切换失败保留正常模式，不显示切换成功或重新连接', async () => {
+    const snapshot = connectedSnapshot()
+    snapshot.session.stage = 'streaming'
+    const { app, page } = await renderPage('/device/preview-home', snapshot)
+    vi.mocked(bridge.updateSession).mockRejectedValueOnce({ code: 'PROTOCOL_UNSUPPORTED', message: '内核未确认观看模式' })
+    await page.findAll('button').find(button => button.text() === '观看模式')!.trigger('click')
+    await flushPromises()
+    expect(app.snapshot.session.viewing).toBe(false)
+    expect(bridge.showRemoteWindow).not.toHaveBeenCalled()
+    expect(app.error?.code).toBe('PROTOCOL_UNSUPPORTED')
+  })
+
+  it('IP 直连设备同样传递观看模式', async () => {
+    const snapshot = connectedSnapshot()
+    snapshot.session = emptySession()
+    snapshot.devices[0].source = 'direct'
+    const { page } = await renderPage('/device/preview-home', snapshot)
+    vi.mocked(bridge.connectDirect).mockResolvedValue({ ...emptySession(), id: 'direct-view', viewing: true })
+    await page.findAll('button').find(button => button.text() === '观看模式')!.trigger('click')
+    await flushPromises()
+    expect(bridge.connectDirect).toHaveBeenCalledWith({ deviceId: 'preview-home', app: 'Desktop', viewing: true })
+    expect(bridge.connect).not.toHaveBeenCalled()
+  })
+
+  it('观看连接需补填密码时保留观看意图', async () => {
+    const snapshot = connectedSnapshot()
+    snapshot.session = emptySession()
+    const { page, router } = await renderPage('/device/preview-home', snapshot)
+    vi.mocked(bridge.connect).mockRejectedValueOnce({ code: 'AUTH_FAILED', message: '需更新密码', reauthenticate: true })
+    await page.findAll('button').find(button => button.text() === '观看模式')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/assist')
+    expect(router.currentRoute.value.query.viewing).toBe('1')
+  })
+
+  it('观看会话失败重试仍为观看模式', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const app = useAppStore()
+    const snapshot = connectedSnapshot()
+    snapshot.session.stage = 'failed'
+    snapshot.session.viewing = true
+    snapshot.session.error = { code: 'STREAM_FAILED', message: '串流失败', retryable: true, reauthenticate: false }
+    app.apply(snapshot)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/assist', component: { template: '<div />' } }] })
+    await router.push('/assist')
+    wrapper = mount(ConnectionBanner, { global: { plugins: [pinia, router] } })
+    vi.mocked(bridge.connect).mockResolvedValueOnce({ ...emptySession(), id: 'retry-view', viewing: true })
+    await wrapper.findAll('button').find(button => button.text() === '重试')!.trigger('click')
+    await flushPromises()
+    expect(bridge.connect).toHaveBeenCalledWith({ deviceId: 'preview-home', viewing: true })
+  })
+
   it('等待首次配对时显示网络已连接，并等待后端断开结果后更新页面', async () => {
     const snapshot = connectedSnapshot()
     const { app, page } = await renderPage('/device/preview-home', snapshot)
