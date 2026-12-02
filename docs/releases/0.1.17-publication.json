@@ -1,7 +1,75 @@
 {
   "version": "0.1.17",
+  "tag": "v0.1.17",
+  "published": true,
+  "releaseId": 466236265,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.17",
+  "sourceCommit": "981feb408b0130234cbf28e27bae1a4bd371b422",
+  "assets": [
+    {
+      "id": 822039915,
+      "name": "LLRemote-Portable-x64-0.1.17.zip",
+      "label": "",
+      "bytes": 182566608,
+      "sha256": "9c107cc7e09501d98d5f7b63450f53bf2d0717c53360da0af0661af30e9f1dae",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.17/LLRemote-Portable-x64-0.1.17.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "anonymousZipPrefixVerified": true,
+      "anonymousVerificationScope": "First 1024 bytes only; complete SHA-256 verified using GitHub stored-asset digest",
+      "contentRange": "bytes 0-1023/182566608"
+    },
+    {
+      "id": 822046299,
+      "name": "LLRemote-Portable-x64-0.1.17.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "074138ec5fb5295eae72090ad3b87a7a3c352432a5ed45ce0af11fd8b621897f",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.17/LLRemote-Portable-x64-0.1.17.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 822049177,
+      "name": "LLRemote-0.1.17-release-notes.md",
+      "label": "",
+      "bytes": 3211,
+      "sha256": "b9842f6a86d8479959d79edaf77fb7cd22e9f8af65af5feeb2c420906ee1c91f",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.17/LLRemote-0.1.17-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-02T11:59:58Z",
+  "publicDownloadEntrypointsVerified": true,
+  "latestReleaseVerified": true,
+  "tagMatchesSourceCommit": true,
+  "publicVerifiedAtUtc": "2026-12-02T12:12:30.894123+00:00",
   "date": "2026-12-02",
   "timezone": "Asia/Shanghai",
-  "published": false,
-  "status": "Build and local upgrade complete; asset publication pending"
+  "executableSha256": "812c8c7243685a6741b723c276677d0a286916d929a66c461277f79d1e3c606b",
+  "moonlightSha256": "e0efb15b6340fa535c2a2179271e7fcb67668e5170c3986c5608fd3d5b419e32",
+  "mainVersionRebuilt": true,
+  "kernelsAndDependenciesUpgraded": false,
+  "zipDataFiles": 0,
+  "zipFilesCompared": 1631,
+  "localReleaseUpdated": true,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.17",
+  "localPreservedFiles": 382,
+  "localPreservedHashesUnchanged": true,
+  "temporaryUploadDirectoryRemoved": true,
+  "userAcceptance": {
+    "date": "2026-12-02",
+    "text": "Current corrected functionality confirmed usable by user; no individual environment matrix provided",
+    "acceptedVersion": "0.1.16",
+    "newVersionByteIdentical": false
+  },
+  "cleanup": {
+    "path": ".work/package-current",
+    "files": 1636,
+    "bytes": 532513715,
+    "deleted": true
+  }
 }

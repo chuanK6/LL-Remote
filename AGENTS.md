@@ -1,5 +1,7 @@
 # LL远程工作区约定
 
+0.1.17 已于 2026-12-02 公开发布：GitHub 主程序源码和 v0.1.17 标签、完整 ZIP、校验文件及英文附件名的中文说明已更新。公开下载入口、GitHub 完整资产摘要和标签源码提交已核对。本机已升级至 release/LLRemote-Portable-x64-0.1.17，原 Data/配置/配对保留；版本重建验证及发布回执见 `docs/validation/0.1.17.json`、`docs/releases/0.1.17-publication.json`。临时打包/上传目录 .work/package-current 已清理，旧公开版本和标签保留。此段为最新交付状态，后面的候选记录保留为实施历史。
+
 2026-12-02 · 0.1.17 发布整理：用户在最终标注路由修正后确认「目前挺完美的，可以使用」，明确要求先完成构建、再上传 GitHub 公开发布、更新说明并清理临时产物，同时更新本机。验收对象是当前 0.1.16 功能代码/EXE；0.1.17 统一 npm/Tauri/Rust/锁文件版本重新构建，主程序字节不同，Moonlight/其他内核及依赖不升级。用户没有提供逐项操作/网络/硬件矩阵，不据此扩展宣称所有场景均已验收。当前版本 0.1.17，README/CHANGELOG/交接已整理，最新验证与发布回执见 `docs/validation/0.1.17.json`、`docs/releases/0.1.17-publication.json`，使用见 `docs/releases/0.1.17.md`。本机目录升级保留整份 Data、配置、DPAPI 和配对；干净 ZIP 的 Data 为空。旧公开版本/标签保留，资产原始英文文件名及空 label。临时打包/上传只使用 `.work/package-current`，完成后用清理脚本删除。
 
 2026-12-02 修正皎月连标注路由：保持用户真实观看连接后，只读看到 Moonlight 的标注 SYN 发向其自动发现的 LAN 地址，而本次 LL 请求及被控标注绑定是组网地址。组网 TCP48020 可连通（约47ms），LAN 同端口超时，确认地址不匹配。`spawn_stream` 传入经既有校验的 `LLREMOTE_ANNOTATION_ENDPOINT`（address/httpPort），`llannotation.cpp` 优先使用它，保留原证书 DER 与 UUID 验证，不增加 LAN 防火墙开放。控制端重编 Moonlight/主程序；服务端协议和绑定不改。生产客户端回归故意设置另一发现地址，仍从 LL 路由认证/回显笔迹；错证书与非法目标拒绝，IPv6/自定义端口验证通过。最新交付和实际用户复测见 `docs/validation/0.1.16-annotation-route-fix.json`，Data/配置/配对保留，不发布 GitHub。

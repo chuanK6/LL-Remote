@@ -124,6 +124,14 @@ def main():
         uploaded.append({'id': asset['id'], 'name': asset['name'], 'label': asset.get('label'), 'bytes': asset['size'], 'sha256': expected, 'url': asset['browser_download_url'], 'githubDigestVerified': True})
         print(json.dumps({'phase': 'asset-verified', 'asset': path.name, 'bytes': asset['size']}), flush=True)
     published = request('PATCH', base + '/releases/' + str(release['id']), {'body': args.notes.read_text(encoding='utf-8'), 'draft': False, 'make_latest': 'true'})
+    # Draft URLs use an untagged-* placeholder. Read the public URLs again
+    # after publication instead of persisting the pre-publication links.
+    public_assets = request('GET', base + '/releases/' + str(release['id']) + '/assets')
+    for asset in uploaded:
+        public = next(item for item in public_assets if item['id'] == asset['id'])
+        if public.get('digest') != 'sha256:' + asset['sha256'] or public['size'] != asset['bytes']:
+            raise RuntimeError('Published asset changed: ' + asset['name'])
+        asset['url'] = public['browser_download_url']
     result = {'version': args.tag[1:], 'tag': args.tag, 'published': not published['draft'], 'releaseId': published['id'], 'releaseUrl': published['html_url'], 'sourceCommit': args.commit, 'assets': uploaded, 'publishedAt': published.get('published_at')}
     args.receipt.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({'phase': 'published', 'url': published['html_url']}), flush=True)

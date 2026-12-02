@@ -2,7 +2,7 @@
   "version": "0.1.17",
   "date": "2026-12-02",
   "timezone": "Asia/Shanghai",
-  "status": "Build, local upgrade and clean archive verification complete; GitHub publication pending",
+  "status": "0.1.17 publicly published; local program and ZIP updated; temporary delivery materials cleaned",
   "userAcceptance": {
     "source": "User message after final v0.1.16 annotation route correction",
     "text": "目前挺完美的，可以使用",
@@ -52,7 +52,7 @@
       "cleanDataFiles": 0
     },
     "localReleaseUpdated": true,
-    "githubPublished": false,
+    "githubPublished": true,
     "localUpgrade": {
       "from": "release/LLRemote-Portable-x64-0.1.16",
       "to": "release/LLRemote-Portable-x64-0.1.17",
@@ -81,7 +81,10 @@
       "secretMarkers": 0,
       "generatedPatchWhitespace": "Blank context markers in the generated Moonlight patch are retained"
     },
-    "embeddedBuildReceiptCapturedBeforeArchiveDigest": true
+    "embeddedBuildReceiptCapturedBeforeArchiveDigest": true,
+    "publicDownloadEntrypointsVerified": true,
+    "githubCompleteAssetDigestsVerified": true,
+    "temporaryDeliveryCleanupCompleted": true
   },
   "buildIdentity": "Functional code retained from user-accepted candidate; 0.1.17 main EXE rebuilt to embed the new version and is not byte-identical to the accepted 0.1.16 EXE. Moonlight binary retained.",
   "delivery": {
@@ -92,5 +95,13 @@
     "executableSha256": "812C8C7243685A6741B723C276677D0A286916D929A66C461277F79D1E3C606B",
     "moonlightSha256": "E0EFB15B6340FA535C2A2179271E7FCB67668E5170C3986C5608FD3D5B419E32"
   },
-  "remainingScope": "User supplied no detailed environment matrix. Public-network, fullscreen/DPI/multi-display, lock-screen/timeout restore and parallel-control-software scenarios are not declared newly validated."
+  "remainingScope": "User supplied no detailed environment matrix. Public-network, fullscreen/DPI/multi-display, lock-screen/timeout restore and parallel-control-software scenarios are not declared newly validated.",
+  "publication": {
+    "sourceCommit": "981feb408b0130234cbf28e27bae1a4bd371b422",
+    "releaseId": 466236265,
+    "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.17",
+    "tagMatchesSourceCommit": true,
+    "latestReleaseVerified": true,
+    "receipt": "docs/releases/0.1.17-publication.json"
+  }
 }
