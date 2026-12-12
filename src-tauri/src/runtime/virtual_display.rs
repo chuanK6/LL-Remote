@@ -45,7 +45,7 @@ impl Runtime {
                     installed_now = !was_installed;
                 }
                 display.require_available()?;
-                display.configure_auto_mode().await?;
+                display.configure_auto_mode(&self.sunshine.effective_output(),platform::display_powered()==Some(false)).await?;
             } else {
                 display.disable().await?;
             }

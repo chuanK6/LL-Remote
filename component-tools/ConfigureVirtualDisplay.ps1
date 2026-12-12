@@ -24,9 +24,9 @@ function SelectDisplayPackage([int]$Build) {
 function PackagePending {
     return $null -ne $script:state -and ($script:state.version -ne $script:manifest.version -or -not [string]::IsNullOrEmpty($script:state.bindingFromInf))
 }
-function ConfigHash {
+function ConfigHash([string]$Xml=$script:configXml) {
     $sha=[Security.Cryptography.SHA256]::Create()
-    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:configXml))).Replace('-','') }
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Xml))).Replace('-','') }
     finally { $sha.Dispose() }
 }
 function FailNativeResult($Result, [string]$Fallback) {
@@ -412,6 +412,10 @@ function InstallManaged {
     Phase 'capture-layout'
     $originalLayout=[LLRemote.VirtualDisplayTopology]::Capture()
     if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($originalLayout)){ Fail 'layout-invalid' }
+    $initialMode=[LLRemote.VirtualDisplayTopology]::ModeFromSnapshot($originalLayout,'') | ConvertFrom-Json
+    $physicalScale=$null
+    try {$physicalScale=[LLRemote.VirtualDisplayTopology]::ScaleFromSnapshot($originalLayout,'') | ConvertFrom-Json} catch { }
+    $xml=ModeConfigXml $initialMode
     ProtectDirectory
     $configRoot = [IO.Path]::Combine($script:installRoot,'config')
     $packageRoot = [IO.Path]::Combine($script:installRoot,'package')
@@ -421,14 +425,14 @@ function InstallManaged {
         schema=1; version=$script:manifest.version; installRoot=$script:installRoot; configRoot=$configRoot;
         deviceInstance=$script:expectedInstance; monitorInstance=$null; phase='preparing'; deviceRegistered=$false;
         publishedInf=$null; createdInf=$false; registryApplied=$false; originalRegistry=$originalRegistry;
-        originalInstallLayout=$originalLayout; appliedInstallLayout=$null; configHash=(ConfigHash); lastPhysicalLayout=$originalLayout; originalRestoreDeferred=$false
+        originalInstallLayout=$originalLayout; appliedInstallLayout=$null; configHash=(ConfigHash $xml); lastPhysicalLayout=$originalLayout; originalRestoreDeferred=$false;
+        physicalScale=$physicalScale; automaticMode=$initialMode
     }
     WriteState
     [IO.Directory]::CreateDirectory($packageRoot) | Out-Null
     [IO.Directory]::CreateDirectory($configRoot) | Out-Null
     foreach ($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')) { [IO.File]::Copy([IO.Path]::Combine($script:sourcePackage,$name),[IO.Path]::Combine($packageRoot,$name),$true) }
     VerifyPackage $packageRoot
-    $xml = $script:configXml
     [IO.File]::WriteAllText([IO.Path]::Combine($configRoot,'vdd_settings.xml'),$xml,(New-Object Text.UTF8Encoding($false)))
     $script:state.configHash=(Get-FileHash -Algorithm SHA256 -LiteralPath ([IO.Path]::Combine($configRoot,'vdd_settings.xml'))).Hash
     $script:state.registryApplied = $true
@@ -475,13 +479,24 @@ function CapturePhysicalLayout {
     }
     $layout=[LLRemote.VirtualDisplayTopology]::CaptureWithout($monitor)
     $parsed=$layout | ConvertFrom-Json
-    if($parsed.pathCount -eq 0 -and $null -ne $script:state -and -not [string]::IsNullOrEmpty($script:state.lastPhysicalLayout)) {
-        if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($script:state.lastPhysicalLayout)){ Fail 'layout-invalid' }
-        return @{layout=$script:state.lastPhysicalLayout;fallback=$true}
+    $preserved=$null
+    if($null -ne $script:state){$preserved=$script:state.lastPhysicalLayout}
+    if($null -ne $script:state -and $script:state.originalRestoreDeferred -and -not [string]::IsNullOrEmpty($script:state.originalInstallLayout)) {
+        if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($script:state.originalInstallLayout)){Fail 'layout-invalid'}
+        if(($script:state.originalInstallLayout | ConvertFrom-Json).pathCount -gt 0){$preserved=$script:state.originalInstallLayout}
+    }
+    if(-not [string]::IsNullOrEmpty($preserved) -and ($parsed.pathCount -eq 0 -or ($script:state.originalRestoreDeferred -and ($preserved | ConvertFrom-Json).pathCount -gt 0))) {
+        if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($preserved)){ Fail 'layout-invalid' }
+        return @{layout=$preserved;fallback=$true}
     }
     if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($layout)){ Fail 'layout-invalid' }
     if($null -ne $script:state -and $script:state.phase -eq 'installed') {
         $script:state.lastPhysicalLayout=$layout
+        $preferred=$script:state.PSObject.Properties['preferredPhysicalIdentity']
+        try {
+            $scale=[LLRemote.VirtualDisplayTopology]::ScaleFromSnapshot($layout,[string]$preferred.Value) | ConvertFrom-Json
+            if($null -ne $scale.scalePercent){$script:state | Add-Member -MemberType NoteProperty -Name physicalScale -Value $scale -Force}
+        } catch { }
         WriteState
     }
     return @{layout=$layout;fallback=$false}
@@ -497,28 +512,73 @@ function ReadOwnedModeConfig {
     if($hash -ne $script:state.configHash -and ($null -eq $previous -or $hash -ne $previous.Value)){Fail 'foreign-driver-config'}
     return @{file=$file;hash=$hash;xml=[IO.File]::ReadAllText($file)}
 }
+function ModeConfigXml($Mode) {
+    $xml=[xml]$script:configXml
+    $rates=@([double]$Mode.refreshRate)
+    foreach($compatible in @(60.0,30.0)){if($compatible -le [double]$Mode.refreshRate -and $rates -notcontains $compatible){$rates+=$compatible}}
+    foreach($rate in $rates | Sort-Object -Descending) {
+        $existing=@($xml.vdd_settings.resolutions.resolution | Where-Object {[int]$_.width -eq [int]$Mode.width -and [int]$_.height -eq [int]$Mode.height -and [Math]::Abs([double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)-$rate) -lt 0.0001})
+        foreach($node in $existing){$xml.vdd_settings.resolutions.RemoveChild($node) | Out-Null}
+        $entry=$xml.CreateElement('resolution')
+        foreach($item in @(@('width',[string]$Mode.width),@('height',[string]$Mode.height),@('refresh_rate',$rate.ToString('0.####',[Globalization.CultureInfo]::InvariantCulture)))) {
+            $node=$xml.CreateElement($item[0]);$node.InnerText=$item[1];$entry.AppendChild($node) | Out-Null
+        }
+        $xml.vdd_settings.resolutions.AppendChild($entry) | Out-Null
+    }
+    $preferred=@($xml.vdd_settings.resolutions.resolution | Where-Object {[int]$_.width -eq [int]$Mode.width -and [int]$_.height -eq [int]$Mode.height -and $rates -contains [double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)} | Sort-Object {[double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)})
+    foreach($entry in $preferred){$xml.vdd_settings.resolutions.PrependChild($entry) | Out-Null}
+    # Start the driver on a compatible mode at the original resolution; the
+    # activation step separately tries the original higher refresh rate.
+    $startup=[Math]::Min(60.0,[double]$Mode.refreshRate)
+    foreach($entry in $preferred){if([Math]::Abs([double]::Parse($entry.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)-$startup) -lt 0.0001){$xml.vdd_settings.resolutions.PrependChild($entry) | Out-Null;break}}
+    return $xml.OuterXml
+}
 function ConfigureAutomaticMode([string]$Layout) {
     Phase 'configure-display-mode'
     $device=RequireInstalled
     $owned=ReadOwnedModeConfig
     $preferred=$script:state.PSObject.Properties['preferredPhysicalIdentity']
     $mode=[LLRemote.VirtualDisplayTopology]::ModeFromSnapshot($Layout,[string]$preferred.Value) | ConvertFrom-Json
-    $xml=[xml]$script:configXml
-    $rate=([double]$mode.refreshRate).ToString('0.####',[Globalization.CultureInfo]::InvariantCulture)
-    $entry=$xml.CreateElement('resolution')
-    foreach($item in @(@('width',[string]$mode.width),@('height',[string]$mode.height),@('refresh_rate',$rate))) {
-        $node=$xml.CreateElement($item[0]);$node.InnerText=$item[1];$entry.AppendChild($node) | Out-Null
+    $scale=$script:state.PSObject.Properties['physicalScale']
+    $wantedScale=$null
+    if($null -ne $scale -and $scale.Value.sourceIdentity -eq $mode.sourceIdentity){$wantedScale=$scale.Value.scalePercent}
+    if($null -eq $wantedScale) {
+        try {
+            $readScale=[LLRemote.VirtualDisplayTopology]::ScaleFromSnapshot($Layout,$mode.sourceIdentity) | ConvertFrom-Json
+            if($null -ne $readScale.scalePercent) {
+                $wantedScale=$readScale.scalePercent
+                $script:state | Add-Member -MemberType NoteProperty -Name physicalScale -Value $readScale -Force
+                WriteState
+            }
+        } catch { }
     }
-    $xml.vdd_settings.resolutions.PrependChild($entry) | Out-Null
-    $desired=$xml.OuterXml
+    $desired=ModeConfigXml $mode
     if($device.enabled -and $owned.xml -ne $desired) {
-        # Never restart a working virtual output to reload modes. The default is
-        # present in every owned config; use an already loaded automatic mode if available.
+        # Idle setup may reload our output while a physical desktop remains usable.
+        # A streaming/sole virtual output keeps its loaded modes.
+        $canReload=$false
+        if($null -ne $request -and $request.allowReload) {
+            $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+            $probe=[LLRemote.VirtualDisplayTopology]::ProbePhysical($monitor,[string]$request.preferredOutput,[bool]$request.displayOff) | ConvertFrom-Json
+            $canReload=[bool]$probe.physicalAvailable
+        }
+        if($canReload){RequireSafeDisable;[LLRemote.VirtualDisplayDevice]::Disable();$device.enabled=$false}
+    }
+    if($device.enabled -and $owned.xml -ne $desired) {
+        $loadedXml=[xml]$owned.xml
+        $compatible=@($loadedXml.vdd_settings.resolutions.resolution | Where-Object {
+            [int]$_.width -eq $mode.width -and [int]$_.height -eq $mode.height -and
+            [double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture) -le [double]$mode.refreshRate
+        } | Sort-Object { [double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture) } -Descending)
         $loaded=$script:state.PSObject.Properties['automaticMode']
         $pending=$script:state.PSObject.Properties['previousConfigHash']
-        if($null -ne $loaded -and $owned.hash -eq $script:state.configHash -and ($null -eq $pending -or [string]::IsNullOrEmpty($pending.Value))){$mode=$loaded.Value}
-        else {$mode=[pscustomobject]@{width=1920;height=1080;refreshRate=60.0;reason='reload-deferred'}}
-        $mode.reason='reload-deferred'
+        if($compatible.Count -gt 0 -and ($null -eq $pending -or [string]::IsNullOrEmpty($pending.Value))) {
+            $mode.refreshRate=[double]::Parse($compatible[0].refresh_rate,[Globalization.CultureInfo]::InvariantCulture)
+            $mode.reason='loaded-refresh-fallback'
+        } elseif($null -ne $loaded -and $owned.hash -eq $script:state.configHash -and ($null -eq $pending -or [string]::IsNullOrEmpty($pending.Value))) {
+            $mode=$loaded.Value;$mode.reason='resolution-reload-deferred'
+        } else {$mode=[pscustomobject]@{width=1920;height=1080;refreshRate=60.0;reason='resolution-reload-deferred'}}
+        $mode | Add-Member -MemberType NoteProperty -Name scalePercent -Value $wantedScale -Force
         return $mode
     }
     if($owned.xml -ne $desired) {
@@ -532,9 +592,32 @@ function ConfigureAutomaticMode([string]$Layout) {
         [IO.File]::Replace($temporary,$owned.file,[System.Management.Automation.Language.NullString]::Value)
     }
     $script:state | Add-Member -MemberType NoteProperty -Name previousConfigHash -Value $null -Force
+    $mode | Add-Member -MemberType NoteProperty -Name scalePercent -Value $wantedScale -Force
     $script:state | Add-Member -MemberType NoteProperty -Name automaticMode -Value $mode -Force
     WriteState
     return $mode
+}
+function ActivateConfiguredMode([string]$Monitor,$Mode) {
+    $owned=ReadOwnedModeConfig
+    $xml=[xml]$owned.xml
+    $width=[int]$Mode.width;$height=[int]$Mode.height;$refresh=[double]$Mode.refreshRate
+    $rates=@($xml.vdd_settings.resolutions.resolution | Where-Object {[int]$_.width -eq $width -and [int]$_.height -eq $height} | ForEach-Object {[double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)})
+    if(@($rates | Where-Object {[Math]::Abs($_-$refresh) -lt 0.0001}).Count -eq 0){Fail 'unsupported-display-mode'}
+    $result=[LLRemote.VirtualDisplayTopology]::Activate($Monitor,$width,$height,$refresh) | ConvertFrom-Json
+    $reason=[string]$Mode.modeReason
+    if(-not $result.ok -and $result.error -in @('virtual-mode-not-applied','virtual-mode-invalid','display-validation-failed','display-apply-failed')) {
+        foreach($compatible in @(60.0,30.0) | Where-Object {$_ -lt $refresh -and $rates -contains $_}) {
+            $result=[LLRemote.VirtualDisplayTopology]::Activate($Monitor,$width,$height,$compatible) | ConvertFrom-Json
+            $refresh=$compatible;$reason='driver-refresh-fallback'
+            if($result.ok){break}
+            if($result.error -notin @('virtual-mode-not-applied','virtual-mode-invalid','display-validation-failed','display-apply-failed')){break}
+        }
+    }
+    if(-not $result.ok){FailNativeResult $result 'display-activation-failed'}
+    $scale=@{scalePercent=$null;scaleMatched=$false;scaleReason='physical-scale-unavailable'}
+    try {$scale=[LLRemote.VirtualDisplayTopology]::ApplyScale($Monitor,$Mode.scalePercent) | ConvertFrom-Json} catch {$scale.scaleReason='scale-not-applied'}
+    return @{outputName=$result.outputName;layout=$result.layout;width=$width;height=$height;refreshRate=$refresh;reason=$reason;
+        scalePercent=$scale.scalePercent;scaleMatched=$scale.scaleMatched;scaleReason=$scale.scaleReason;requestedScalePercent=$Mode.scalePercent}
 }
 function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
     if($null -eq $script:state){ return }
@@ -628,10 +711,15 @@ try {
                 if([string]::IsNullOrEmpty($monitor)){$monitor=$script:state.monitorInstance}
             }
             $data=[LLRemote.VirtualDisplayTopology]::ProbePhysical($monitor,[string]$request.preferredOutput,[bool]$request.displayOff) | ConvertFrom-Json
-            if($null -ne $script:state -and $script:state.phase -eq 'installed' -and $data.physicalCount -gt 0) {
+            if($null -ne $script:state -and $script:state.phase -eq 'installed' -and $data.physicalAvailable -and -not $script:state.originalRestoreDeferred -and $data.physicalCount -gt 0) {
                 if($script:state.lastPhysicalLayout -ne $data.physicalLayout -or $script:state.preferredPhysicalIdentity -ne $data.preferredIdentity) {
                     $script:state.lastPhysicalLayout=$data.physicalLayout
                     $script:state | Add-Member -MemberType NoteProperty -Name preferredPhysicalIdentity -Value $data.preferredIdentity -Force
+                    WriteState
+                }
+                $previousScale=$script:state.PSObject.Properties['physicalScale']
+                if($null -ne $data.scalePercent -and ($null -eq $previousScale -or $previousScale.Value.sourceIdentity -ne $data.preferredIdentity -or $previousScale.Value.scalePercent -ne $data.scalePercent)) {
+                    $script:state | Add-Member -MemberType NoteProperty -Name physicalScale -Value ([pscustomobject]@{sourceIdentity=$data.preferredIdentity;scalePercent=$data.scalePercent}) -Force
                     WriteState
                 }
                 $mode=[LLRemote.VirtualDisplayTopology]::ModeFromSnapshot($data.physicalLayout,$data.preferredIdentity) | ConvertFrom-Json
@@ -670,19 +758,7 @@ try {
             RequireInstalled | Out-Null
             $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
             if ([string]::IsNullOrEmpty($monitor)) { Fail 'monitor-not-ready' }
-            $width=[int]$request.width; $height=[int]$request.height; $refresh=[double]$request.refreshRate
-            $owned=ReadOwnedModeConfig
-            $xml=[xml]$owned.xml
-            $supported=@($xml.vdd_settings.resolutions.resolution | Where-Object { [int]$_.width -eq $width -and [int]$_.height -eq $height -and [Math]::Abs([double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)-$refresh) -lt 0.0001 }).Count -gt 0
-            if(-not $supported){Fail 'unsupported-display-mode'}
-            $result=[LLRemote.VirtualDisplayTopology]::Activate($monitor,$width,$height,$refresh) | ConvertFrom-Json
-            $reason=[string]$request.modeReason
-            if(-not $result.ok -and $result.error -in @('virtual-mode-not-applied','virtual-mode-invalid','display-validation-failed','display-apply-failed') -and ($width -ne 1920 -or $height -ne 1080 -or $refresh -ne 60)) {
-                $result=[LLRemote.VirtualDisplayTopology]::Activate($monitor,1920,1080,60) | ConvertFrom-Json
-                $width=1920;$height=1080;$refresh=60.0;$reason='driver-fallback'
-            }
-            if (-not $result.ok) { FailNativeResult $result 'display-activation-failed' }
-            $data=@{ outputName=$result.outputName; layout=$result.layout; width=$width;height=$height;refreshRate=$refresh;reason=$reason }
+            $data=ActivateConfiguredMode $monitor $request
         }
         'restore' {
             Phase 'restore-display'

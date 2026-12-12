@@ -119,7 +119,7 @@ fn win32_code(report: &Value) -> Option<u32> {
 
 fn log_native_failure(request: &Value, report: &Value) {
     let operation = match request["operation"].as_str() {
-        Some(operation @ ("status" | "plan" | "probe" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
+        Some(operation @ ("status" | "plan" | "probe" | "configure-mode" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
         _ => "unknown",
     };
     let code = diagnostic_identifier(&report["code"]);
@@ -249,15 +249,27 @@ impl VirtualDisplayManager {
         self.status.status=match mode["reason"].as_str() {
             Some("inherited")=>"自动沿用实体屏配置",
             Some("refresh-limited")=>"实体屏刷新率较高，已使用兼容刷新率",
+            Some("refresh-invalid")=>"未能读取原屏刷新率，保留原分辨率并使用 60 Hz",
             Some("mode-out-of-range")=>"实体屏配置超出支持范围，已使用 1920 × 1080 · 60 Hz",
             Some("reload-deferred")=>"为保留当前可用输出，使用已加载的兼容配置",
+            Some("loaded-refresh-fallback")=>"保留原分辨率，使用驱动已加载的兼容刷新率",
+            Some("resolution-reload-deferred")=>"当前可用输出仍在使用旧模式，实体屏可用后可重新准备原屏配置",
+            Some("driver-refresh-fallback")=>"驱动未接受原刷新率，已保留原分辨率并降低刷新率",
             Some("driver-fallback")=>"驱动未接受原屏配置，已使用 1920 × 1080 · 60 Hz",
             _=>"无法读取原屏配置，已使用 1920 × 1080 · 60 Hz",
         }.into();
+        self.status.scale_percent=mode["scalePercent"].as_f64().filter(|scale| (50.0..=1000.0).contains(scale));
+        if mode["scaleMatched"]==false {
+            if let Some(requested)=mode["requestedScalePercent"].as_f64() {
+                self.status.status.push_str(&format!(" · Windows 尚未确认沿用原屏 {}% 缩放",requested));
+            } else { self.status.status.push_str(" · 原屏缩放倍率尚未读取"); }
+        }
     }
-    pub async fn configure_auto_mode(&mut self) -> Result<()> {
+    pub async fn configure_auto_mode(&mut self, preferred_output: &str, display_off: bool) -> Result<()> {
+        let _=self.executor.run(json!({"operation":"probe","preferredOutput":preferred_output,"displayOff":display_off})).await;
         let captured=self.executor.run(json!({"operation":"capture"})).await?;
-        let mode=self.executor.run(json!({"operation":"configure-mode","originalLayout":captured["layout"]})).await?;
+        let mode=self.executor.run(json!({"operation":"configure-mode","originalLayout":captured["layout"],
+            "allowReload":true,"preferredOutput":preferred_output,"displayOff":display_off})).await?;
         self.update_mode(&mode);
         Ok(())
     }
@@ -347,7 +359,7 @@ impl VirtualDisplayManager {
             }
             self.save_journal(&journal)?;
             let activated = self.executor.run(json!({"operation":"activate", "monitorInstance":journal.monitor_instance,
-                "width":mode["width"],"height":mode["height"],"refreshRate":mode["refreshRate"],"modeReason":mode["reason"]})).await?;
+                "width":mode["width"],"height":mode["height"],"refreshRate":mode["refreshRate"],"modeReason":mode["reason"],"scalePercent":mode["scalePercent"]})).await?;
             let output = activated["outputName"].as_str().filter(|output| output.starts_with(r"\\.\DISPLAY") && output.len() < 64)
                 .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "无法确认虚拟屏的采集输出。"))?.to_owned();
             journal.applied_layout = activated["layout"].as_str().map(str::to_owned);
@@ -460,6 +472,7 @@ mod tests {
                 assert_eq!(request["width"],2560);
                 assert_eq!(request["height"],1440);
                 assert_eq!(request["refreshRate"],59.94);
+                if response.as_ref().ok().and_then(|value|value["scalePercent"].as_f64()).is_some() { assert_eq!(request["scalePercent"],150); }
             }
             if operation == "recover" { assert_eq!(request["explicitRestore"], true); }
             Box::pin(async move { response })
@@ -478,18 +491,29 @@ mod tests {
     async fn automatic_mode_overrides_old_presets_and_reports_actual_fallback() {
         let (mut manager,root)=fixture(vec![
             ("status",Ok(owned())),("capture",Ok(json!({"layout":"{\"schema\":1}"}))),
-            ("configure-mode",Ok(json!({"width":2560,"height":1440,"refreshRate":59.94,"reason":"inherited"}))),
+            ("configure-mode",Ok(json!({"width":2560,"height":1440,"refreshRate":59.94,"reason":"inherited","scalePercent":150}))),
             ("enable",Ok(json!({"monitorInstance":"DISPLAY\\LL_TEST\\0001"}))),
-            ("activate",Ok(json!({"outputName":r"\\.\DISPLAY2","layout":"{\"schema\":1}","width":1920,"height":1080,"refreshRate":60.0,"reason":"driver-fallback"}))),
+            ("activate",Ok(json!({"outputName":r"\\.\DISPLAY2","layout":"{\"schema\":1}","width":2560,"height":1440,"refreshRate":60.0,"reason":"driver-refresh-fallback","scalePercent":150,"scaleMatched":true}))),
             ("restore",Ok(json!({"restored":true}))), ("disable",Ok(json!({}))), ("status",Ok(owned())),
         ]);
         assert_eq!(manager.prepare(&options()).await.unwrap(),r"\\.\DISPLAY2");
         assert!(manager.status.active);
-        assert_eq!(manager.status.width,1920);
+        assert_eq!(manager.status.width,2560);
         assert_eq!(manager.status.refresh_rate,60.0);
-        assert!(manager.status.status.contains("驱动未接受原屏配置"));
+        assert!(manager.status.status.contains("已保留原分辨率"));
+        assert_eq!(manager.status.scale_percent,Some(150.0));
         manager.release(false).await.unwrap();
         assert!(!manager.journal_path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn unconfirmed_scaling_reports_actual_scale_and_keeps_resolution() {
+        let (mut manager,root)=fixture(vec![]);
+        manager.update_mode(&json!({"width":2560,"height":1440,"refreshRate":60,"reason":"driver-refresh-fallback",
+            "scalePercent":100,"requestedScalePercent":150,"scaleMatched":false}));
+        assert_eq!((manager.status.width,manager.status.height),(2560,1440));
+        assert_eq!(manager.status.scale_percent,Some(100.0));
+        assert!(manager.status.status.contains("尚未确认沿用原屏 150%"));
         fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]

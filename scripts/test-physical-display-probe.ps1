@@ -9,4 +9,7 @@ $off=[LLRemote.VirtualDisplayTopology]::ProbePhysical($owned,'',$true)|ConvertFr
 if($off.physicalAvailable -or $off.physicalCount -ne $current.physicalCount){throw 'known-display-off-must-select-fallback-without-changing-topology'}
 $missing=[LLRemote.VirtualDisplayTopology]::ProbePhysical($owned,'\\.\DISPLAY99999',$false)|ConvertFrom-Json
 if($missing.physicalAvailable){throw 'unavailable-selected-output-must-not-choose-another-screen'}
-@{passed=3;nativeQueries=$true;physicalCount=$current.physicalCount;powerKnownCount=$current.powerKnownCount;systemChanged=$false}|ConvertTo-Json -Compress
+if($null -eq $current.scalePercent -or $current.scalePercent -lt 50){throw 'physical-windows-dpi-not-read'}
+$scale=[LLRemote.VirtualDisplayTopology]::ScaleFromSnapshot($current.physicalLayout,$current.preferredIdentity) | ConvertFrom-Json
+if($scale.sourceIdentity -ne $current.preferredIdentity -or [Math]::Abs($scale.scalePercent-$current.scalePercent) -gt 0.01){throw 'physical-snapshot-dpi-does-not-match-selected-output'}
+@{passed=5;nativeQueries=$true;physicalCount=$current.physicalCount;powerKnownCount=$current.powerKnownCount;scalePercent=$current.scalePercent;systemChanged=$false}|ConvertTo-Json -Compress

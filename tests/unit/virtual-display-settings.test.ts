@@ -90,10 +90,11 @@ describe('内置虚拟显示器', () => {
   it('自动画质没有独立配置，活动时显示实际模式及兼容说明', async () => {
     const snapshot = fixture()
     snapshot.virtualDisplay!.active = true
-    Object.assign(snapshot.virtualDisplay!, { width: 2560, height: 1440, refreshRate: 59.94, status: '自动沿用实体屏配置' })
+    Object.assign(snapshot.virtualDisplay!, { width: 2560, height: 1440, refreshRate: 59.94, scalePercent: 150, status: '自动沿用实体屏配置' })
     const { app, page } = render(snapshot)
     expect(page.findAll('select')).toHaveLength(0)
     expect(page.get('[aria-label="虚拟屏自动画质"]').text()).toContain('2560 × 1440 · 59.94 Hz')
+    expect(page.get('[aria-label="虚拟屏显示缩放"]').text()).toBe('150%')
     expect(page.text()).toContain('自动沿用实体屏配置')
     app.snapshot.virtualDisplay!.status = '实体屏刷新率较高，已使用兼容刷新率'
     await flushPromises()

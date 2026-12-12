@@ -30,6 +30,9 @@ const statusText = computed(() => pending.value === 'enable' ? '正在准备虚�
 const modeText = computed(() => status.value.active
   ? `${status.value.width} × ${status.value.height} · ${status.value.refreshRate} Hz`
   : '自动沿用实体屏的分辨率与刷新率')
+const scaleText = computed(() => status.value.active
+  ? status.value.scalePercent ? `${status.value.scalePercent}%` : '缩放倍率尚未确认'
+  : '自动沿用实体屏的 Windows 缩放倍率')
 
 async function perform(action: NonNullable<typeof pending.value>, operation: () => Promise<AppSnapshot>) {
   if (working.value) return
@@ -53,6 +56,9 @@ function setEnabled(enabled: boolean) {
       <ToggleSwitch :model-value="preferences.virtualDisplay" label="虚拟显示器"
         :disabled="!native || working || (locked && !canFinishDisable) || (!preferences.virtualDisplay && foreignDisplay)"
         @update:model-value="setEnabled" />
+    </SettingRow>
+    <SettingRow label="显示缩放" detail="沿用原系统的显示缩放倍率，例如 125%、150%；Windows 未确认应用时会显示提示。">
+      <span class="value-text" aria-label="虚拟屏显示缩放">{{ scaleText }}</span>
     </SettingRow>
     <SettingRow label="虚拟屏画质" detail="无需单独配置。关屏后沿用最近的实体屏参数；超出支持范围或无法读取时使用兼容配置。">
       <span class="value-text" aria-label="虚拟屏自动画质">{{ modeText }}</span>

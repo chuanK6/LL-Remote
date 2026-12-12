@@ -62,6 +62,11 @@ namespace LLRemote
         private struct DisplayPath { public PathSource Source; public PathTarget Target; public uint Flags; }
         [StructLayout(LayoutKind.Sequential)]
         private struct DeviceHeader { public uint Type, Size; public Luid Adapter; public uint Id; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DpiGet { public DeviceHeader Header; public int Minimum, Current, Maximum; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DpiSet { public DeviceHeader Header; public int Relative; }
+        private static readonly int[] ScaleSteps = {100,125,150,175,200,225,250,300,350,400,450,500};
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct TargetName
         {
@@ -109,6 +114,19 @@ namespace LLRemote
         private static extern int GetTargetName(ref TargetName request);
         [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
         private static extern int GetSourceName(ref SourceName request);
+        [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+        private static extern int GetSourceDpi(ref DpiGet request);
+        [DllImport("user32.dll", EntryPoint = "DisplayConfigSetDeviceInfo")]
+        private static extern int SetSourceDpi(ref DpiSet request);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW")]
+        private static extern IntPtr CreateDpiWindow(uint exStyle,string className,string title,uint style,
+            int x,int y,int width,int height,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr parameter);
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr window);
+        [DllImport("user32.dll")]
+        private static extern bool DestroyWindow(IntPtr window);
         [DllImport("user32.dll")]
         private static extern int SetDisplayConfig(uint pathCount, [In] DisplayPath[] paths,
             uint modeCount, [In] Mode[] modes, uint flags);
@@ -617,12 +635,116 @@ namespace LLRemote
             bool available=!displayOff && selected!=null && outputs.ContainsKey(selected) && outputs[selected]!=false;
             if(!selectedSpecified && !available && !displayOff){foreach(KeyValuePair<string,bool?> output in outputs)if(output.Value!=false){selected=output.Key;available=true;break;}}
             string selectedIdentity=null;
+            double? scale=null;
             for(int i=0;i<current.Paths.Length;i++)
                 if((identity==null || CanonicalInstance(current.Identities[i])!=identity) && ActiveSource(current,i) &&
                     outputs.ContainsKey(OutputName(current.Paths[i])) && String.Equals(OutputName(current.Paths[i]),selected,StringComparison.OrdinalIgnoreCase))
-                    selectedIdentity=current.Identities[i];
+                { selectedIdentity=current.Identities[i]; scale=ReadScale(current.Paths[i]); }
             return Json(new {physicalAvailable=available,physicalCount=outputs.Count,powerKnownCount=known,powerOffCount=off,outputName=selected,
-                physicalLayout=Serialize(Without(current,identity)),preferredIdentity=selectedIdentity});
+                physicalLayout=Serialize(Without(current,identity)),preferredIdentity=selectedIdentity,scalePercent=scale});
+        }
+
+        private static int PhysicalIndex(NativeLayout original,string preferredIdentity)
+        {
+            int selected=0;
+            for(int i=0;i<original.Paths.Length;i++) {
+                SourceMode source=SourceFor(original,original.Paths[i]);
+                if(source.Position.X==0 && source.Position.Y==0)selected=i;
+                if(!String.IsNullOrEmpty(preferredIdentity) && String.Equals(original.Identities[i],preferredIdentity,StringComparison.OrdinalIgnoreCase))return i;
+            }
+            return selected;
+        }
+        private static double? ReadScale(DisplayPath path)
+        {
+            // A hidden per-monitor-aware window gives effective Windows DPI,
+            // including custom scaling. It never becomes visible or changes DPI.
+            string output=OutputName(path);
+            IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+            if(previous==IntPtr.Zero)return null;
+            IntPtr window=IntPtr.Zero;
+            try {
+                Rect bounds=new Rect(); bool found=false;
+                MonitorCallback callback=delegate(IntPtr monitor,IntPtr dc,IntPtr rect,IntPtr data) {
+                    MonitorInfo info=new MonitorInfo {Size=(uint)Marshal.SizeOf(typeof(MonitorInfo))};
+                    if(GetMonitorInfo(monitor,ref info) && String.Equals(info.Device,output,StringComparison.OrdinalIgnoreCase)){bounds=info.Monitor;found=true;}
+                    return true;
+                };
+                EnumDisplayMonitors(IntPtr.Zero,IntPtr.Zero,callback,IntPtr.Zero);
+                if(!found)return null;
+                window=CreateDpiWindow(0,"STATIC","",0x80000000,bounds.Left+8,bounds.Top+8,1,1,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+                if(window==IntPtr.Zero)return null;
+                uint dpi=GetDpiForWindow(window);
+                return dpi>=48 && dpi<=960 ? (double?)Math.Round(dpi*100.0/96,2) : null;
+            } finally {if(window!=IntPtr.Zero)DestroyWindow(window);SetThreadDpiAwarenessContext(previous);}
+        }
+        public static string ScaleFromSnapshot(string snapshot,string preferredIdentity)
+        {
+            NativeLayout original=Parse(snapshot,true);
+            if(original.Paths.Length==0)return Json(new {sourceIdentity=(string)null,scalePercent=(double?)null});
+            int selected=PhysicalIndex(original,preferredIdentity);
+            string identity=original.Identities[selected];
+            NativeLayout current=Query(QdcActivePaths);
+            for(int i=0;i<current.Paths.Length;i++)
+                if(CanonicalInstance(current.Identities[i])==identity && ActiveSource(current,i))
+                    return Json(new {sourceIdentity=identity,scalePercent=ReadScale(current.Paths[i])});
+            // The physical source can retain its configured DPI while its target
+            // is off. Verify both the saved source and exact monitor before reading.
+            string savedSource=SourceKey(original.Paths[selected].Source);
+            foreach(DisplayPath active in current.Paths)
+                if(SourceKey(active.Source)==savedSource)return Json(new {sourceIdentity=identity,scalePercent=(double?)null});
+            NativeLayout available=Query(QdcAllPaths);
+            for(int i=0;i<available.Paths.Length;i++)
+                if(available.Identities[i]!=null && CanonicalInstance(available.Identities[i])==identity && SourceKey(available.Paths[i].Source)==savedSource) {
+                    DisplayPath path=available.Paths[i];
+                    DpiGet request=new DpiGet {Header=new DeviceHeader {Type=unchecked((uint)-3),Size=(uint)Marshal.SizeOf(typeof(DpiGet)),Adapter=path.Source.Adapter,Id=path.Source.Id}};
+                    if(GetSourceDpi(ref request)==0) {
+                        int index=-request.Minimum+request.Current;
+                        if(request.Minimum<=0 && request.Minimum>=-ScaleSteps.Length+1 && request.Maximum>=0 && request.Maximum<ScaleSteps.Length &&
+                            request.Current>=request.Minimum && request.Current<=request.Maximum && index>=0 && index<ScaleSteps.Length)
+                            return Json(new {sourceIdentity=identity,scalePercent=(double?)ScaleSteps[index]});
+                    }
+                }
+            return Json(new {sourceIdentity=identity,scalePercent=(double?)null});
+        }
+        public static int? ScaleRelative(int minimum,int maximum,double percent)
+        {
+            int recommended=-minimum;
+            if(minimum>0 || minimum < -ScaleSteps.Length+1 || maximum<0 || recommended>=ScaleSteps.Length)return null;
+            for(int i=0;i<ScaleSteps.Length;i++)
+                if(Math.Abs(ScaleSteps[i]-percent)<0.1 && i-recommended>=minimum && i-recommended<=maximum)return i-recommended;
+            return null;
+        }
+        public static string ApplyScale(string monitorInstance,double? requested)
+        {
+            string identity=CanonicalInstance(monitorInstance);
+            NativeLayout current=Query(QdcActivePaths);
+            int selected=-1;
+            for(int i=0;i<current.Paths.Length;i++)if(current.Identities[i]==identity && ActiveSource(current,i)) {
+                if(selected>=0)return Json(new {scaleMatched=false,scaleReason="scale-output-ambiguous"});
+                selected=i;
+            }
+            if(selected<0)return Json(new {scaleMatched=false,scaleReason="scale-output-unavailable"});
+            DisplayPath path=current.Paths[selected]; double? actual=ReadScale(path);
+            if(!requested.HasValue)return Json(new {scalePercent=actual,scaleMatched=false,scaleReason="physical-scale-unavailable"});
+            if(actual.HasValue && Math.Abs(actual.Value-requested.Value)<0.1)
+                return Json(new {scalePercent=actual,scaleMatched=true,scaleReason="inherited"});
+            for(int i=0;i<current.Paths.Length;i++)
+                if(i!=selected && SourceKey(current.Paths[i].Source)==SourceKey(path.Source))
+                    return Json(new {scalePercent=actual,scaleMatched=false,scaleReason="scale-output-shared"});
+            DpiGet query=new DpiGet {Header=new DeviceHeader {Type=unchecked((uint)-3),Size=(uint)Marshal.SizeOf(typeof(DpiGet)),Adapter=path.Source.Adapter,Id=path.Source.Id}};
+            int result=GetSourceDpi(ref query);
+            int? relative=result==0 ? ScaleRelative(query.Minimum,query.Maximum,requested.Value) : null;
+            if(relative.HasValue) {
+                DpiSet setting=new DpiSet {Header=new DeviceHeader {Type=unchecked((uint)-4),Size=(uint)Marshal.SizeOf(typeof(DpiSet)),Adapter=path.Source.Adapter,Id=path.Source.Id},Relative=relative.Value};
+                result=SetSourceDpi(ref setting);
+                if(result==0)for(int i=0;i<20;i++) {
+                    actual=ReadScale(path);
+                    if(actual.HasValue && Math.Abs(actual.Value-requested.Value)<0.1)break;
+                    System.Threading.Thread.Sleep(100);
+                }
+            }
+            bool matched=actual.HasValue && Math.Abs(actual.Value-requested.Value)<0.1;
+            return Json(new {scalePercent=actual,scaleMatched=matched,scaleReason=matched ? "inherited" : "scale-not-applied",nativeErrorCode=result});
         }
 
         // Pure snapshot selection also works after the physical output disappears.
@@ -632,24 +754,19 @@ namespace LLRemote
             NativeLayout original=Parse(snapshot,true);
             if(original.Paths.Length==0)
                 return Json(new {width=1920,height=1080,refreshRate=60.0,reason="no-physical-mode"});
-            int selected=0;
-            for(int i=0;i<original.Paths.Length;i++) {
-                SourceMode source=SourceFor(original,original.Paths[i]);
-                if(source.Position.X==0 && source.Position.Y==0)selected=i;
-            }
-            if(!String.IsNullOrEmpty(preferredIdentity))
-                for(int i=0;i<original.Paths.Length;i++)
-                    if(String.Equals(original.Identities[i],preferredIdentity,StringComparison.OrdinalIgnoreCase)){selected=i;break;}
+            int selected=PhysicalIndex(original,preferredIdentity);
             SourceMode mode=SourceFor(original,original.Paths[selected]);
             Rational timing=original.Paths[selected].Target.Refresh;
             double refresh=(double)timing.Numerator/timing.Denominator;
             long pixels=(long)mode.Width*mode.Height;
-            if(mode.Width<640 || mode.Height<480 || mode.Width>7680 || mode.Height>7680 || pixels>3840L*2160 || refresh<24 || refresh>1000)
-                return Json(new {width=1920,height=1080,refreshRate=60.0,reason="mode-out-of-range"});
+            if(mode.Width<640 || mode.Height<480 || mode.Width>7680 || mode.Height>7680 || pixels>3840L*2160)
+                return Json(new {width=1920,height=1080,refreshRate=60.0,reason="mode-out-of-range",sourceIdentity=original.Identities[selected]});
+            if(refresh<24 || refresh>1000)
+                return Json(new {width=mode.Width,height=mode.Height,refreshRate=60.0,reason="refresh-invalid",sourceIdentity=original.Identities[selected]});
             double maximum=Math.Min(240,Math.Floor(3840.0*2160*120/pixels));
             double actual=Math.Round(Math.Min(refresh,maximum),4);
             return Json(new {width=mode.Width,height=mode.Height,refreshRate=actual,
-                reason=refresh>maximum ? "refresh-limited" : "inherited"});
+                reason=refresh>maximum ? "refresh-limited" : "inherited",sourceIdentity=original.Identities[selected]});
         }
 
         public static string GetOutput(string monitorInstance)

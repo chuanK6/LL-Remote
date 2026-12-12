@@ -674,6 +674,7 @@ pub struct VirtualDisplayStatus {
     pub width: u32,
     pub height: u32,
     pub refresh_rate: f64,
+    pub scale_percent: Option<f64>,
 }
 impl Default for VirtualDisplayStatus {
     fn default() -> Self {
@@ -687,6 +688,7 @@ impl Default for VirtualDisplayStatus {
             width: 1920,
             height: 1080,
             refresh_rate: 60.0,
+            scale_percent: None,
         }
     }
 }

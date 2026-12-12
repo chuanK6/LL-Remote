@@ -104,7 +104,7 @@ export interface Diagnostic { name: string; status: string; detail: string }
 export interface VirtualDisplayOptions { enabled: boolean; width: number; height: number; refreshRate: number }
 export interface VirtualDisplayStatus {
   driverInstalled: boolean; driverManaged: boolean; active: boolean; recoveryPending: boolean
-  status: string; error: string | null; width: number; height: number; refreshRate: number
+  status: string; error: string | null; width: number; height: number; refreshRate: number; scalePercent?: number | null
 }
 
 export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', windowAspect: 'stream', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true, vsync: true })
