@@ -15,10 +15,12 @@ function New-FixturePath([uint32]$SourceId=7, [uint32]$ModeIndex=0, [uint32]$Tar
     $taskWriter.Dispose()
     return ,$taskResult
 }
-function New-FixtureMode([uint32]$SourceId=7, [uint32]$AdapterLow=1, [uint32]$Width=1920) {
+function New-FixtureMode([uint32]$SourceId=7, [uint32]$AdapterLow=1, [uint32]$Width=1920, [int32]$X=0) {
     $taskBytes = [IO.MemoryStream]::new()
     $taskWriter = [IO.BinaryWriter]::new($taskBytes)
-    foreach ($taskValue in @(1,$SourceId,$AdapterLow,0,$Width,1080,4,0,0)) { $taskWriter.Write([uint32]$taskValue) }
+    foreach ($taskValue in @(1,$SourceId,$AdapterLow,0,$Width,1080,4)) { $taskWriter.Write([uint32]$taskValue) }
+    $taskWriter.Write([int32]$X)
+    $taskWriter.Write([int32]0)
     $taskWriter.Write([byte[]]::new(28))
     $taskWriter.Flush()
     $taskResult = $taskBytes.ToArray()
@@ -35,10 +37,24 @@ function New-FixtureLayout([byte[]]$Paths, [byte[]]$Modes, [string[]]$Identities
 function Test-Fixture([object]$Fixture) {
     return [LLRemote.VirtualDisplayTopology]::ValidateSnapshot(($Fixture | ConvertTo-Json -Compress -Depth 5))
 }
+function Test-AppliedRestore([object]$Original, [object]$Applied, [string]$Monitor) {
+    return [LLRemote.VirtualDisplayTopology]::ValidateAppliedForRestore(
+        ($Original | ConvertTo-Json -Compress -Depth 5),
+        ($Applied | ConvertTo-Json -Compress -Depth 5), $Monitor)
+}
 
 $taskPassed = 0
 $taskSizes = [LLRemote.VirtualDisplayTopology]::NativeSizes() | ConvertFrom-Json
 Assert-Topology ($taskSizes.path -eq 72 -and $taskSizes.mode -eq 64 -and $taskSizes.targetName -eq 420 -and $taskSizes.sourceName -eq 84) 'Windows display ABI sizes'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(1,169,338)) 'measured hybrid GPU candidate counts fit transient query bounds'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(2,2,4)) 'measured active physical and virtual mirror counts fit snapshot bounds'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(2,64,256)) 'active query permits its exact bounded snapshot limits'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(2,65,256)) 'active query still rejects oversized path snapshots'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(2,64,257)) 'active query still rejects oversized mode snapshots'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(1,4096,8192)) 'all-path candidate query permits exact bounded transient limits'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(1,4097,8192)) 'all-path candidate query rejects excess paths before allocation'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(1,4096,8193)) 'all-path candidate query rejects excess modes before allocation'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::ValidateQueryCounts(3,2,4)) 'unknown query flags are rejected'
 $taskIdentity = 'DISPLAY\FIXTURE\1'
 $taskSemantic = "$taskIdentity|1920|1080|0|0|4|1|1|60|1|1|$taskIdentity"
 $taskFixture = New-FixtureLayout (New-FixturePath) (New-FixtureMode) @($taskIdentity) @($taskSemantic)
@@ -77,4 +93,61 @@ $taskCloned.pathBytes = [Convert]::ToBase64String([byte[]]((New-FixturePath) + (
 $taskCloned.modeBytes = [Convert]::ToBase64String([byte[]]((New-FixtureMode) + (New-FixtureMode -SourceId 8)))
 $taskCloned.modeCount = 2
 Assert-Topology (-not (Test-Fixture $taskCloned)) 'user mirror-to-extend edit changes fingerprint'
+
+$taskOriginal = New-FixtureLayout (New-FixturePath) (New-FixtureMode) @($taskIdentity) @($taskSemantic)
+$taskVirtual = 'DISPLAY\LL_VDD\1'
+$taskVirtualSemantic = "$taskVirtual|1920|1080|1920|0|4|1|1|60|1|1|$taskVirtual"
+$taskVirtualPath = New-FixturePath -SourceId 8 -ModeIndex 1 -TargetId 12 -AdapterLow 2
+$taskVirtualMode = New-FixtureMode -SourceId 8 -AdapterLow 2 -X 1920
+$taskExtended = New-FixtureLayout ([byte[]]((New-FixturePath) + $taskVirtualPath)) `
+    ([byte[]]((New-FixtureMode) + $taskVirtualMode)) @($taskIdentity,$taskVirtual) @($taskSemantic,$taskVirtualSemantic)
+Assert-Topology (Test-AppliedRestore $taskOriginal $taskExtended $taskVirtual) 'installer may add one owned virtual target to unchanged physical layout'
+
+$taskOnlyVirtualSemantic = "$taskVirtual|1920|1080|0|0|4|1|1|60|1|1|$taskVirtual"
+$taskOnlyVirtual = New-FixtureLayout (New-FixturePath -SourceId 8 -TargetId 12 -AdapterLow 2) `
+    (New-FixtureMode -SourceId 8 -AdapterLow 2) @($taskVirtual) @($taskOnlyVirtualSemantic)
+Assert-Topology (Test-AppliedRestore $taskOriginal $taskOnlyVirtual $taskVirtual) 'normal virtual-only stream snapshot remains permitted'
+Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskOnlyVirtual 'DISPLAY\FOREIGN\1')) 'another monitor cannot impersonate the owned virtual target'
+Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskOriginal $taskVirtual)) 'an applied snapshot must contain the owned target'
+Assert-Topology (-not (Test-AppliedRestore $taskOnlyVirtual $taskOnlyVirtual $taskVirtual)) 'original snapshot cannot already contain the owned virtual screen'
+
+$taskEditedSemantic = "$taskIdentity|2560|1080|0|0|4|1|1|60|1|1|$taskIdentity"
+$taskEdited = New-FixtureLayout ([byte[]]((New-FixturePath) + $taskVirtualPath)) `
+    ([byte[]]((New-FixtureMode -Width 2560) + $taskVirtualMode)) @($taskIdentity,$taskVirtual) @($taskEditedSemantic,$taskVirtualSemantic)
+Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskEdited $taskVirtual)) 'installer restore rejects changes to original geometry'
+$taskCloneGroup = "$taskIdentity>$taskVirtual"
+$taskVirtualClone = New-FixtureLayout ([byte[]]((New-FixturePath) + (New-FixturePath -TargetId 12))) `
+    (New-FixtureMode) @($taskIdentity,$taskVirtual) @(
+        "$taskIdentity|1920|1080|0|0|4|1|1|60|1|1|$taskCloneGroup",
+        "$taskVirtual|1920|1080|0|0|4|1|1|60|1|1|$taskCloneGroup")
+Assert-Topology (Test-AppliedRestore $taskOriginal $taskVirtualClone $taskVirtual) 'installer may mirror the newly owned virtual target onto an unchanged physical source'
+$taskForeignSemantic = "$taskSecond|1920|1080|0|0|4|1|1|60|1|1|$taskSecond"
+$taskReplaced = New-FixtureLayout ([byte[]]((New-FixturePath) + $taskVirtualPath)) `
+    ([byte[]]((New-FixtureMode) + $taskVirtualMode)) @($taskSecond,$taskVirtual) @($taskForeignSemantic,$taskVirtualSemantic)
+Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskReplaced $taskVirtual)) 'installer restore rejects a replaced original target'
+$taskDuplicateOwn = New-FixtureLayout ([byte[]]((New-FixturePath) + $taskVirtualPath)) `
+    ([byte[]]((New-FixtureMode) + $taskVirtualMode)) @($taskVirtual,$taskVirtual) @($taskOnlyVirtualSemantic,$taskVirtualSemantic)
+Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskDuplicateOwn $taskVirtual)) 'installer restore rejects duplicate owned identities'
+$taskTransient = New-FixtureLayout ([byte[]]((New-FixturePath -SourceId 999 -AdapterLow 123) + $taskVirtualPath)) `
+    ([byte[]]((New-FixtureMode -SourceId 999 -AdapterLow 123) + $taskVirtualMode)) @($taskIdentity,$taskVirtual) @($taskSemantic,$taskVirtualSemantic)
+Assert-Topology (Test-AppliedRestore $taskOriginal $taskTransient $taskVirtual) 'installer restore compares semantics across transient adapter and source IDs'
+$taskOriginalCloned = New-FixtureLayout $taskClonedPaths (New-FixtureMode) @($taskIdentity,$taskSecond) $taskCloneSemantic
+$taskCloneExtended = New-FixtureLayout ([byte[]]($taskClonedPaths + $taskVirtualPath)) `
+    ([byte[]]((New-FixtureMode) + $taskVirtualMode)) @($taskIdentity,$taskSecond,$taskVirtual) @($taskCloneSemantic[0],$taskCloneSemantic[1],$taskVirtualSemantic)
+Assert-Topology (Test-AppliedRestore $taskOriginalCloned $taskCloneExtended $taskVirtual) 'installer restore preserves a mirrored original desktop while adding virtual output'
+
+$taskAllCloneGroup = "$taskIdentity>$taskSecond>$taskVirtual"
+$taskAllCloned = New-FixtureLayout ([byte[]]($taskClonedPaths + (New-FixturePath -TargetId 13))) `
+    (New-FixtureMode) @($taskIdentity,$taskSecond,$taskVirtual) @(
+        "$taskIdentity|1920|1080|0|0|4|1|1|60|1|1|$taskAllCloneGroup",
+        "$taskSecond|1920|1080|0|0|4|1|1|60|1|1|$taskAllCloneGroup",
+        "$taskVirtual|1920|1080|0|0|4|1|1|60|1|1|$taskAllCloneGroup")
+Assert-Topology (Test-AppliedRestore $taskOriginalCloned $taskAllCloned $taskVirtual) 'installer may add the owned target to an existing original mirror group'
+$taskChangedPhysicalGroups = New-FixtureLayout ([byte[]]((New-FixturePath) + (New-FixturePath -SourceId 9 -ModeIndex 1 -TargetId 12) + (New-FixturePath -TargetId 13))) `
+    ([byte[]]((New-FixtureMode) + (New-FixtureMode -SourceId 9))) @($taskIdentity,$taskSecond,$taskVirtual) @(
+        "$taskIdentity|1920|1080|0|0|4|1|1|60|1|1|$taskCloneGroup",
+        "$taskSecond|1920|1080|0|0|4|1|1|60|1|1|$taskSecond",
+        "$taskVirtual|1920|1080|0|0|4|1|1|60|1|1|$taskCloneGroup")
+Assert-Topology (-not (Test-AppliedRestore $taskOriginalCloned $taskChangedPhysicalGroups $taskVirtual)) 'installer still rejects changes to clone relationships among original physical targets'
+
 @{passed=$taskPassed;liveDisplayCalls=$false} | ConvertTo-Json -Compress

@@ -54,6 +54,7 @@ impl Executor for NativeExecutor {
                 AppError::new(ErrorCode::SystemFailed, "虚拟显示器组件未返回有效结果，恢复记录已保留。")
             })?;
             if !output.status.success() || report["ok"] != true {
+                log_native_failure(&request, &report);
                 return Err(report_error(&report));
             }
             Ok(report.get("data").cloned().unwrap_or(Value::Null))
@@ -61,22 +62,106 @@ impl Executor for NativeExecutor {
     }
 }
 
+// Native responses can contain exception text or arbitrary paths. Only a bounded
+// ASCII identifier is permitted in diagnostics; phases additionally need a label.
+fn diagnostic_identifier(value: &Value) -> Option<&str> {
+    let identifier = value.as_str()?;
+    let bytes = identifier.as_bytes();
+    (bytes.len() >= 2 && bytes.len() <= 65 && bytes[0].is_ascii_lowercase()
+        && bytes[1..].iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-'))
+        .then_some(identifier)
+}
+
+fn phase_label(value: &Value) -> Option<&'static str> {
+    match diagnostic_identifier(value)? {
+        "read-input" | "parse-request" => Some("读取请求"),
+        "load-native" | "load-device-helper" | "load-topology-helper" => Some("加载显示组件"),
+        "validate-manifest" | "manifest-validation" => Some("检查组件清单"),
+        "read-state" | "recovery-state" => Some("读取恢复记录"),
+        "check-permission" | "permission-check" | "admin-check" => Some("检查管理员权限"),
+        "enumerate-device" | "device-enumeration" | "inspect-environment" => Some("检查显示环境"),
+        "validate-package" | "verify-package" | "package-verification" => Some("校验驱动包"),
+        "prepare-directory" | "protect-directory" | "directory-preparation" | "preparing" => Some("准备驱动目录"),
+        "save-recovery" | "write-state" => Some("保存恢复记录"),
+        "write-registry" | "registry-write" => Some("配置虚拟显示驱动"),
+        "restore-registry" => Some("恢复驱动配置"),
+        "stage-driver" | "staging" => Some("暂存驱动"),
+        "register-device" | "registering" => Some("注册显示设备"),
+        "bind-driver" | "installing" => Some("绑定显示驱动"),
+        "identify-monitor" | "monitor-identification" => Some("确认虚拟屏"),
+        "restore-install-layout" => Some("恢复安装前屏幕"),
+        "disable-device" => Some("关闭虚拟显示设备"),
+        "enable-device" => Some("启动虚拟显示设备"),
+        "capture-layout" | "capture-original" | "original-layout" => Some("保存原显示布局"),
+        "activate-display" => Some("切换虚拟屏"),
+        "restore-display" => Some("恢复原显示布局"),
+        "cleanup-driver" => Some("清理本次驱动准备"),
+        _ => None,
+    }
+}
+
+fn native_u32(value: &Value) -> Option<u32> {
+    value.as_u64().and_then(|code| u32::try_from(code).ok())
+        .or_else(|| value.as_i64().and_then(|code| i32::try_from(code).ok()).map(|code| code as u32))
+}
+
+fn win32_code(report: &Value) -> Option<u32> {
+    native_u32(&report["win32Code"]).or_else(|| {
+        // Some .NET exceptions report HRESULT_FROM_WIN32 instead of a native
+        // field. Preserve the low Windows code only for that exact facility.
+        native_u32(&report["hresult"]).filter(|code| code & 0xffff0000 == 0x80070000)
+            .map(|code| code & 0xffff)
+    })
+}
+
+fn log_native_failure(request: &Value, report: &Value) {
+    let operation = match request["operation"].as_str() {
+        Some(operation @ ("status" | "plan" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
+        _ => "unknown",
+    };
+    let code = diagnostic_identifier(&report["code"]);
+    let phase = diagnostic_identifier(&report["phase"]).filter(|_| phase_label(&report["phase"]).is_some());
+    let win32 = win32_code(report);
+    let hresult = native_u32(&report["hresult"]);
+    tracing::warn!(operation, native_code = code, native_phase = phase, win32_code = win32, hresult,
+        "Virtual display native operation failed");
+}
+
 fn report_error(report: &Value) -> AppError {
-    let text = match report["code"].as_str().unwrap_or("") {
+    let code = diagnostic_identifier(&report["code"]);
+    let text = match code.unwrap_or("") {
         "foreign-driver" | "foreign-registry" | "foreign-driver-present" | "foreign-driver-config" => "检测到其他软件的虚拟显示驱动或配置。请保持现有环境，LL 不会接管或覆盖。",
-        "driver-missing" | "driver-not-ready" | "device-missing" => "请先安装 LL 管理的虚拟显示驱动。",
-        "signature-invalid" | "package-invalid" | "package-signature-invalid" | "package-hash-mismatch" | "package-missing" => "虚拟显示驱动包或签名校验失败，已停止安装。",
+        "driver-missing" | "driver-not-ready" | "device-missing" => "内置虚拟显示驱动尚未准备就绪，请关闭选项后重新开启。",
+        "signature-invalid" | "package-invalid" | "package-signature-invalid" | "package-hash-mismatch" | "package-missing" | "invalid-package-manifest" | "catalog-member-invalid" => "虚拟显示驱动包或签名校验失败，已停止准备。请使用完整便携包。",
+        "physical-display-required-for-install" => "首次准备虚拟显示器需要一块可用实体屏。请先点亮或连接显示器，再开启此选项。",
+        "physical-display-history-unavailable" => "当前没有可用显示输出，也没有保存的原屏幕布局。请先点亮或连接显示器后重试。",
+        "install-directory-conflict" => "内置虚拟显示驱动的准备目录存在文件冲突，已停止准备。请保留现有文件并查看错误码。",
+        "driver-stage-recovery-pending" => "Windows 驱动暂存记录尚未完成，已保留清理记录。请关闭虚拟显示器后重试。",
+        "driver-reboot-required" => "Windows 要求重新启动电脑以完成驱动准备。请保存工作并重启后再开启虚拟显示器。",
+        "driver-bind-mismatch" => "Windows 未将已校验的驱动绑定到 LL 显示设备，已停止准备。请关闭虚拟显示器后重试。",
+        "monitor-not-ready" | "monitor-identity-unavailable" | "monitor-identity-ambiguous" => "驱动启动后未能确认唯一的虚拟屏。请关闭虚拟显示器后重试。",
         "topology-conflict" => "显示布局已改变或原屏幕暂不可用。请检查实体屏后重新切换虚拟显示器选项。",
         "device-busy" | "device-in-use" => "虚拟显示设备正在使用，请先关闭接受控制。",
+        "busy" => "另一虚拟显示器操作正在进行，请等待完成后重试。",
         "driver-not-owned" | "unmanaged-device" => "此驱动不属于 LL，不能移除。",
+        "device-identity-mismatch" | "device-identity-ambiguous" | "device-driver-mismatch" => "虚拟显示设备身份或驱动已变化，LL 已停止修改。请保留现有显示设备并查看错误码。",
         "access-denied" | "administrator-required" => "Windows 驱动操作需要管理员权限，请以管理员权限运行 LL远程。",
-        "restore-failed" => "原屏幕恢复尚未完成，恢复记录已保留。请连接实体屏后重试。",
-        _ if report["win32Code"] == 5 => "Windows 拒绝虚拟显示器操作，请以管理员权限运行 LL远程。",
-        _ => "虚拟显示器操作未完成，请查看状态或重新切换虚拟显示器选项。",
+        "restore-failed" | "display-restore-pending" => "原屏幕恢复尚未完成，恢复记录已保留。请连接实体屏后关闭虚拟显示器并重试。",
+        "invalid-path" | "reparse-path" => "虚拟显示器组件或记录目录路径无效，已停止操作。请从完整便携目录运行 LL远程。",
+        "invalid-recovery-record" => "虚拟显示器恢复记录无法校验，已停止后续操作。请保留记录并查看错误码。",
+        "unsupported-display-mode" => "虚拟显示器只支持 1080p／1440p 和 30／60 Hz，请选择支持的画质。",
+        "invalid-operation" => "虚拟显示组件不支持本次操作，请完整更新 LL远程程序包。",
+        _ if win32_code(report) == Some(5) => "Windows 拒绝虚拟显示器操作，请以管理员权限运行 LL远程。",
+        _ => "Windows 未完成虚拟显示器操作，请关闭选项后重试。",
     };
-    let suffix = report["win32Code"].as_u64().filter(|code| *code <= u32::MAX as u64)
-        .map(|code| format!("（Windows {code}）")).unwrap_or_default();
-    AppError::new(ErrorCode::SystemFailed, format!("{text}{suffix}"))
+    let mut details = Vec::new();
+    if let Some(phase) = phase_label(&report["phase"]) { details.push(format!("步骤：{phase}")); }
+    details.push(match code { Some(code) => format!("代码：{code}"), None => "未返回有效错误码".into() });
+    if let Some(win32) = win32_code(report) { details.push(format!("Windows {win32} / 0x{win32:08X}")); }
+    if let Some(hresult) = native_u32(&report["hresult"]).filter(|code| *code != 0) {
+        details.push(format!("HRESULT 0x{hresult:08X}"));
+    }
+    AppError::new(ErrorCode::SystemFailed, format!("{text}（{}）", details.join("；")))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -386,6 +471,85 @@ mod tests {
         journal.original_layout = "x".repeat(MAX_LAYOUT+1);
         assert!(journal.validate().is_err());
         assert!(!crate::model::Preferences::default().virtual_display);
+    }
+    #[test]
+    fn installer_and_layout_failures_show_actionable_text_and_native_step() {
+        for (code, phase, expected) in [
+            ("physical-display-required-for-install", "capture-layout", "点亮或连接显示器"),
+            ("install-directory-conflict", "prepare-directory", "目录存在文件冲突"),
+            ("driver-stage-recovery-pending", "stage-driver", "暂存记录尚未完成"),
+            ("driver-reboot-required", "bind-driver", "重新启动电脑"),
+            ("display-restore-pending", "restore-display", "原屏幕恢复尚未完成"),
+            ("driver-bind-mismatch", "bind-driver", "未将已校验的驱动绑定"),
+            ("monitor-not-ready", "identify-monitor", "未能确认唯一的虚拟屏"),
+            ("busy", "inspect-environment", "另一虚拟显示器操作"),
+            ("invalid-path", "load-native", "路径无效"),
+        ] {
+            let error = report_error(&json!({"code":code,"phase":phase}));
+            assert!(error.message.contains(expected), "{code}: {}", error.message);
+            assert!(error.message.contains(code), "{code}: {}", error.message);
+            assert!(error.message.contains("步骤："));
+        }
+        let fallback = report_error(&json!({"code":"native-operation-failed","phase":"register-device"}));
+        assert!(fallback.message.contains("代码：native-operation-failed"));
+        assert!(fallback.message.contains("步骤：注册显示设备"));
+    }
+    #[test]
+    fn setupapi_signed_codes_and_win32_hresult_keep_their_bit_patterns() {
+        let setupapi = report_error(&json!({"code":"native-operation-failed","phase":"stage-driver","win32Code":-536870329_i32}));
+        assert_eq!(win32_code(&json!({"win32Code":-536870329_i32})), Some(0xe0000247));
+        assert!(setupapi.message.contains("Windows 3758096967 / 0xE0000247"));
+        let denied = report_error(&json!({"code":"native-operation-failed","hresult":-2147024891_i32}));
+        assert!(denied.message.contains("管理员权限"));
+        assert!(denied.message.contains("Windows 5 / 0x00000005"));
+        assert!(denied.message.contains("HRESULT 0x80070005"));
+        assert_eq!(win32_code(&json!({"hresult":-2146233079_i32})),None);
+        for invalid in [json!(u32::MAX as u64 + 1),json!(i32::MIN as i64 - 1),json!("5")] {
+            assert_eq!(native_u32(&invalid),None);
+        }
+    }
+    #[test]
+    fn native_error_text_rejects_unbounded_identifiers_and_arbitrary_fields() {
+        for code in ["fixture-secret\nprivate", "C:\\private\\fixture-secret", "A", "bad_token"] {
+            let error = report_error(&json!({"code":code,"phase":"fixture-secret","exceptionType":"fixture-secret","message":"fixture-secret"}));
+            assert!(error.message.contains("未返回有效错误码"));
+            assert!(!error.message.contains("fixture-secret"));
+            assert!(!error.message.contains("步骤："));
+        }
+        let oversized = report_error(&json!({"code":"x".repeat(66),"win32Code":"fixture-secret"}));
+        assert!(oversized.message.contains("未返回有效错误码"));
+        assert!(!oversized.message.contains(&"x".repeat(66)));
+        let future_code = report_error(&json!({"code":"new-native-failure","phase":"unrecognized-phase"}));
+        assert!(future_code.message.contains("代码：new-native-failure"));
+        assert!(!future_code.message.contains("unrecognized-phase"));
+    }
+    #[test]
+    fn native_failure_log_contains_only_validated_diagnostic_fields() {
+        #[derive(Clone)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Captured {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes); Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let bytes=Arc::new(Mutex::new(Vec::new()));
+        let writer=Captured(bytes.clone());
+        let subscriber=tracing_subscriber::fmt().with_ansi(false).without_time()
+            .with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || {
+            log_native_failure(&json!({"operation":"install","password":"fixture-secret"}),
+                &json!({"code":"native-operation-failed","phase":"stage-driver","win32Code":-536870329_i32,
+                    "exceptionType":"C:\\private\\fixture-secret","message":"fixture-secret"}));
+            log_native_failure(&json!({"operation":"fixture-secret"}),
+                &json!({"code":"bad\nfixture-secret","phase":"fixture-secret","win32Code":"fixture-secret"}));
+        });
+        let output=String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+        assert!(output.contains("native-operation-failed"));
+        assert!(output.contains("stage-driver"));
+        assert!(output.contains("3758096967"));
+        assert!(!output.contains("fixture-secret"));
+        assert!(!output.contains("C:\\private"));
     }
     #[cfg(windows)]
     #[tokio::test]

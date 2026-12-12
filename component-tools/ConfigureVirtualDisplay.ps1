@@ -1,4 +1,4 @@
-param()
+﻿param()
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -7,10 +7,25 @@ $script:mutex = $null
 $script:lease = $false
 $script:state = $null
 $script:stateFile = $null
+$script:phase = 'read-input'
+$script:configXml = "<?xml version='1.0' encoding='utf-8'?><vdd_settings><monitors><count>1</count></monitors><gpu><friendlyname>default</friendlyname></gpu><resolutions><resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1920</width><height>1080</height><refresh_rate>30</refresh_rate></resolution><resolution><width>2560</width><height>1440</height><refresh_rate>60</refresh_rate></resolution><resolution><width>2560</width><height>1440</height><refresh_rate>30</refresh_rate></resolution></resolutions><logging><SendLogsThroughPipe>false</SendLogsThroughPipe><logging>false</logging><debuglogging>false</debuglogging></logging><colour><SDR10bit>false</SDR10bit><HDRPlus>false</HDRPlus><ColourFormat>RGB</ColourFormat></colour><cursor><HardwareCursor>false</HardwareCursor></cursor></vdd_settings>"
 $script:registryPath = 'SOFTWARE\MikeTheTech\VirtualDisplayDriver'
 $script:expectedInstance = 'ROOT\LLREMOTE_VIRTUALDISPLAY\0000'
 
+function Phase([string]$Value) { $script:phase = $Value }
 function Fail([string]$Code) { throw [InvalidOperationException]::new($Code) }
+function ConfigHash {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:configXml))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+function FailNativeResult($Result, [string]$Fallback) {
+    $code=[string]$Result.error
+    if($code -notmatch '^[a-z][a-z0-9-]{1,64}$'){ $code=$Fallback }
+    $number=[int]$Result.nativeErrorCode
+    if($number -ne 0){ throw [ComponentModel.Win32Exception]::new($number,$code) }
+    Fail $code
+}
 function IsAdministrator {
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     $principal=New-Object Security.Principal.WindowsPrincipal($identity)
@@ -39,11 +54,12 @@ function ReadState {
     return $value
 }
 function WriteState {
+    Phase 'write-state'
     NoReparse $script:stateFile
     $temporary = $script:stateFile + '.tmp'
     NoReparse $temporary
     [IO.File]::WriteAllText($temporary, ($script:state | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
-    if ([IO.File]::Exists($script:stateFile)) { [IO.File]::Replace($temporary, $script:stateFile, $null) }
+    if ([IO.File]::Exists($script:stateFile)) { [IO.File]::Replace($temporary, $script:stateFile, [System.Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temporary, $script:stateFile) }
 }
 function OwnedDevice {
@@ -64,6 +80,7 @@ function RequireInstalled {
     return $device
 }
 function ProtectDirectory {
+    Phase 'prepare-directory'
     NoReparse $script:installRoot
     if ([IO.Directory]::Exists($script:installRoot) -and $null -eq $script:state -and @([IO.Directory]::EnumerateFileSystemEntries($script:installRoot)).Count -gt 0) { Fail 'install-directory-conflict' }
     [IO.Directory]::CreateDirectory($script:installRoot) | Out-Null
@@ -81,9 +98,11 @@ function ProtectDirectory {
     $localService = New-Object Security.Principal.SecurityIdentifier('S-1-5-19')
     $readRule = New-Object Security.AccessControl.FileSystemAccessRule($localService, 'ReadAndExecute', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
     $security.AddAccessRule($readRule)
+    Phase 'protect-directory'
     [IO.Directory]::SetAccessControl($script:installRoot, $security)
 }
 function VerifyPackage([string]$Directory) {
+    Phase 'validate-package'
     foreach ($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')) {
         $file = [IO.Path]::Combine($Directory, $name)
         NoReparse $file
@@ -109,6 +128,7 @@ function RegistryValue {
     finally { $key.Close() }
 }
 function RestoreRegistry {
+    Phase 'restore-registry'
     if (-not $script:state.registryApplied) { return }
     $current = RegistryValue
     if ($current.present -and $current.kind -eq 'String' -and $current.value -eq $script:state.configRoot) {
@@ -133,13 +153,15 @@ function RestoreRegistry {
     }
 }
 function RestoreInstallLayout([bool]$Explicit = $false) {
+    Phase 'restore-install-layout'
     if ([string]::IsNullOrEmpty($script:state.originalInstallLayout)) { return }
     if ([string]::IsNullOrEmpty($script:state.monitorInstance)) {
         $script:state.monitorInstance=[LLRemote.VirtualDisplayDevice]::FindMonitor()
         WriteState
     }
+    Phase 'restore-install-layout'
     $result = [LLRemote.VirtualDisplayTopology]::Restore($script:state.originalInstallLayout, $script:state.appliedInstallLayout, $script:state.monitorInstance, $Explicit) | ConvertFrom-Json
-    if (-not $result.restored) { Fail 'display-restore-pending' }
+    if (-not $result.restored) { FailNativeResult $result 'display-restore-pending' }
     $script:state.originalInstallLayout = $null
     WriteState
 }
@@ -151,6 +173,7 @@ function RequireSafeDisable {
     if ($targets.Count -eq 1 -and ([string]$targets[0]).Replace('\\','\') -eq $monitor) { Fail 'display-restore-pending' }
 }
 function RemoveManaged([bool]$RecoverInstall, [bool]$Explicit = $false) {
+    Phase 'cleanup-driver'
     if ($null -eq $script:state) { return }
     $device = OwnedDevice
     if ($null -ne $device -and $device.enabled) {
@@ -184,7 +207,7 @@ function RemoveManaged([bool]$RecoverInstall, [bool]$Explicit = $false) {
     }
     $configFile=[IO.Path]::Combine($script:state.configRoot,'vdd_settings.xml')
     NoReparse $configFile
-    if([IO.File]::Exists($configFile) -and -not [string]::IsNullOrEmpty($script:state.configHash) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $configFile).Hash -eq $script:state.configHash) { [IO.File]::Delete($configFile) }
+    if([IO.File]::Exists($configFile) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $configFile).Hash -eq $(if([string]::IsNullOrEmpty($script:state.configHash)){ ConfigHash }else{$script:state.configHash})) { [IO.File]::Delete($configFile) }
     foreach($directory in @($packageRoot,$script:state.configRoot)) {
         if([IO.Directory]::Exists($directory) -and @([IO.Directory]::EnumerateFileSystemEntries($directory)).Count -eq 0) { [IO.Directory]::Delete($directory,$false) }
     }
@@ -193,6 +216,7 @@ function RemoveManaged([bool]$RecoverInstall, [bool]$Explicit = $false) {
     if(@([IO.Directory]::EnumerateFileSystemEntries($script:installRoot)).Count -eq 0) { [IO.Directory]::Delete($script:installRoot,$false) }
 }
 function InstallManaged {
+    Phase 'inspect-environment'
     if ($null -ne $script:state) {
         if ($script:state.phase -eq 'installed') { RequireInstalled | Out-Null; return }
         RemoveManaged $true ([bool]$request.explicitRestore)
@@ -201,6 +225,7 @@ function InstallManaged {
     $originalRegistry = RegistryValue
     if ($originalRegistry.keyPresent) { Fail 'foreign-driver-config' }
     VerifyPackage $script:sourcePackage
+    Phase 'capture-layout'
     $originalLayout=[LLRemote.VirtualDisplayTopology]::Capture()
     if (($originalLayout | ConvertFrom-Json).pathCount -lt 1) { Fail 'physical-display-required-for-install' }
     ProtectDirectory
@@ -212,41 +237,47 @@ function InstallManaged {
         schema=1; version=$script:manifest.version; installRoot=$script:installRoot; configRoot=$configRoot;
         deviceInstance=$script:expectedInstance; monitorInstance=$null; phase='preparing'; deviceRegistered=$false;
         publishedInf=$null; createdInf=$false; registryApplied=$false; originalRegistry=$originalRegistry;
-        originalInstallLayout=$originalLayout; appliedInstallLayout=$null; configHash=$null; lastPhysicalLayout=$originalLayout
+        originalInstallLayout=$originalLayout; appliedInstallLayout=$null; configHash=(ConfigHash); lastPhysicalLayout=$originalLayout
     }
     WriteState
     [IO.Directory]::CreateDirectory($packageRoot) | Out-Null
     [IO.Directory]::CreateDirectory($configRoot) | Out-Null
     foreach ($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')) { [IO.File]::Copy([IO.Path]::Combine($script:sourcePackage,$name),[IO.Path]::Combine($packageRoot,$name),$true) }
     VerifyPackage $packageRoot
-    $xml = "<?xml version='1.0' encoding='utf-8'?><vdd_settings><monitors><count>1</count></monitors><gpu><friendlyname>default</friendlyname></gpu><resolutions><resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1920</width><height>1080</height><refresh_rate>30</refresh_rate></resolution><resolution><width>2560</width><height>1440</height><refresh_rate>60</refresh_rate></resolution><resolution><width>2560</width><height>1440</height><refresh_rate>30</refresh_rate></resolution></resolutions><logging><SendLogsThroughPipe>false</SendLogsThroughPipe><logging>false</logging><debuglogging>false</debuglogging></logging><colour><SDR10bit>false</SDR10bit><HDRPlus>false</HDRPlus><ColourFormat>RGB</ColourFormat></colour><cursor><HardwareCursor>false</HardwareCursor></cursor></vdd_settings>"
+    $xml = $script:configXml
     [IO.File]::WriteAllText([IO.Path]::Combine($configRoot,'vdd_settings.xml'),$xml,(New-Object Text.UTF8Encoding($false)))
     $script:state.configHash=(Get-FileHash -Algorithm SHA256 -LiteralPath ([IO.Path]::Combine($configRoot,'vdd_settings.xml'))).Hash
     $script:state.registryApplied = $true
     WriteState
+    Phase 'write-registry'
     $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($script:registryPath)
     try { $key.SetValue('VDDPATH',$configRoot,[Microsoft.Win32.RegistryValueKind]::String); $key.Flush() }
     finally { $key.Close() }
     $script:state.phase = 'staging'
     WriteState
+    Phase 'stage-driver'
     $staged = [LLRemote.VirtualDisplayDevice]::Stage([IO.Path]::Combine($packageRoot,'MttVDD.inf'))
     $script:state.publishedInf=$staged.publishedInf
     $script:state.createdInf=$staged.created
     $script:state.phase='registering'
     $script:state.deviceRegistered=$true
     WriteState
+    Phase 'register-device'
     [LLRemote.VirtualDisplayDevice]::Register()
     $script:state.phase='installing'
     WriteState
+    Phase 'bind-driver'
     $reboot = [LLRemote.VirtualDisplayDevice]::Install()
     $script:state.appliedInstallLayout=[LLRemote.VirtualDisplayTopology]::Capture()
     WriteState
     $device = OwnedDevice
     if ($null -eq $device -or $device.driverInf -ne $script:state.publishedInf) { Fail 'driver-bind-mismatch' }
+    Phase 'identify-monitor'
     $script:state.monitorInstance = [LLRemote.VirtualDisplayDevice]::FindMonitor()
     WriteState
     RestoreInstallLayout
     RequireSafeDisable
+    Phase 'disable-device'
     [LLRemote.VirtualDisplayDevice]::Disable()
     if ($reboot) { Fail 'driver-reboot-required' }
     $script:state.phase='installed'
@@ -288,6 +319,7 @@ function CapturePhysicalLayout {
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
     if ($request.operation -notin @('status','plan','install','remove','recover','enable','disable','capture','activate','restore')) { Fail 'invalid-operation' }
+    Phase 'load-native'
     $scriptDirectory = NormalPath $PSScriptRoot
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayDevice.cs')))
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayTopology.cs'))) -ReferencedAssemblies 'System.Web.Extensions','System.Core'
@@ -299,13 +331,15 @@ try {
     $script:mutex = New-Object Threading.Mutex($false,'Global\LLRemote-VirtualDisplayDriver-v1')
     try { $script:lease = $script:mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $script:lease=$true }
     if (-not $script:lease) { Fail 'busy' }
+    Phase 'read-state'
     $script:state=ReadState
     if($request.operation -in @('install','remove','enable','disable','activate','restore') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and $script:state.phase -ne 'installed')) {
+        Phase 'admin-check'
         if(-not (IsAdministrator)) { Fail 'administrator-required' }
     }
     $data=$null
     switch ($request.operation) {
-        'status' { $data=CurrentStatus }
+        'status' { Phase 'inspect-environment'; $data=CurrentStatus }
         'plan' {
             $resourceRoot=NormalPath $request.resourceRoot
             $script:sourcePackage=[IO.Path]::Combine($resourceRoot,'component-tools','VirtualDisplayDriver')
@@ -328,6 +362,7 @@ try {
         'remove' { $recover=$null -ne $script:state -and $script:state.phase -ne 'installed'; RemoveManaged $recover ([bool]$request.explicitRestore); $data=CurrentStatus }
         'recover' { if($null -ne $script:state -and $script:state.phase -ne 'installed'){ RemoveManaged $true ([bool]$request.explicitRestore) }; $data=CurrentStatus }
         'enable' {
+            Phase 'enable-device'
             RequireInstalled | Out-Null
             [LLRemote.VirtualDisplayDevice]::Enable()
             $monitor=$null
@@ -343,11 +378,13 @@ try {
             $data=@{ deviceInstance=$script:expectedInstance; monitorInstance=$monitor }
         }
         'disable' {
+            Phase 'disable-device'
             $device=OwnedDevice
             if ($null -ne $device -and $device.enabled) { RequireSafeDisable; [LLRemote.VirtualDisplayDevice]::Disable() }
             $data=@{ disabled=$true }
         }
         'activate' {
+            Phase 'activate-display'
             RequireInstalled | Out-Null
             $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
             if ([string]::IsNullOrEmpty($monitor)) { Fail 'monitor-not-ready' }
@@ -355,10 +392,11 @@ try {
             if (($width -ne 1920 -or $height -ne 1080) -and ($width -ne 2560 -or $height -ne 1440)) { Fail 'unsupported-display-mode' }
             if ($refresh -notin @(30,60)) { Fail 'unsupported-display-mode' }
             $result=[LLRemote.VirtualDisplayTopology]::Activate($monitor,$width,$height,$refresh) | ConvertFrom-Json
-            if (-not $result.ok) { Fail 'display-activation-failed' }
+            if (-not $result.ok) { FailNativeResult $result 'display-activation-failed' }
             $data=@{ outputName=$result.outputName; layout=$result.layout }
         }
         'restore' {
+            Phase 'restore-display'
             $monitor=$(if($null -ne $script:state){$script:state.monitorInstance}else{$null})
             if ([string]::IsNullOrEmpty($monitor) -and $null -ne $script:state) { $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor() }
             $result=[LLRemote.VirtualDisplayTopology]::Restore([string]$request.originalLayout,[string]$request.appliedLayout,$monitor,[bool]$request.explicitRestore) | ConvertFrom-Json
@@ -368,17 +406,36 @@ try {
     [Console]::WriteLine((@{ok=$true;data=$data} | ConvertTo-Json -Depth 16 -Compress))
 }
 catch {
+    $failedPhase=$script:phase
     $errorObject=$_.Exception
     while ($null -ne $errorObject.InnerException) { $errorObject=$errorObject.InnerException }
     $code=$errorObject.Message
     if ($code -notmatch '^[a-z][a-z0-9-]{1,64}$') { $code='native-operation-failed' }
+    $exceptionType=$errorObject.GetType().Name
+    if($exceptionType -notmatch '^[A-Za-z][A-Za-z0-9]{0,63}$'){ $exceptionType='Exception' }
+    $hresult=([long]$errorObject.HResult -band 4294967295)
     $win32=$null
-    if ($errorObject -is [ComponentModel.Win32Exception]) { $win32=$errorObject.NativeErrorCode }
+    if ($errorObject -is [ComponentModel.Win32Exception]) { $win32=([long]$errorObject.NativeErrorCode -band 4294967295) }
+    elseif (($hresult -band 4294901760) -eq 2147942400) { $win32=$hresult -band 65535 }
+    if($exceptionType -eq 'PrivilegeNotHeldException'){ $code='privilege-not-held' }
+    elseif($exceptionType -eq 'UnauthorizedAccessException'){ $code='access-denied' }
     if ($null -ne $request -and $request.operation -eq 'install' -and $null -ne $script:state) {
         try { RemoveManaged $true } catch { }
     }
-    $response=@{ ok=$false;code=$code;recoveryPending=($null -ne $script:state) }
+    $response=@{ ok=$false;code=$code;phase=$failedPhase;exceptionType=$exceptionType;hresult=$hresult;recoveryPending=($null -ne $script:state) }
     if ($null -ne $win32) { $response.win32Code=$win32 }
+    # Persist bounded diagnostic identifiers only; never raw exception text or paths.
+    if($null -ne $request -and -not [string]::IsNullOrWhiteSpace($request.dataRoot)) {
+        try {
+            $diagnosticRoot=NormalPath $request.dataRoot
+            NoReparse $diagnosticRoot
+            if([IO.Directory]::Exists($diagnosticRoot)) {
+                $diagnosticFile=[IO.Path]::Combine($diagnosticRoot,'virtual-display-last-error.json')
+                NoReparse $diagnosticFile
+                [IO.File]::WriteAllText($diagnosticFile,($response | ConvertTo-Json -Depth 8 -Compress),(New-Object Text.UTF8Encoding($false)))
+            }
+        } catch { }
+    }
     [Console]::WriteLine(($response | ConvertTo-Json -Depth 8 -Compress))
     exit 1
 }

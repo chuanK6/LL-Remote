@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$Apply,
     [string]$ResourceRoot
 )
@@ -13,6 +13,11 @@ $helper=[IO.Path]::Combine($ResourceRoot,'component-tools','ConfigureVirtualDisp
 
 function InvokeHelper([hashtable]$Request){
     $Request.resourceRoot=$ResourceRoot
+    if($Apply){
+        $diagnosticRoot=[IO.Path]::Combine($ResourceRoot,'.work','virtual-display-evaluation','native-install-probe')
+        [IO.Directory]::CreateDirectory($diagnosticRoot) | Out-Null
+        $Request.dataRoot=$diagnosticRoot
+    }
     $start=New-Object Diagnostics.ProcessStartInfo
     $start.FileName=[IO.Path]::Combine($env:windir,'System32','WindowsPowerShell','v1.0','powershell.exe')
     $start.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+$helper+'"'
@@ -35,6 +40,7 @@ function InvokeHelper([hashtable]$Request){
     $process.Dispose()
     if(-not [string]::IsNullOrWhiteSpace($errors)){ throw 'helper-stderr' }
     $response=$output | ConvertFrom-Json
+    if($Apply -and $Request.operation -eq 'install'){ [IO.File]::WriteAllText([IO.Path]::Combine($diagnosticRoot,'installation-report.json'),($response | ConvertTo-Json -Depth 16),(New-Object Text.UTF8Encoding($false))) }
     if(-not $response.ok){ throw [string]$response.code }
     return $response.data
 }
@@ -56,8 +62,12 @@ try {
     InvokeHelper @{operation='install'} | Out-Null
     $installed=$true
     InvokeHelper @{operation='enable'} | Out-Null
-    $activated=InvokeHelper @{operation='activate';width=1920;height=1080;refreshRate=60}
-    $applied=$activated.layout
+    $modes=@(@{width=1920;height=1080;refreshRate=60},@{width=1920;height=1080;refreshRate=30},@{width=2560;height=1440;refreshRate=60},@{width=2560;height=1440;refreshRate=30})
+    foreach($mode in $modes){
+        $mode.operation='activate'
+        $activated=InvokeHelper $mode
+        $applied=$activated.layout
+    }
     $result=InvokeHelper @{operation='restore';originalLayout=$original;appliedLayout=$applied;explicitRestore=$false}
     if(-not $result.restored){ throw 'display-restore-pending' }
     $restored=$true
@@ -78,4 +88,4 @@ finally {
 }
 $after=InvokeHelper @{operation='status'}
 if($after.driverInstalled -or $after.recoveryPending){ throw 'driver-restore-pending' }
-@{scope='Optional administrator-only native driver and topology validation';version=$plan.version;install=$true;enable=$true;activate1080p60=$true;originalDisplayLayoutRestored=$restored;ownedDriverRemoved=$true;blackScreenAcceptanceTested=$false} | ConvertTo-Json -Depth 8
+@{scope='Optional administrator-only native driver and topology validation';version=$plan.version;install=$true;enable=$true;advertisedModesPassed=4;activate1080p60=$true;originalDisplayLayoutRestored=$restored;ownedDriverRemoved=$true;blackScreenAcceptanceTested=$false} | ConvertTo-Json -Depth 8

@@ -1,5 +1,7 @@
 # LL远程 AI 接手指南
 
+2026-12-12 虚拟显示器实际安装失败已复现并修正：`ConfigureVirtualDisplay.ps1::WriteState` 的 File.Replace 备份路径必须用 `[System.Management.Automation.Language.NullString]::Value`，PowerShell `$null` 会变成空字符串并报 87。脚本保存安全阶段／错误码到 `Data/virtual-display-last-error.json`，Rust 保留负数 SetupAPI 数字与十六进制码。安装阶段可能自动镜像，新屏加入镜像组不能当作原屏幕关系冲突；QDC_ALL_PATHS 的候选数也不能沿用活动快照 64／256 限制。真实安装、四种模式、原布局恢复和测试设备移除已通过；记录见 [同版本修正](validation/0.1.18-virtual-display-operation-fix.json)，原台式机熄屏串流仍待验。
+
 2026-12-12 用户要求本轮版本改为 0.1.18，将内置虚拟显示器与 12-10 的悬浮菜单、标注工具栏／笔粗滑块、后台接入和启动升级提示一起纳入新版。「可回滚」指开发失败回退原实现；开发分支 `feature/virtual-display` 和 `main` 的回滚基线 `df1ef83073e38b3c6e30ab1e961e8869f46fbbe3` 保持不变。本轮源码尚未推送，公开 0.1.17 Release／标签保持原样。原 `release/LLRemote-Portable-x64-0.1.17` 完整保留；检查成功后交付 `release/LLRemote-Portable-x64-0.1.18` 和同名 ZIP／校验文件，本机新版复制原整份 Data／配置／配对，干净分发包 Data 为空。源码回退不使用 Git 覆盖忽略的个人数据。[本轮验证及交付](validation/0.1.18.json) · [驱动集成评估](虚拟显示器集成评估.md)
 
 设置页 `VirtualDisplaySettings.vue` 默认关闭，以专用 `setVirtualDisplay` 命令保存开关／1080p或1440p／30或60 Hz。首次开启由 LL 自动注册随包的已签名驱动，界面不提供独立安装、移除或手动恢复按钮；打开设置本身不执行驱动安装。准备前校验固定包哈希、签名和目录，仅管理 LL 自己创建的设备／配置，不接管其他软件的虚拟驱动。`virtual_display.rs` 在增加显示输出前持久化原布局，接受控制期间持有跨实例租约；内部恢复失败保留记录和最后可用输出。停止接受控制后通过同一开关关闭功能，即使仍有待清理直连记录，只要 Sunshine 已停止，关闭操作也可完成内部清理；画质修改和重新开启仍受会话限制。这些内部生命周期保护与开发失败回退源码／程序分别记录。

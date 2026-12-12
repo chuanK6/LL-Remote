@@ -2,7 +2,7 @@
   "version": "0.1.18",
   "date": "2026-12-12",
   "timezone": "Asia/Shanghai",
-  "scope": "Integrated LLRemote 0.1.18 local candidate. GitHub v0.1.17 assets and tag remain the 2026-12-02 public release.",
+  "scope": "Initial0.1.18 delivery receipt; superseded by the same-version virtual-display operation fix.",
   "userClarification": "Rollback means reverting this feature development if integration is unsuccessful, not a separate feature enable-failure rollback UI. The feature must be inside LLRemote with no independent installer workflow.",
   "development": {
     "branch": "feature/virtual-display",
@@ -86,5 +86,6 @@
     "temporaryDeliveryCleaned": true,
     "archiveValidationRecord": "The ZIP contains the pre-archive build checks; this workspace record contains the completed archive and local synchronization receipt."
   },
-  "userVersionInstruction": "User requested version0.1.18; npm, Tauri, Rust and both lockfiles are synchronized. Existing engine and dependency versions are retained."
+  "userVersionInstruction": "User requested version0.1.18; npm, Tauri, Rust and both lockfiles are synchronized. Existing engine and dependency versions are retained.",
+  "latestValidation": "0.1.18-virtual-display-operation-fix.json"
 }

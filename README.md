@@ -1,5 +1,7 @@
 # LL远程
 
+2026-12-12 本机 0.1.18 已修正虚拟显示器首次安装记录写入、自动镜像和混合显卡候选路径问题；实际安装、四种画质、恢复及移除通过，原台式机熄屏串流仍待复测。[修正验证](docs/validation/0.1.18-virtual-display-operation-fix.json)
+
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
 当前公开版 **0.1.17**，包含观看模式、双方标注及相关修正。[发布说明](docs/releases/0.1.17.md) · [验证记录](docs/validation/0.1.17.json)

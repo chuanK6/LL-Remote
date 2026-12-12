@@ -16,6 +16,9 @@ namespace LLRemote
         private const uint SdcUseSupplied = 0x20, SdcValidate = 0x40,
             SdcApply = 0x80, SdcAllowChanges = 0x400;
         private const int MaxPaths = 64, MaxModes = 256, MaxSnapshot = 131072;
+        // QDC_ALL_PATHS includes many supported source/target combinations on
+        // hybrid GPUs. These arrays are transient candidates, never journalled.
+        private const uint MaxCandidatePaths = 4096, MaxCandidateModes = 8192;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Luid { public uint Low; public int High; }
@@ -106,7 +109,13 @@ namespace LLRemote
         {
             public readonly string Code;
             public readonly int Native;
+            public readonly uint? PathCount, ModeCount, PathLimit, ModeLimit;
             public DisplayFailure(string code, int native) { Code = code; Native = native; }
+            public DisplayFailure(string code, int native, uint paths, uint modes, uint pathLimit, uint modeLimit)
+            {
+                Code = code; Native = native; PathCount = paths; ModeCount = modes;
+                PathLimit = pathLimit; ModeLimit = modeLimit;
+            }
         }
 
         private static JavaScriptSerializer Serializer()
@@ -163,6 +172,15 @@ namespace LLRemote
                 throw new DisplayFailure("output-name-invalid", 0);
             return request.GdiName;
         }
+        private static void CheckQueryCounts(uint flags, uint paths, uint modes)
+        {
+            if (flags != QdcActivePaths && flags != QdcAllPaths)
+                throw new DisplayFailure("display-query-flags-invalid", 0);
+            uint pathLimit = flags == QdcAllPaths ? MaxCandidatePaths : (uint)MaxPaths;
+            uint modeLimit = flags == QdcAllPaths ? MaxCandidateModes : (uint)MaxModes;
+            if (paths > pathLimit || modes > modeLimit)
+                throw new DisplayFailure("display-count-invalid", 0, paths, modes, pathLimit, modeLimit);
+        }
         private static NativeLayout Query(uint flags)
         {
             // A hotplug can grow the arrays between the size query and read.
@@ -170,12 +188,13 @@ namespace LLRemote
             {
                 uint pathCount, modeCount;
                 Check(GetDisplayConfigBufferSizes(flags, out pathCount, out modeCount), "display-query-failed");
-                if (pathCount > MaxPaths || modeCount > MaxModes) throw new DisplayFailure("display-count-invalid", 0);
+                CheckQueryCounts(flags, pathCount, modeCount);
                 DisplayPath[] paths = new DisplayPath[pathCount];
                 Mode[] modes = new Mode[modeCount];
                 int result = QueryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
                 if (result == 122) continue;
                 Check(result, "display-query-failed");
+                CheckQueryCounts(flags, pathCount, modeCount);
                 Array.Resize(ref paths, (int)pathCount);
                 Array.Resize(ref modes, (int)modeCount);
                 string[] identities = new string[pathCount];
@@ -242,6 +261,10 @@ namespace LLRemote
         }
         private static string[] Semantics(NativeLayout layout)
         {
+            return Semantics(layout, null);
+        }
+        private static string[] Semantics(NativeLayout layout, string ignoredCloneIdentity)
+        {
             string[] values = new string[layout.Paths.Length];
             HashSet<string> targets = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < values.Length; i++)
@@ -257,7 +280,10 @@ namespace LLRemote
                 List<string> cloneTargets = new List<string>();
                 for (int j = 0; j < layout.Paths.Length; j++)
                     if (SourceKey(layout.Paths[j].Source) == SourceKey(path.Source))
-                        cloneTargets.Add(CanonicalInstance(layout.Identities[j]));
+                    {
+                        string cloneIdentity = CanonicalInstance(layout.Identities[j]);
+                        if (cloneIdentity != ignoredCloneIdentity) cloneTargets.Add(cloneIdentity);
+                    }
                 cloneTargets.Sort(StringComparer.Ordinal);
                 values[i] = String.Join("|", new string[] {
                     identity, source.Width.ToString(CultureInfo.InvariantCulture),
@@ -275,6 +301,30 @@ namespace LLRemote
         {
             if (first == null || second == null || first.Length != second.Length) return false;
             for (int i = 0; i < first.Length; i++) if (!String.Equals(first[i], second[i], StringComparison.Ordinal)) return false;
+            return true;
+        }
+        private static bool ValidAppliedForRestore(NativeLayout original, NativeLayout applied, string identity)
+        {
+            // A normal stream uses only our virtual screen. Driver installation
+            // can first extend an unchanged physical desktop with that screen.
+            // Accept that installer snapshot only if it adds exactly our target
+            // and preserves every original target's geometry and clone group.
+            foreach (string target in original.Identities)
+                if (CanonicalInstance(target) == identity) return false;
+            int ownTargets = 0;
+            foreach (string target in applied.Identities)
+                if (CanonicalInstance(target) == identity) ownTargets++;
+            if (ownTargets != 1) return false;
+            if (applied.Paths.Length == 1) return true;
+            if (applied.Paths.Length != original.Paths.Length + 1) return false;
+            // Windows may mirror the newly registered target onto a physical
+            // source instead of extending it. Ignore only that added target in
+            // clone membership; relationships among original displays and all
+            // geometry must still match. Live current/applied comparisons use
+            // unfiltered Semantics so subsequent user changes remain visible.
+            HashSet<string> appliedSemantics = new HashSet<string>(Semantics(applied, identity), StringComparer.Ordinal);
+            foreach (string value in Semantics(original))
+                if (!appliedSemantics.Contains(value)) return false;
             return true;
         }
         private static string Serialize(NativeLayout native)
@@ -460,7 +510,9 @@ namespace LLRemote
                 if (!rollback) { try { layout = Capture(); } catch (Exception) { } }
                 DisplayFailure failure = error as DisplayFailure;
                 return Json(new { ok = false, error = failure == null ? "display-operation-failed" : failure.Code,
-                    nativeErrorCode = failure == null ? 0 : failure.Native, rollbackComplete = rollback, layout = layout });
+                    nativeErrorCode = failure == null ? 0 : failure.Native, rollbackComplete = rollback, layout = layout,
+                    pathCount = failure == null ? null : failure.PathCount, modeCount = failure == null ? null : failure.ModeCount,
+                    pathLimit = failure == null ? null : failure.PathLimit, modeLimit = failure == null ? null : failure.ModeLimit });
             }
         }
 
@@ -488,7 +540,7 @@ namespace LLRemote
                     NativeLayout applied = Parse(appliedSnapshot);
                     if (identity == null)
                         return Json(new { restored = false, conflict = true, error = "monitor-identity-unknown" });
-                    if (applied.Paths.Length != 1 || applied.Identities[0] != identity)
+                    if (!ValidAppliedForRestore(original, applied, identity))
                         throw new DisplayFailure("applied-layout-invalid", 0);
                     if (!Same(Semantics(current), Semantics(applied)))
                         return Json(new { restored = false, conflict = true, error = "display-layout-changed" });
@@ -504,7 +556,9 @@ namespace LLRemote
                 DisplayFailure failure = error as DisplayFailure;
                 return Json(new { restored = false, conflict = false,
                     error = failure == null ? "display-operation-failed" : failure.Code,
-                    nativeErrorCode = failure == null ? 0 : failure.Native });
+                    nativeErrorCode = failure == null ? 0 : failure.Native,
+                    pathCount = failure == null ? null : failure.PathCount, modeCount = failure == null ? null : failure.ModeCount,
+                    pathLimit = failure == null ? null : failure.PathLimit, modeLimit = failure == null ? null : failure.ModeLimit });
             }
         }
 
@@ -513,6 +567,22 @@ namespace LLRemote
         public static bool ValidateSnapshot(string snapshot)
         {
             try { Parse(snapshot); return true; } catch (Exception) { return false; }
+        }
+        // Pure count guard used by both native allocation and fixtures. Active
+        // snapshots retain their smaller persisted-layout bounds.
+        public static bool ValidateQueryCounts(uint flags, uint pathCount, uint modeCount)
+        {
+            try { CheckQueryCounts(flags, pathCount, modeCount); return true; }
+            catch (DisplayFailure) { return false; }
+        }
+        // Pure validation of the two permitted restore snapshots. Production
+        // Restore also compares current/applied semantics before changing any
+        // display, so subsequent user arrangement changes remain untouched.
+        public static bool ValidateAppliedForRestore(string originalSnapshot, string appliedSnapshot, string monitorInstance)
+        {
+            try {
+                return ValidAppliedForRestore(Parse(originalSnapshot), Parse(appliedSnapshot), CanonicalInstance(monitorInstance));
+            } catch (Exception) { return false; }
         }
         public static string NativeSizes()
         {
