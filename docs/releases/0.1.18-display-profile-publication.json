@@ -1,0 +1,54 @@
+{
+    "version":  "0.1.18",
+    "tag":  "v0.1.18",
+    "releaseId":  479471631,
+    "releaseUrl":  "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.18",
+    "sourceCommit":  "d3478e5b321047d674a5bf7c805906db4ddc0b24",
+    "mainPublicationCommit":  "93a5696378dc4649820a45fd7cb2938b21484f05",
+    "tagObjectSha":  "ece99fe1d011a6d22e866841f6cc13184dff9d40",
+    "taggedSourceCommit":  "314d392225c6259c3fccfb2445f0656945d0f7cf",
+    "previous017AssetsUnchanged":  true,
+    "assets":  [
+                   {
+                       "id":  870603916,
+                       "name":  "LLRemote-Portable-x64-0.1.18.zip",
+                       "label":  "",
+                       "bytes":  183122681,
+                       "sha256":  "9381e06be233d1da914d62cd7af54079abb69b0516ae3aba349c2b3c458ada93",
+                       "url":  "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip",
+                       "githubDigestVerified":  true,
+                       "anonymousDownloadHttpStatus":  206,
+                       "anonymousVerificationScope":  "First 1024 bytes and exact content range; complete SHA-256 from GitHub digest"
+                   },
+                   {
+                       "id":  870610509,
+                       "name":  "LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+                       "label":  "",
+                       "bytes":  99,
+                       "sha256":  "59a1f7e941fed1f8a86acd8c4bf563808eb363045ba8401e98ea1f70a7f71636",
+                       "url":  "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+                       "githubDigestVerified":  true,
+                       "anonymousDownloadHttpStatus":  200,
+                       "anonymousVerificationScope":  "Complete file SHA-256"
+                   },
+                   {
+                       "id":  870614526,
+                       "name":  "LLRemote-0.1.18-release-notes.md",
+                       "label":  "",
+                       "bytes":  4377,
+                       "sha256":  "3e60315687847e4af41222583596d983c8845d2e07e46cfbf5056d730a8e2119",
+                       "url":  "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-0.1.18-release-notes.md",
+                       "githubDigestVerified":  true,
+                       "anonymousDownloadHttpStatus":  200,
+                       "anonymousVerificationScope":  "Complete file SHA-256"
+                   }
+               ],
+    "mainExecutableSha256":  "6bf47309c3efbbe3326ec1931b36429d03a1698fdd254de8b781146500032681",
+    "archiveFilesVerifiedByCRCAndSHA256":  1651,
+    "archiveDataFiles":  0,
+    "publishedAtVerifiedUtc":  "2026-12-12T15:28:53.546317+00:00",
+    "latestReleaseVerified":  true,
+    "replacementOnlyChangedDocuments":  true,
+    "temporaryUploadDirectoryRemoved":  true,
+    "localCandidateArchiveKept":  true
+}
