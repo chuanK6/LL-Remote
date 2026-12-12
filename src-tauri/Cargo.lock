@@ -2140,6 +2140,7 @@ dependencies = [
  "futures-util",
  "reqwest 0.12.28",
  "roxmltree",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

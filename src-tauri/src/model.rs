@@ -14,6 +14,7 @@ pub struct StreamPreferences {
     pub bitrate_kbps: u32,
     pub codec: String,
     pub window_mode: String,
+    pub window_aspect: String,
     pub mouse_mode: String,
     pub audio_config: String,
     pub host_audio: bool,
@@ -32,6 +33,7 @@ impl Default for StreamPreferences {
             bitrate_kbps: 15000,
             codec: "auto".into(),
             window_mode: "windowed".into(),
+            window_aspect: "stream".into(),
             mouse_mode: "office".into(),
             audio_config: "stereo".into(),
             host_audio: false,
@@ -70,6 +72,10 @@ impl StreamPreferences {
                 self.window_mode.as_str(),
                 &["fullscreen", "windowed", "borderless"][..],
             ),
+            (
+                self.window_aspect.as_str(),
+                &["stream", "16:9", "16:10", "4:3", "21:9"][..],
+            ),
             (self.mouse_mode.as_str(), &["game", "office"][..]),
             (self.audio_config.as_str(), &["stereo", "5.1", "7.1"][..]),
             (
@@ -92,7 +98,7 @@ impl StreamPreferences {
     pub fn patched(&self, patch: &SessionPatch) -> Result<Self> {
         let mut value = self.clone();
         match patch {
-            SessionPatch::Viewing { .. } => {}
+            SessionPatch::Viewing { .. } | SessionPatch::AnnotationToolbar { .. } => {}
             SessionPatch::Annotation {
                 action,
                 color,
@@ -118,6 +124,17 @@ impl StreamPreferences {
                     return Err(AppError::new(ErrorCode::InvalidInput, "画面浏览操作无效。"));
                 }
             }
+            SessionPatch::Quality {
+                width,
+                height,
+                fps,
+                bitrate_kbps,
+            } => {
+                value.width = *width;
+                value.height = *height;
+                value.fps = *fps;
+                value.bitrate_kbps = *bitrate_kbps;
+            }
             SessionPatch::Resolution { width, height } => {
                 value.width = *width;
                 value.height = *height;
@@ -126,6 +143,15 @@ impl StreamPreferences {
             SessionPatch::Fps { fps } => value.fps = *fps,
             SessionPatch::Mouse { mode } => value.mouse_mode = mode.clone(),
             SessionPatch::Window { mode } => value.window_mode = mode.clone(),
+            SessionPatch::WindowAspect { aspect } => {
+                if value.window_mode != "windowed" {
+                    return Err(AppError::new(
+                        ErrorCode::InvalidInput,
+                        "请在窗口模式下调整窗口比例。",
+                    ));
+                }
+                value.window_aspect = aspect.clone();
+            }
             SessionPatch::Audio {
                 volume,
                 muted,
@@ -146,6 +172,9 @@ impl StreamPreferences {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionPatch {
+    AnnotationToolbar {
+        open: bool,
+    },
     Annotation {
         action: String,
         color: Option<String>,
@@ -156,6 +185,13 @@ pub enum SessionPatch {
     },
     Viewing {
         enabled: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    Quality {
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate_kbps: u32,
     },
     Resolution {
         width: u32,
@@ -173,6 +209,9 @@ pub enum SessionPatch {
     },
     Window {
         mode: String,
+    },
+    WindowAspect {
+        aspect: String,
     },
     #[serde(rename_all = "camelCase")]
     Audio {
@@ -510,6 +549,7 @@ pub struct SessionSnapshot {
 #[serde(rename_all = "camelCase", default)]
 pub struct AnnotationState {
     pub available: bool,
+    pub toolbar_open: bool,
     pub tool: String,
     pub color: String,
     pub width: u32,
@@ -522,6 +562,7 @@ impl Default for AnnotationState {
     fn default() -> Self {
         Self {
             available: false,
+            toolbar_open: false,
             tool: "pan".into(),
             color: "#ff4d4f".into(),
             width: 4,

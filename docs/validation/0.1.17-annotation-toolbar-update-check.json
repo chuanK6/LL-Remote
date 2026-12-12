@@ -1,0 +1,63 @@
+{
+  "version": "0.1.17",
+  "date": "2026-12-10",
+  "timezone": "Asia/Shanghai",
+  "scope": "Local candidate. GitHub v0.1.17 still refers to the 2026-12-02 public release.",
+  "changes": [
+    "Viewing mode opens a dedicated pen toolbar centered below the Moonlight window, with an in-window bottom fallback when screen space is limited.",
+    "The open toolbar enables local drawing, panning and zoom. Right-click undoes one stroke and Esc clears this session's strokes. Closing keeps the document and viewport while disabling tool input.",
+    "Established incoming streams update status without activating the main window. A fresh PIN request still activates the existing pairing dialog flow.",
+    "The main window checks GitHub's latest stable release on startup. A higher semantic version shows an upgrade button next to the Jiaoyuelian account, opening the release page."
+  ],
+  "validation": {
+    "windowsReleaseBuild": "passed using node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+    "frontend": {
+      "typeCheckAndProductionBuild": "passed",
+      "targetedVitestCasesPassed": 8,
+      "browserFixture": "Mocked Tauri IPC in Chromium confirmed update button placement and click, up-to-date state, isolated toolbar startup and narrow toolbar access."
+    },
+    "rust": {
+      "annotationAndGeometryTestsPassed": 8,
+      "updateComparisonTestsPassed": 1,
+      "isolatedLoopbackPinPairing": "passed with the bundled Sunshine and Moonlight and a fresh fixture identity, without desktop streaming"
+    },
+    "moonlight": {
+      "releaseBuild": "passed",
+      "annotationFixture": "Production client and server in SDL dummy confirmed toolbar gating, stroke echo, panning, right-click undo, Esc clear, close, mode change, reconnection and existing mutual TLS checks.",
+      "inputGateTest": "passed",
+      "sourceArchiveRegenerated": true
+    },
+    "githubApi": {
+      "endpoint": "https://api.github.com/repos/chuanK6/LL-Remote/releases/latest",
+      "stableTagObserved": "v0.1.17",
+      "updatePromptExpectedForLocalBuild": false
+    },
+    "bundle": {
+      "nativeBinariesChecked": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanData": true
+    }
+  },
+  "remainingAcceptance": [
+    "Two-machine streaming, incoming-control focus and PIN activation on the real Windows desktop",
+    "Toolbar placement and interaction in exclusive fullscreen and real mixed-DPI layouts"
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.17",
+    "zip": "release/LLRemote-Portable-x64-0.1.17.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.17.zip.sha256.txt",
+    "mainExecutableSha256": "523CE88C8136A46FEEED81BCF4E0C10F6E76A6BDAB2B47566D7C589591A4E926",
+    "moonlightSha256": "0804B7EADF77D739F9A9F530EC60E70F4D8CF75F04D1BFDFD68300A6BF104950",
+    "windowsProductVersion": "0.1.17",
+    "zipSha256": "C0667C5A0422A2A34519771AD233EE10369BED2E6E74C9EFEC47D5C5035693E0",
+    "zipBytes": 182611042,
+    "archiveFilesVerifiedByCRCAndSHA256": 1632,
+    "localProgramFilesVerifiedAfterSync": 1632,
+    "preservedLocalFiles": 425,
+    "preservedLocalHashesUnchanged": true,
+    "cleanDataInArchive": true,
+    "temporaryDeliveryCleaned": true
+  }
+}

@@ -14,6 +14,7 @@ mod signin;
 mod signin_status;
 mod storage;
 mod sunshine_service;
+mod updates;
 #[cfg(test)]
 mod tests;
 
@@ -92,6 +93,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
+            commands::check_for_update,
+            commands::open_release_page,
             commands::refresh_state,
             commands::login_jiaoyue,
             commands::authorize_jiaoyue,
@@ -128,6 +131,8 @@ pub fn run() {
             commands::disconnect_incoming_control,
             commands::disconnect_session,
             commands::update_session,
+            commands::set_annotation_toolbar,
+            commands::layout_annotation_width_picker,
             commands::show_session_controls,
             commands::layout_session_controls,
             commands::set_session_performance_enabled,

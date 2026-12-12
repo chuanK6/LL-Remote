@@ -157,6 +157,18 @@ new_event = event_start + '''
                 if (m_ShouldExit) goto DispatchDeferredCleanup;
                 break;'''
 session_source = source / 'app/streaming/session.cpp'
+replace('app/streaming/session.cpp', 'void Session::getWindowDimensions(int& x, int& y,', '''static SDL_Rect llWindowSize(const QByteArray& aspect, int streamWidth, int streamHeight, int maxWidth, int maxHeight);
+
+void Session::getWindowDimensions(int& x, int& y,''')
+replace('app/streaming/session.cpp', '    x = y = SDL_WINDOWPOS_CENTERED_DISPLAY(displayIndex);', '''    const auto windowAspect = qgetenv("LLREMOTE_WINDOW_ASPECT");
+    if (!m_IsFullScreen && !windowAspect.isEmpty() && windowAspect != "stream" &&
+        SDL_GetDisplayUsableBounds(displayIndex, &usableBounds) == 0) {
+        const auto size = llWindowSize(windowAspect, m_StreamConfig.width, m_StreamConfig.height,
+                                      usableBounds.w * 9 / 10, qMin(height, usableBounds.h * 9 / 10));
+        width = size.w;
+        height = size.h;
+    }
+    x = y = SDL_WINDOWPOS_CENTERED_DISPLAY(displayIndex);''')
 session_text = session_source.read_text(encoding='utf-8')
 if old_event in session_text:
     session_source.write_text(session_text.replace(old_event, new_event, 1), encoding='utf-8', newline='\n')
@@ -262,7 +274,18 @@ replace('app/streaming/input/input.cpp', '    m_SpecialKeyCombos[KeyComboToggleK
     if (qEnvironmentVariableIsSet("LLREMOTE_SHORTCUTS")) {
         llRemoteSetShortcuts(QJsonDocument::fromJson(qgetenv("LLREMOTE_SHORTCUTS")).object());
     }''')
-replace('app/streaming/input/keyboard.cpp', '#include "SDL_compat.h"', '#include "SDL_compat.h"\n#include <QJsonObject>\n#include <cstdio>')
+keyboard = source / 'app/streaming/input/keyboard.cpp'
+keyboard_text = keyboard.read_text(encoding='utf-8')
+keyboard_headers = ('#include "../../llremote/llremoteinput.h"\n', '#include <QJsonObject>\n', '#include <cstdio>\n')
+before, marker, rest = keyboard_text.partition('#include "SDL_compat.h"\n')
+if not marker:
+    raise SystemExit('Pinned source mismatch: app/streaming/input/keyboard.cpp')
+# Older applications of the shortcut and viewing patches can repeat these includes.
+while rest.startswith(keyboard_headers):
+    rest = rest.split('\n', 1)[1]
+updated_keyboard = before + marker + ''.join(keyboard_headers) + rest
+if updated_keyboard != keyboard_text:
+    keyboard.write_text(updated_keyboard, encoding='utf-8', newline='\n')
 replace('app/streaming/input/keyboard.cpp', 'void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)', '''void SdlInputHandler::llRemoteSetShortcuts(const QJsonObject& shortcuts)
 {
     const char* actions[] = {"mouse", "disconnect", "display"};
@@ -321,7 +344,7 @@ replace('app/streaming/audio/renderers/sdlaud.cpp', '#include "sdl.h"', '#includ
 replace('app/streaming/audio/renderers/sdlaud.cpp', '    m_AudioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);', '    const auto llDevice = qgetenv("LLREMOTE_AUDIO_DEVICE");\n    m_AudioDevice = SDL_OpenAudioDevice(llDevice.isEmpty() ? NULL : llDevice.constData(), 0, &want, &have, 0);')
 # Viewing mode blocks at both event dispatch and the final input sender. The
 # sender guard also covers SDL timer threads that don't use session dispatch.
-for leaf in ['input.cpp', 'keyboard.cpp', 'mouse.cpp', 'gamepad.cpp', 'abstouch.cpp', 'reltouch.cpp']:
+for leaf in ['input.cpp', 'mouse.cpp', 'gamepad.cpp', 'abstouch.cpp', 'reltouch.cpp']:
     replace(f'app/streaming/input/{leaf}', '#include "SDL_compat.h"', '#include "SDL_compat.h"\n#include "../../llremote/llremoteinput.h"')
 replace('app/streaming/input/input.h', '    void llRemoteSetShortcuts(const QJsonObject& shortcuts);', '    void llRemoteSetShortcuts(const QJsonObject& shortcuts);\n    void llRemoteSetViewing(bool enabled);')
 replace('app/streaming/input/input.cpp', 'void SdlInputHandler::setCaptureActive(bool active)\n{', 'void SdlInputHandler::setCaptureActive(bool active)\n{\n    if (LLRemoteInput::watching.load()) active = false;')

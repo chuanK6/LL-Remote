@@ -13,6 +13,7 @@ vi.mock('../../src/bridge', () => ({
     snapshot: vi.fn(),
     listenSnapshot: vi.fn(async () => () => {}),
     listenSession: vi.fn(async () => () => {}),
+    listenOperationError: vi.fn(async () => () => {}),
     sunshinePair: vi.fn(),
   },
 }))
@@ -88,16 +89,16 @@ describe('本机 PIN 确认弹窗', () => {
   test('在其他页面接收请求，轮询保留输入，确认时使用当前请求并关闭弹窗', async () => {
     app.apply(snapshotWithPairings({ id: firstId, name: 'Living room PC' }))
     await flushPromises()
-    expect((wrapper.get('dialog').element as HTMLDialogElement).open).toBe(true)
+    expect((wrapper.get('.pairing-dialog').element as HTMLDialogElement).open).toBe(true)
     await wrapper.get('#incomingPairingPin').setValue('4827')
     app.apply(snapshotWithPairings({ id: firstId, name: 'Living room PC' }))
     await flushPromises()
     expect((wrapper.get('#incomingPairingPin').element as HTMLInputElement).value).toBe('4827')
     vi.mocked(bridge.sunshinePair).mockResolvedValue(snapshotWithPairings())
-    await wrapper.get('dialog form').trigger('submit')
+    await wrapper.get('.pairing-dialog form').trigger('submit')
     await flushPromises()
-    expect(bridge.sunshinePair).toHaveBeenCalledWith('4827', '', firstId)
-    expect((wrapper.get('dialog').element as HTMLDialogElement).open).toBe(false)
+    expect(bridge.sunshinePair).toHaveBeenCalledWith('4827', 'roth', firstId)
+    expect((wrapper.get('.pairing-dialog').element as HTMLDialogElement).open).toBe(false)
     expect((wrapper.get('#incomingPairingPin').element as HTMLInputElement).value).toBe('')
   })
 
@@ -108,13 +109,13 @@ describe('本机 PIN 确认弹窗', () => {
     await wrapper.get('#incomingPairingPin').setValue('1234')
     await wrapper.get('#incomingPairingDevice').setValue(secondId)
     expect((wrapper.get('#incomingPairingPin').element as HTMLInputElement).value).toBe('')
-    await wrapper.findAll('dialog button').find(button => button.text() === '稍后处理')!.trigger('click')
+    await wrapper.findAll('.pairing-dialog button').find(button => button.text() === '稍后处理')!.trigger('click')
     app.apply(snapshotWithPairings(...pairings))
     await flushPromises()
-    expect((wrapper.get('dialog').element as HTMLDialogElement).open).toBe(false)
+    expect((wrapper.get('.pairing-dialog').element as HTMLDialogElement).open).toBe(false)
     app.apply(snapshotWithPairings(...pairings, { id: thirdId, name: 'New PC' }))
     await flushPromises()
-    expect((wrapper.get('dialog').element as HTMLDialogElement).open).toBe(true)
+    expect((wrapper.get('.pairing-dialog').element as HTMLDialogElement).open).toBe(true)
     expect((wrapper.get('#incomingPairingDevice').element as HTMLSelectElement).value).toBe(thirdId)
   })
 
@@ -123,15 +124,15 @@ describe('本机 PIN 确认弹窗', () => {
     await flushPromises()
     await wrapper.get('#incomingPairingPin').setValue('4827')
     vi.mocked(bridge.sunshinePair).mockRejectedValue({ code: 'SUNSHINE_ACCOUNT_REQUIRED', message: '请验证 Sunshine 管理账号。' })
-    await wrapper.get('dialog form').trigger('submit')
+    await wrapper.get('.pairing-dialog form').trigger('submit')
     await flushPromises()
-    expect(wrapper.get('dialog').text()).toContain('请验证 Sunshine 管理账号。')
+    expect(wrapper.get('.pairing-dialog').text()).toContain('请验证 Sunshine 管理账号。')
     const invalidCredential = snapshotWithPairings({ id: firstId, name: 'PC' })
     invalidCredential.sunshine.credentialValid = false
     app.apply(invalidCredential)
     await flushPromises()
-    expect((wrapper.get('dialog').element as HTMLDialogElement).open).toBe(true)
-    await wrapper.findAll('dialog button').find(button => button.text() === '验证管理账号')!.trigger('click')
+    expect((wrapper.get('.pairing-dialog').element as HTMLDialogElement).open).toBe(true)
+    await wrapper.findAll('.pairing-dialog button').find(button => button.text() === '验证管理账号')!.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/setup')
     expect((wrapper.get('#incomingPairingPin').element as HTMLInputElement).value).toBe('')

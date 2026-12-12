@@ -1,5 +1,13 @@
 # LL远程 AI 接手指南
 
+2026-12-12 本轮交付范围是按用户要求将当前候选源码、文档和验证摘要同步到 GitHub `main`，不重新构建或打包。版本保持 0.1.17，Release 附件、发布说明与 `v0.1.17` 标签保持 2026-12-02 公开版；候选功能不能按当前公开下载包的行为描述。
+
+2026-12-10 悬浮菜单展开时由 `controls.rs` 检查当前鼠标按下位置，外部点击经同一收起流程处理。笔粗滑块使用标注工具栏自身的临时上方区域，Win32 窗口区域限定到工具栏和滑块。选择值沿用现有笔宽命令。构建和交付见 [本轮记录](validation/0.1.17-floating-dismiss-width-slider.json)。
+
+2026-12-10 悬浮球菜单位于 `SessionPanel.vue`，画质子页使用 `StreamQuality.vue` 保存草稿，提交单个 `SessionPatch::Quality`。Rust 一次校验和重连，Moonlight 就绪后保存设备设置。窗口比例 `windowAspect` 属于设备串流偏好，旧记录默认跟随串流。实时大小调整由 Moonlight SDL 会话线程处理，启动和返回窗口模式沿用已保存比例。`SessionAnnotationToolbar.vue` 单行显示工具图标与重连入口，提示通过悬停查看。[本轮验证](validation/0.1.17-session-menu.json)
+
+2026-12-10 本机 0.1.17 候选中，`SessionPanel.vue` 的「画笔工具」从当前观看会话打开 `SessionAnnotationToolbar.vue`。`controls.rs` 跟踪 Moonlight 窗口并定位工具栏，`runtime.rs` 以对应会话的 IPC 回执确认开关，SDL 在开关打开时处理画笔、拖拽、右键撤销和 Esc 清空。被控端的 `monitor_incoming_control` 继续更新接入和音频状态，只有新增待确认 PIN 时走配对唤起入口。`updates.rs` 启动时读取 GitHub Releases 最新正式版并按 SemVer 比较。候选交付和验收范围见 [本轮记录](validation/0.1.17-annotation-toolbar-update-check.json)。
+
 当前交付为 0.1.17（2026-12-02）。用户确认最终标注路由修正后的当前功能可以使用，要求完成构建后公开发布 GitHub、更新资源/说明并清理临时产物，本机同步升级。0.1.17 仅统一项目版本并重建已验收功能代码，Moonlight 与依赖保留；新 EXE 与 0.1.16 验收 EXE 不同。验收为用户反馈，未提供逐项矩阵，本轮不增加桌面/跨机运行测试。README/CHANGELOG 已整理；验证见 [0.1.17](validation/0.1.17.json)，发布回执见 [0.1.17](releases/0.1.17-publication.json)。本机新版本目录保留旧 Data/配置/DPAPI/配对；运行后由已有配置重定位机制处理受管理绝对路径。下载包 Data 为空，临时材料遵循 `.work/package-current` 清理规则。以下 0.1.16 和更早条目是实施历史。
 
 2026-12-02 标注路由根因已由实际连接确认：用户用皎月连，Moonlight 的 `NvComputer.activeAddress` 自动选 LAN，Sunshine 视频可用，但标注助手只绑定组网 IP/接口，LAN48020 无法连接。Rust `engines/moonlight.rs::annotation_endpoint` 复用 `validate_address`，去除 IPv6 URI 方括号，通过 `LLREMOTE_ANNOTATION_ENDPOINT` 传本次 HTTP地址/端口；C++ `annotationAddress` 优先使用显式 LL 目标，非法目标失败不回退 LAN，正常原生无此变量才沿用发现地址。此值不替代证书/UUID验证，不改视频选路、不扩展被控防火墙。`annotation-test.cpp` 的真实 client/network 测试刻意设置不可达发现地址而指定可达 LL 地址，覆盖认证、回显和错证书拒绝；Rust 覆盖 IPv4/IPv6/自定义端口。本机实际 TCP 探测与交付/待验见 [记录](validation/0.1.16-annotation-route-fix.json)。

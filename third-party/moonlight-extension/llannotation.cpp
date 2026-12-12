@@ -28,6 +28,8 @@ View view;
 QString tool = "pan", color = "#ff4d4f", message;
 double penWidth = 4;
 bool connected = false, dirty = true, panning = false, pointerCaptured = false, hostCaptured = false;
+bool toolbarOpen = false;
+QByteArray mouseFocusClickthrough;
 QString connectionPhase = "idle";
 QString strokeId;
 QJsonArray pendingPoints;
@@ -53,6 +55,26 @@ void endStroke() {
     if (!strokeId.isEmpty()) commands.push_back({{"op", "end"}, {"id", strokeId}});
     if (pointerCaptured) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
     strokeId.clear(); panning = false;
+}
+void setToolbarOpen(bool open) {
+    if (toolbarOpen == open) return;
+    endStroke();
+    if (open) {
+        tool = connected ? "pen" : "pan";
+        mouseFocusClickthrough = QByteArray(SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH));
+        SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+    } else if (mouseFocusClickthrough.isNull()) {
+        SDL_ResetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
+    } else {
+        SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, mouseFocusClickthrough.constData());
+    }
+    toolbarOpen = open;
+}
+bool editStrokes(const QString& action) {
+    if (!connected) return false;
+    endStroke();
+    commands.push_back({{"op", action}});
+    return true;
 }
 void disconnected(const QString& reason, const QString& phase = "failed") {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
@@ -226,6 +248,7 @@ void stopSession() {
     stopping.store(true);
     if (worker) { worker->requestInterruption(); worker->quit(); worker->wait(); delete worker; worker = nullptr; }
     std::lock_guard<std::recursive_mutex> guard(stateLock);
+    setToolbarOpen(false);
     windowId = 0; connected = false; dirty = true; panning = false; hostCaptured = false;
     if (pointerCaptured) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
     document.clear(); commands.clear(); pendingPoints = {}; strokeId.clear();
@@ -233,6 +256,7 @@ void stopSession() {
 }
 void viewingChanged(bool enabled) {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (!enabled) setToolbarOpen(false);
     endStroke(); tool = "pan"; view.reset(); ++revision; dirty = true;
     if (!enabled) { document.clear(); connected = false; commands.clear(); pendingPoints = {}; reconnectRequested.store(true); connectionPhase = "idle"; message.clear(); }
     else if (!connected) { progress("tcp", QStringLiteral("正在连接被控端标注服务…")); reconnectRequested.store(true); }
@@ -240,7 +264,7 @@ void viewingChanged(bool enabled) {
 }
 QJsonObject status() {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
-    return {{"available", connected}, {"tool", tool}, {"color", color}, {"width", penWidth}, {"zoom", view.zoom},
+    return {{"available", connected}, {"toolbarOpen", toolbarOpen}, {"tool", tool}, {"color", color}, {"width", penWidth}, {"zoom", view.zoom},
         {"strokes", document.strokeCount()}, {"message", message}, {"renderMode", hostCaptured ? "captured" : "local"}, {"phase", connectionPhase}};
 }
 uint64_t viewRevision() { return revision.load(); }
@@ -286,6 +310,12 @@ void refresh(SDL_Window* window, Overlay::OverlayManager& overlay) {
 bool apply(const QJsonObject& patch, SDL_Window* window, Overlay::OverlayManager& overlay) {
     if (!window || !LLRemoteInput::watching.load()) return false;
     std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (patch["kind"] == QJsonValue("annotationToolbar")) {
+        if (!patch["open"].isBool()) return false;
+        setToolbarOpen(patch["open"].toBool());
+        return true;
+    }
+    if (!toolbarOpen) return false;
     int width, height; SDL_GetWindowSize(window, &width, &height);
     const auto action = patch["action"].toString();
     if (patch["kind"] == QJsonValue("view")) {
@@ -297,17 +327,15 @@ bool apply(const QJsonObject& patch, SDL_Window* window, Overlay::OverlayManager
         if (action == "retry") {
             endStroke(); disconnected(QStringLiteral("正在重新连接被控端标注服务…"), "tcp"); reconnectRequested.store(true); return true;
         }
-        if (action != "pen" && action != "pan" && action != "clear" && action != "undo") return false;
+        if (action == "clear" || action == "undo") return editStrokes(action);
+        if (action != "pen" && action != "pan") return false;
         if (action != "pan" && !connected) return false;
+        const auto requestedColor = patch["color"].toString(color);
+        const double requestedWidth = patch["width"].toDouble(penWidth);
+        const QStringList allowed{"#ff4d4f", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff"};
+        if (!allowed.contains(requestedColor) || requestedWidth < 1 || requestedWidth > 12 || !std::isfinite(requestedWidth)) return false;
         endStroke();
-        if (action == "clear" || action == "undo") commands.push_back({{"op", action}});
-        else {
-            const auto requestedColor = patch["color"].toString(color);
-            const double requestedWidth = patch["width"].toDouble(penWidth);
-            const QStringList allowed{"#ff4d4f", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff"};
-            if (!allowed.contains(requestedColor) || requestedWidth < 1 || requestedWidth > 12 || !std::isfinite(requestedWidth)) return false;
-            tool = action; color = requestedColor; penWidth = requestedWidth; message.clear();
-        }
+        tool = action; color = requestedColor; penWidth = requestedWidth; message.clear();
     } else return false;
     refresh(window, overlay); return true;
 }
@@ -322,6 +350,7 @@ bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayMan
     }
     if (!LLRemoteInput::watching.load()) return false;
     std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (!toolbarOpen) return false;
     int width, height; SDL_GetWindowSize(window, &width, &height);
     const auto point = [&](double x, double y) {
         QPointF normalized;
@@ -330,11 +359,11 @@ bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayMan
         pendingPoints.append(QJsonArray{normalized.x(), normalized.y()});
     };
     if (event.type == SDL_MOUSEBUTTONDOWN) {
-        if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) return true;
+        if (event.button.button == SDL_BUTTON_RIGHT) { editStrokes("undo"); return true; }
+        if (event.button.button != SDL_BUTTON_LEFT) return true;
         endStroke(); lastPointer = {double(event.button.x), double(event.button.y)};
-        SDL_CaptureMouse(SDL_TRUE);
-        pointerCaptured = true;
-        if (tool == "pan" || event.button.button == SDL_BUTTON_RIGHT) { panning = true; return true; }
+        pointerCaptured = SDL_CaptureMouse(SDL_TRUE) == 0;
+        if (tool == "pan") { panning = true; return true; }
         QPointF normalized;
         if (connected && view.point(lastPointer, width, height, aspect(), normalized) && commands.size() < 128) {
             strokeId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -342,7 +371,10 @@ bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayMan
         }
         return true;
     }
-    if (event.type == SDL_MOUSEBUTTONUP) { endStroke(); return true; }
+    if (event.type == SDL_MOUSEBUTTONUP) {
+        if (event.button.button == SDL_BUTTON_LEFT) endStroke();
+        return true;
+    }
     if (event.type == SDL_MOUSEMOTION) {
         const QPointF now(event.motion.x, event.motion.y);
         if (panning) { view.pan(now - lastPointer, width, height, aspect()); ++revision; dirty = true; refresh(window, overlay); }
@@ -355,7 +387,11 @@ bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayMan
         endStroke(); view.zoomAt(std::pow(1.15, qBound(-3, amount, 3)), {double(x), double(y)}, width, height, aspect());
         ++revision; dirty = true; refresh(window, overlay); return true;
     }
-    if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) { endStroke(); tool = "pan"; return true; }
+    if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE &&
+        !(event.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI))) {
+        if (!event.key.repeat) editStrokes("clear");
+        return true;
+    }
     if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) endStroke();
     return false;
 }

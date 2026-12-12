@@ -4,9 +4,14 @@ use crate::{
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
-use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 
 const BALL_DIAMETER: f64 = 28.0;
+const ANNOTATION_TOOLBAR_WIDTH: f64 = 620.0;
+const ANNOTATION_TOOLBAR_HEIGHT: f64 = 50.0;
+const ANNOTATION_WIDTH_PICKER_HEIGHT: f64 = 42.0;
+const ANNOTATION_WIDTH_PICKER_REGION_WIDTH: f64 = 188.0;
+pub const ANNOTATION_TOOLBAR_LABEL: &str = "session-annotation";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Rect {
@@ -16,10 +21,24 @@ struct Rect {
     height: i32,
 }
 
+impl Rect {
+    fn bottom(self) -> i32 {
+        self.top + self.height
+    }
+
+    fn contains(self, (x, y): (i32, i32)) -> bool {
+        (self.left..self.left + self.width).contains(&x)
+            && (self.top..self.bottom()).contains(&y)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Area {
     bounds: Rect,
     client: Rect,
+    monitor: Rect,
+    work_area: Rect,
+    window_bottom: i32,
     scale: f64,
 }
 
@@ -106,6 +125,7 @@ pub struct Overlay {
     drag_position: Option<(i32, i32)>,
     rect: Option<Rect>,
     visible: bool,
+    pointer_down: bool,
 }
 
 impl Default for Overlay {
@@ -119,6 +139,7 @@ impl Default for Overlay {
             drag_position: None,
             rect: None,
             visible: false,
+            pointer_down: false,
         }
     }
 }
@@ -166,7 +187,7 @@ fn stream_window(pid: u32) -> Option<windows_sys::Win32::Foundation::HWND> {
 }
 
 #[cfg(windows)]
-fn stream_area(pid: u32, overlay: &WebviewWindow, foreground_only: bool) -> Option<Area> {
+fn stream_area(pid: u32, foreground_owner: Option<&AppHandle>) -> Option<Area> {
     use windows_sys::Win32::{
         Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::{
@@ -176,7 +197,8 @@ fn stream_area(pid: u32, overlay: &WebviewWindow, foreground_only: bool) -> Opti
         UI::{
             HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
-                GetClientRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+                GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+                IsIconic,
             },
         },
     };
@@ -185,12 +207,19 @@ fn stream_area(pid: u32, overlay: &WebviewWindow, foreground_only: bool) -> Opti
         if IsIconic(window) != 0 {
             return None;
         }
-        let foreground = GetForegroundWindow();
-        let mut foreground_pid = 0;
-        GetWindowThreadProcessId(foreground, &mut foreground_pid);
-        if foreground_only && foreground_pid != pid && foreground != overlay.hwnd().ok()?.0 as HWND
-        {
-            return None;
+        if let Some(app) = foreground_owner {
+            let foreground = GetForegroundWindow();
+            let mut foreground_pid = 0;
+            GetWindowThreadProcessId(foreground, &mut foreground_pid);
+            if foreground_pid != pid
+                && !(foreground_pid == std::process::id()
+                    && ["session-controls", ANNOTATION_TOOLBAR_LABEL]
+                        .iter()
+                        .filter_map(|label| app.get_webview_window(label))
+                        .any(|overlay| overlay.hwnd().is_ok_and(|hwnd| hwnd.0 as HWND == foreground)))
+            {
+                return None;
+            }
         }
         let mut client: RECT = std::mem::zeroed();
         let mut origin = POINT { x: 0, y: 0 };
@@ -204,6 +233,18 @@ fn stream_area(pid: u32, overlay: &WebviewWindow, foreground_only: bool) -> Opti
         if GetMonitorInfoW(monitor, &mut info) == 0 {
             return None;
         }
+        let mut frame: RECT = std::mem::zeroed();
+        let window_bottom = if GetWindowRect(window, &mut frame) != 0 {
+            frame.bottom
+        } else {
+            origin.y + client.bottom
+        };
+        let to_rect = |rect: RECT| Rect {
+            left: rect.left,
+            top: rect.top,
+            width: rect.right - rect.left,
+            height: rect.bottom - rect.top,
+        };
         let left = origin.x.max(info.rcMonitor.left);
         let top = origin.y.max(info.rcMonitor.top);
         let width = (origin.x + client.right).min(info.rcMonitor.right) - left;
@@ -221,13 +262,16 @@ fn stream_area(pid: u32, overlay: &WebviewWindow, foreground_only: bool) -> Opti
                 width,
                 height,
             },
+            monitor: to_rect(info.rcMonitor),
+            work_area: to_rect(info.rcWork),
+            window_bottom,
             scale: f64::from(GetDpiForWindow(window).max(96)) / 96.0,
         })
     }
 }
 
 #[cfg(not(windows))]
-fn stream_area(_: u32, _: &WebviewWindow, _: bool) -> Option<Area> {
+fn stream_area(_: u32, _: Option<&AppHandle>) -> Option<Area> {
     None
 }
 
@@ -276,6 +320,21 @@ fn cursor_position() -> Option<(i32, i32)> {
     None
 }
 
+#[cfg(windows)]
+fn mouse_button_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2,
+    };
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
+        .into_iter()
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key)) < 0 })
+}
+
+#[cfg(not(windows))]
+fn mouse_button_down() -> bool {
+    false
+}
+
 fn window_error(error: tauri::Error) -> AppError {
     tracing::warn!(%error, "Session window operation failed");
     AppError::new(ErrorCode::SystemFailed, "无法调整会话悬浮窗口。")
@@ -302,15 +361,15 @@ fn session_window_config(
 fn session_window_builder<'a>(
     app: &'a AppHandle,
     config: &tauri::utils::config::WindowConfig,
-    performance: bool,
 ) -> Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
+    let (title, width, height) = match config.label.as_str() {
+        "session-performance" => ("LL远程 · 性能监测", 192.0, 145.0),
+        ANNOTATION_TOOLBAR_LABEL => ("LL远程 · 画笔工具", ANNOTATION_TOOLBAR_WIDTH, ANNOTATION_TOOLBAR_HEIGHT),
+        _ => ("LL远程 · 本次连接", BALL_DIAMETER, BALL_DIAMETER),
+    };
     let builder = WebviewWindowBuilder::from_config(app, config)
         .map_err(window_error)?
-        .title(if performance {
-            "LL远程 · 性能监测"
-        } else {
-            "LL远程 · 本次连接"
-        })
+        .title(title)
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -319,18 +378,18 @@ fn session_window_builder<'a>(
         .shadow(false)
         .focused(false)
         .visible(false)
-        .min_inner_size(1.0, 1.0);
-    Ok(if performance {
-        builder.focusable(false).inner_size(192.0, 145.0)
-    } else {
-        builder.inner_size(BALL_DIAMETER, BALL_DIAMETER)
+        .min_inner_size(1.0, 1.0)
+        .inner_size(width, height);
+    Ok(match config.label.as_str() {
+        "session-performance" => builder.focusable(false),
+        ANNOTATION_TOOLBAR_LABEL => builder.closable(false),
+        _ => builder,
     })
 }
 
 async fn create_session_window(
     runtime: &Runtime,
     label: &str,
-    performance: bool,
 ) -> Result<WebviewWindow> {
     let config = session_window_config(runtime, label)?;
     #[cfg(windows)]
@@ -344,7 +403,7 @@ async fn create_session_window(
         // controller on the UI thread so all webviews share the same apartment
         // and portable data directory without starting another environment.
         main.with_webview(move |webview| {
-            let result = session_window_builder(&app, &config, performance).and_then(|builder| {
+            let result = session_window_builder(&app, &config).and_then(|builder| {
                 builder
                     .with_environment(webview.environment())
                     .build()
@@ -358,7 +417,7 @@ async fn create_session_window(
         })?
     }
     #[cfg(not(windows))]
-    session_window_builder(&runtime.app, &config, performance)?
+    session_window_builder(&runtime.app, &config)?
         .build()
         .map_err(window_error)
 }
@@ -405,8 +464,8 @@ fn position(window: &WebviewWindow, overlay: &mut Overlay, area: Option<Area>) -
     let ball = ball_rect(overlay, area);
     let bounds = area.bounds;
     let rect = if overlay.expanded {
-        let width = ((300.0 * area.scale).round() as i32).min(bounds.width);
-        let height = ((560.0 * area.scale).round() as i32).min(bounds.height);
+        let width = ((316.0 * area.scale).round() as i32).min(bounds.width);
+        let height = ((350.0 * area.scale).round() as i32).min(bounds.height);
         Rect {
             left: (ball.left + ball.width / 2 - width / 2)
                 .clamp(bounds.left, bounds.left + bounds.width - width),
@@ -424,7 +483,7 @@ fn position(window: &WebviewWindow, overlay: &mut Overlay, area: Option<Area>) -
         window.show().map_err(window_error)?;
     }
     if !overlay.visible || overlay.rect != Some(rect) {
-        set_bounds(window, rect)?;
+        set_bounds(window, rect, None)?;
         overlay.rect = Some(rect);
     }
     overlay.visible = true;
@@ -432,7 +491,7 @@ fn position(window: &WebviewWindow, overlay: &mut Overlay, area: Option<Area>) -
 }
 
 #[cfg(windows)]
-fn set_bounds(window: &WebviewWindow, rect: Rect) -> Result<()> {
+fn set_bounds(window: &WebviewWindow, rect: Rect, picker: Option<Rect>) -> Result<()> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOSENDCHANGING, WS_CAPTION, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
@@ -460,13 +519,42 @@ fn set_bounds(window: &WebviewWindow, rect: Rect) -> Result<()> {
                     rect.height,
                     frame | SWP_NOACTIVATE | SWP_NOSENDCHANGING,
                 );
+                if owner.label() == ANNOTATION_TOOLBAR_LABEL {
+                    set_annotation_window_region(hwnd, rect, picker);
+                }
             }
         })
         .map_err(window_error)
 }
 
+#[cfg(windows)]
+unsafe fn set_annotation_window_region(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    window: Rect,
+    picker: Option<Rect>,
+) {
+    use windows_sys::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
+    let Some(picker) = picker else {
+        SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
+        return;
+    };
+    // The empty space at either side of the slider remains clickable in the stream.
+    let bar_region = CreateRectRgn(0, picker.bottom(), window.width, window.height);
+    let picker_region = CreateRectRgn(picker.left, picker.top, picker.left + picker.width, picker.bottom());
+    if !bar_region.is_null()
+        && (picker_region.is_null()
+            || CombineRgn(bar_region, bar_region, picker_region, RGN_OR) == 0
+            || SetWindowRgn(hwnd, bar_region, 1) == 0)
+    {
+        DeleteObject(bar_region);
+    }
+    if !picker_region.is_null() {
+        DeleteObject(picker_region);
+    }
+}
+
 #[cfg(not(windows))]
-fn set_bounds(window: &WebviewWindow, rect: Rect) -> Result<()> {
+fn set_bounds(window: &WebviewWindow, rect: Rect, _picker: Option<Rect>) -> Result<()> {
     window
         .set_position(tauri::PhysicalPosition::new(rect.left, rect.top))
         .map_err(window_error)?;
@@ -490,7 +578,7 @@ pub async fn show(runtime: &Arc<Runtime>) -> Result<()> {
     if cancel.is_cancelled() {
         return Err(AppError::new(ErrorCode::SessionEnded, "此会话已经结束。"));
     }
-    let window = create_session_window(runtime, "session-controls", false).await?;
+    let window = create_session_window(runtime, "session-controls").await?;
     *overlay = Overlay::default();
     let pid = runtime
         .session
@@ -504,19 +592,18 @@ pub async fn show(runtime: &Arc<Runtime>) -> Result<()> {
     if let Err(error) = position(
         &window,
         &mut overlay,
-        pid.and_then(|pid| stream_area(pid, &window, false)),
+        pid.and_then(|pid| stream_area(pid, None)),
     ) {
         let _ = window.destroy();
         return Err(error);
     }
     let runtime = runtime.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_millis(80));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut delay = Duration::ZERO;
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => break,
-                _ = tick.tick() => {}
+                _ = tokio::time::sleep(delay) => {}
             }
             let mut overlay = runtime.overlay.lock().await;
             let pid = {
@@ -528,7 +615,18 @@ pub async fn show(runtime: &Arc<Runtime>) -> Result<()> {
                 }
                 session.child.as_ref().and_then(tokio::process::Child::id)
             };
-            let area = pid.and_then(|pid| stream_area(pid, &window, true));
+            let area = pid.and_then(|pid| stream_area(pid, Some(&runtime.app)));
+            delay = Duration::from_millis(if overlay.expanded { 16 } else { 80 });
+            if overlay.expanded && overlay.visible {
+                let pressed = mouse_button_down();
+                let outside_click = pressed
+                    && !overlay.pointer_down
+                    && overlay.rect.zip(cursor_position()).is_some_and(|(rect, point)| !rect.contains(point));
+                overlay.pointer_down = pressed;
+                if outside_click || area.is_none() {
+                    let _ = runtime.app.emit_to("session-controls", "ll:session-controls-dismiss", ());
+                }
+            }
             if position(&window, &mut overlay, area).is_err() {
                 break;
             }
@@ -548,18 +646,165 @@ pub async fn activate(runtime: &Runtime) -> Result<()> {
         .as_ref()
         .and_then(tokio::process::Child::id);
     let area = pid
-        .and_then(|pid| stream_area(pid, &window, false))
+        .and_then(|pid| stream_area(pid, None))
         .ok_or_else(|| AppError::new(ErrorCode::SessionEnded, "请先恢复远控窗口。"))?;
     position(&window, &mut overlay, Some(area))?;
     window.set_focus().map_err(window_error)
 }
 
 pub fn close(app: &AppHandle) {
-    for label in ["session-controls", "session-performance"] {
+    for label in ["session-controls", ANNOTATION_TOOLBAR_LABEL, "session-performance"] {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.destroy();
         }
     }
+}
+
+fn annotation_toolbar_rect(area: Area) -> Rect {
+    let scaled = |size: f64| (size * area.scale).round() as i32;
+    let height = scaled(ANNOTATION_TOOLBAR_HEIGHT).min(area.work_area.height);
+    let below = area.window_bottom >= area.work_area.top
+        && area.window_bottom + height <= area.work_area.bottom();
+    let screen = if below { area.work_area } else { area.monitor };
+    let width = area
+        .bounds
+        .width
+        .clamp(scaled(440.0), scaled(ANNOTATION_TOOLBAR_WIDTH))
+        .min(screen.width);
+    let left = (area.bounds.left + (area.bounds.width - width) / 2)
+        .clamp(screen.left, screen.left + screen.width - width);
+    let top = if below {
+        area.window_bottom
+    } else {
+        (area.bounds.bottom() - height).max(screen.top)
+    };
+    Rect { left, top, width, height }
+}
+
+fn annotation_window_layout(area: Area, show_picker: bool) -> (Rect, Option<Rect>) {
+    let mut window = annotation_toolbar_rect(area);
+    if !show_picker {
+        return (window, None);
+    }
+    let scaled = |size: f64| (size * area.scale).round() as i32;
+    let extra = scaled(ANNOTATION_WIDTH_PICKER_HEIGHT).min(area.monitor.height - window.height);
+    if extra <= 0 {
+        return (window, None);
+    }
+    window.height += extra;
+    window.top = (window.top - extra).clamp(area.monitor.top, area.monitor.bottom() - window.height);
+    let width = scaled(ANNOTATION_WIDTH_PICKER_REGION_WIDTH).min(window.width);
+    let picker = Rect { left: (window.width - width) / 2, top: 0, width, height: extra };
+    (window, Some(picker))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn annotation_toolbar_centers_below_window_on_a_high_dpi_monitor() {
+        let monitor = Rect { left: -2560, top: -120, width: 2560, height: 1440 };
+        let client = Rect { left: -2130, top: 80, width: 1200, height: 900 };
+        let area = Area {
+            bounds: client,
+            client,
+            monitor,
+            work_area: Rect { height: 1380, ..monitor },
+            window_bottom: 987,
+            scale: 1.5,
+        };
+        assert_eq!(
+            annotation_toolbar_rect(area),
+            Rect { left: -1995, top: 987, width: 930, height: 75 }
+        );
+    }
+
+    #[test]
+    fn annotation_toolbar_stays_at_the_bottom_when_the_window_fills_the_screen() {
+        let monitor = Rect { left: 0, top: 0, width: 1920, height: 1080 };
+        let area = Area {
+            bounds: monitor,
+            client: monitor,
+            monitor,
+            work_area: Rect { height: 1040, ..monitor },
+            window_bottom: 1080,
+            scale: 1.0,
+        };
+        assert_eq!(
+            annotation_toolbar_rect(area),
+            Rect { left: 650, top: 1030, width: 620, height: 50 }
+        );
+    }
+}
+
+pub async fn prepare_annotation_toolbar(runtime: &Arc<Runtime>, id: &str) -> Result<()> {
+    let cancel = {
+        let session = runtime.session.lock().await;
+        if session.snapshot.id.as_deref() != Some(id)
+            || session.snapshot.stage != "streaming"
+            || !session.snapshot.viewing
+            || session.cancel.is_cancelled()
+        {
+            return Err(AppError::new(ErrorCode::SessionEnded, "请在活动的观看会话中打开画笔工具。"));
+        }
+        session.cancel.clone()
+    };
+    if runtime.app.get_webview_window(ANNOTATION_TOOLBAR_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = create_session_window(runtime, ANNOTATION_TOOLBAR_LABEL).await?;
+    let runtime = runtime.clone();
+    let id = id.to_owned();
+    tokio::spawn(async move {
+        let mut current = None;
+        let mut tick = tokio::time::interval(Duration::from_millis(80));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => break,
+                _ = tick.tick() => {}
+            }
+            let (pid, show_picker) = {
+                let mut session = runtime.session.lock().await;
+                if session.snapshot.id.as_deref() != Some(id.as_str())
+                    || !matches!(session.snapshot.stage.as_str(), "streaming" | "reconnecting")
+                {
+                    break;
+                }
+                let open = session.snapshot.stage == "streaming"
+                    && session.snapshot.viewing
+                    && session.snapshot.annotation.toolbar_open;
+                if !open || !session.snapshot.annotation.available {
+                    session.annotation_width_picker = false;
+                }
+                let pid = session.child.as_ref().filter(|_| open).and_then(tokio::process::Child::id);
+                (pid, session.annotation_width_picker)
+            };
+            let rect = pid
+                .and_then(|pid| stream_area(pid, Some(&runtime.app)))
+                .map(|area| annotation_window_layout(area, show_picker));
+            if rect == current {
+                continue;
+            }
+            let result = if let Some((rect, picker)) = rect {
+                set_bounds(&window, rect, picker).and_then(|_| {
+                    if current.is_none() {
+                        window.show().map_err(window_error)?;
+                    }
+                    Ok(())
+                })
+            } else {
+                window.hide().map_err(window_error)
+            };
+            if result.is_err() {
+                break;
+            }
+            current = rect;
+        }
+        let _ = window.destroy();
+    });
+    Ok(())
 }
 
 pub async fn show_performance(runtime: &Arc<Runtime>) -> Result<()> {
@@ -580,7 +825,7 @@ pub async fn show_performance(runtime: &Arc<Runtime>) -> Result<()> {
     if cancel.is_cancelled() {
         return Ok(());
     }
-    let window = create_session_window(runtime, "session-performance", true).await?;
+    let window = create_session_window(runtime, "session-performance").await?;
     if let Err(error) = window.set_ignore_cursor_events(true) {
         let _ = window.destroy();
         return Err(window_error(error));
@@ -613,7 +858,7 @@ pub async fn show_performance(runtime: &Arc<Runtime>) -> Result<()> {
                 }
                 continue;
             }
-            let Some(area) = pid.and_then(|pid| stream_area(pid, &window, false)) else {
+            let Some(area) = pid.and_then(|pid| stream_area(pid, None)) else {
                 if current.is_some() && window.hide().is_ok() {
                     current = None;
                 }
@@ -629,7 +874,7 @@ pub async fn show_performance(runtime: &Arc<Runtime>) -> Result<()> {
                 height,
             };
             if current != Some(rect) {
-                if set_bounds(&window, rect).is_err() || (current.is_none() && window.show().is_err()) {
+                if set_bounds(&window, rect, None).is_err() || (current.is_none() && window.show().is_err()) {
                     let _ = window.destroy();
                     break;
                 }
@@ -653,7 +898,7 @@ pub async fn layout(runtime: &Runtime, expanded: bool) -> Result<()> {
     };
     let area = stream
         .as_ref()
-        .and_then(|(_, _, pid)| stream_area(*pid, &window, true));
+        .and_then(|(_, _, pid)| stream_area(*pid, Some(&runtime.app)));
     if expanded {
         let (pipe, token, pid) =
             stream.ok_or_else(|| AppError::new(ErrorCode::SessionEnded, "Moonlight 已退出。"))?;
@@ -670,6 +915,7 @@ pub async fn layout(runtime: &Runtime, expanded: bool) -> Result<()> {
         window.set_focus().map_err(window_error)?;
     }
     overlay.expanded = expanded;
+    overlay.pointer_down = expanded && mouse_button_down();
     overlay.drag_position = None;
     position(&window, &mut overlay, area)
 }
@@ -687,7 +933,7 @@ pub async fn drag(runtime: &Runtime, finished: bool) -> Result<&'static str> {
         .child
         .as_ref()
         .and_then(tokio::process::Child::id);
-    let area = pid.and_then(|pid| stream_area(pid, &window, true));
+    let area = pid.and_then(|pid| stream_area(pid, Some(&runtime.app)));
     overlay.drag_position = cursor_position();
     if finished {
         if let Some(area) = area {

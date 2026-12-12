@@ -103,6 +103,7 @@ struct RoleResume {
 
 pub struct SessionData {
     pub snapshot: SessionSnapshot,
+    pub annotation_width_picker: bool,
     pub cancel: CancellationToken,
     pub child: Option<Child>,
     pub verified: Arc<AtomicBool>,
@@ -247,6 +248,7 @@ impl Runtime {
                     stage: "idle".into(),
                     ..SessionSnapshot::default()
                 },
+                annotation_width_picker: false,
                 cancel: CancellationToken::new(),
                 child: None,
                 verified: Arc::new(AtomicBool::new(false)),
@@ -900,6 +902,10 @@ impl Runtime {
             }
             session.snapshot.stage = stage.into();
             session.snapshot.error = error;
+            if stage == "reconnecting" {
+                session.snapshot.annotation = Default::default();
+                session.annotation_width_picker = false;
+            }
             if stage != "pairing" {
                 session.snapshot.pin = None;
             }
@@ -912,6 +918,7 @@ impl Runtime {
     pub fn emit_session(&self, snapshot: &SessionSnapshot) {
         let _ = self.app.emit_to("main", "ll:session", snapshot);
         let _ = self.app.emit_to("session-controls", "ll:session", snapshot);
+        let _ = self.app.emit_to(controls::ANNOTATION_TOOLBAR_LABEL, "ll:session", snapshot);
         let _ = self.app.emit_to("session-performance", "ll:performance", &snapshot.metrics);
     }
     pub async fn connect(self: &Arc<Self>, request: ConnectRequest) -> Result<SessionSnapshot> {
@@ -1519,9 +1526,16 @@ impl Runtime {
                     };
                     if let Ok(response) = response {
                         let mut session = self.session.lock().await;
+                        if session.changing || session.child.as_ref().and_then(Child::id) != Some(pid) {
+                            continue;
+                        }
                         session.snapshot.metrics = MoonlightAdapter::metrics(&response);
-                        if let Some(annotation) = response.get("annotation") {
-                            session.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
+                        if let Some(mut annotation) = response
+                            .get("annotation")
+                            .and_then(|value| serde_json::from_value::<AnnotationState>(value.clone()).ok())
+                        {
+                            annotation.toolbar_open = session.snapshot.annotation.toolbar_open;
+                            session.snapshot.annotation = annotation;
                         }
                         self.emit_session(&session.snapshot);
                     }
@@ -1887,9 +1901,6 @@ impl Runtime {
                 }
             }
             let _ = self.app.emit_to("main", "ll:incoming-control", &control);
-            if started {
-                crate::show_main_window(&self.app);
-            }
             previous = control;
         }
     }
@@ -2002,6 +2013,20 @@ impl Runtime {
     }
     pub async fn update_session(self: &Arc<Self>, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
         let _session_update = self.session_update.lock().await;
+        self.apply_session_patch(id, patch).await
+    }
+
+    pub async fn set_annotation_toolbar(self: &Arc<Self>, id: &str, open: bool) -> Result<SessionSnapshot> {
+        let _session_update = self.session_update.lock().await;
+        if open {
+            controls::prepare_annotation_toolbar(self, id).await?;
+        }
+        self.apply_session_patch(id, SessionPatch::AnnotationToolbar { open }).await
+    }
+
+    async fn apply_session_patch(self: &Arc<Self>, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
+        let annotation_action = matches!(&patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. });
+        let toolbar_toggle = matches!(&patch, SessionPatch::AnnotationToolbar { .. });
         let (preferences, address, app, pipe, token, pid, device_id, cancel) =
             {
                 let mut session = self.session.lock().await;
@@ -2017,14 +2042,20 @@ impl Runtime {
                 if session.changing {
                     return Err(AppError::new(ErrorCode::Busy, "上一次会话设置正在应用。"));
                 }
-                if matches!(&patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. }) && !session.snapshot.viewing {
+                if (annotation_action || toolbar_toggle) && !session.snapshot.viewing {
                     return Err(AppError::new(ErrorCode::InvalidInput, "请先切换至观看模式再使用标注和画面浏览。"));
+                }
+                if annotation_action && !session.snapshot.annotation.toolbar_open {
+                    return Err(AppError::new(ErrorCode::InvalidInput, "请先打开画笔工具。"));
                 }
                 let current =
                     session.snapshot.preferences.as_ref().ok_or_else(|| {
                         AppError::new(ErrorCode::SessionEnded, "会话偏好不可用。")
                     })?;
                 let next = current.patched(&patch)?;
+                if matches!(&patch, SessionPatch::Quality { .. }) && next == *current {
+                    return Ok(session.snapshot.clone());
+                }
                 let pid =
                     session.child.as_ref().and_then(Child::id).ok_or_else(|| {
                         AppError::new(ErrorCode::SessionEnded, "Moonlight 已退出。")
@@ -2042,7 +2073,8 @@ impl Runtime {
                 )
             };
         let mut restart = match &patch {
-            SessionPatch::Resolution { .. }
+            SessionPatch::Quality { .. }
+            | SessionPatch::Resolution { .. }
             | SessionPatch::Bitrate { .. }
             | SessionPatch::Fps { .. } => true,
             SessionPatch::Audio {
@@ -2079,15 +2111,20 @@ impl Runtime {
                     restart = true;
                 } else {
                     let response = applied?;
-                    if let Some(annotation) = response.get("annotation") {
-                        self.session.lock().await.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
-                    }
                     if let SessionPatch::Viewing { enabled } = &patch {
                         if response.get("viewingSupported") != Some(&json!(true))
                             || response.get("viewing") != Some(&json!(enabled))
                         {
                             return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 未确认观看模式，请使用完整的新内核。"));
                         }
+                    }
+                    if let SessionPatch::AnnotationToolbar { open } = &patch {
+                        if response.get("annotation").and_then(|value| value.get("toolbarOpen")) != Some(&json!(open)) {
+                            return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 未确认画笔工具状态，请使用完整的新内核。"));
+                        }
+                    }
+                    if let Some(annotation) = response.get("annotation") {
+                        self.session.lock().await.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
                     }
                 }
             }
@@ -2126,7 +2163,7 @@ impl Runtime {
                 }
                 self.await_stream(&cancel).await?;
             }
-            if let Some(device_id) = device_id.filter(|_| !matches!(&patch, SessionPatch::Viewing { .. } | SessionPatch::Annotation { .. } | SessionPatch::View { .. })) {
+            if let Some(device_id) = device_id.filter(|_| !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
                 let mut store = self.store()?;
                 if let Some(device) = store
                     .account_data

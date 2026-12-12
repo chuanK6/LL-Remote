@@ -7,6 +7,7 @@ use crate::{
     runtime::Runtime,
     signin,
     storage::{SecretRecord, Vault},
+    updates,
 };
 use std::{sync::Arc, time::SystemTime};
 use tauri::{Manager, State, WebviewWindow};
@@ -50,6 +51,18 @@ pub async fn bootstrap(window: WebviewWindow, runtime: Backend<'_>) -> Result<Ap
     main_only(&window)?;
     runtime.refresh().await
 }
+#[tauri::command]
+pub async fn check_for_update(window: WebviewWindow) -> Result<Option<String>> {
+    main_only(&window)?;
+    Ok(updates::check_for_update().await)
+}
+
+#[tauri::command]
+pub fn open_release_page(window: WebviewWindow) -> Result<()> {
+    main_only(&window)?;
+    platform::open_url(updates::RELEASE_PAGE)
+}
+
 #[tauri::command]
 pub async fn refresh_state(window: WebviewWindow, runtime: Backend<'_>) -> Result<AppSnapshot> {
     main_only(&window)?;
@@ -677,7 +690,9 @@ pub async fn disconnect_device(
 }
 #[tauri::command]
 pub async fn get_session(window: WebviewWindow, runtime: Backend<'_>) -> Result<SessionSnapshot> {
-    session_only(&window)?;
+    if window.label() != controls::ANNOTATION_TOOLBAR_LABEL {
+        session_only(&window)?;
+    }
     Ok(runtime.session.lock().await.snapshot.clone())
 }
 #[tauri::command]
@@ -730,8 +745,57 @@ pub async fn update_session(
     session_id: String,
     patch: SessionPatch,
 ) -> Result<SessionSnapshot> {
-    session_only(&window)?;
+    if matches!(patch, SessionPatch::AnnotationToolbar { .. })
+        || (window.label() == controls::ANNOTATION_TOOLBAR_LABEL
+            && !matches!(patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. }))
+    {
+        return Err(AppError::new(ErrorCode::PermissionDenied, "窗口没有此会话操作的权限。"));
+    }
+    if window.label() != controls::ANNOTATION_TOOLBAR_LABEL {
+        session_only(&window)?;
+    }
     runtime.update_session(&session_id, patch).await
+}
+#[tauri::command]
+pub async fn set_annotation_toolbar(
+    window: WebviewWindow,
+    runtime: Backend<'_>,
+    session_id: String,
+    open: bool,
+) -> Result<SessionSnapshot> {
+    let expected_window = if open { "session-controls" } else { controls::ANNOTATION_TOOLBAR_LABEL };
+    if window.label() != expected_window {
+        return Err(AppError::new(ErrorCode::PermissionDenied, "窗口没有调整画笔工具的权限。"));
+    }
+    let snapshot = runtime.set_annotation_toolbar(&session_id, open).await?;
+    if let Err(error) = controls::show_remote_window(&runtime, &window).await {
+        tracing::debug!(code = ?error.code, "Could not return focus to the stream window");
+    }
+    Ok(snapshot)
+}
+#[tauri::command]
+pub async fn layout_annotation_width_picker(
+    window: WebviewWindow,
+    runtime: Backend<'_>,
+    session_id: String,
+    open: bool,
+) -> Result<()> {
+    if window.label() != controls::ANNOTATION_TOOLBAR_LABEL {
+        return Err(AppError::new(ErrorCode::PermissionDenied, "仅画笔工具栏可调整笔粗面板。"));
+    }
+    let mut session = runtime.session.lock().await;
+    if session.snapshot.id.as_deref() != Some(session_id.as_str())
+        || (open
+            && (session.cancel.is_cancelled()
+                || session.snapshot.stage != "streaming"
+                || !session.snapshot.viewing
+                || !session.snapshot.annotation.toolbar_open
+                || !session.snapshot.annotation.available))
+    {
+        return Err(AppError::new(ErrorCode::SessionEnded, "当前画笔工具不可用。"));
+    }
+    session.annotation_width_picker = open;
+    Ok(())
 }
 #[tauri::command]
 pub async fn show_session_controls(window: WebviewWindow, runtime: Backend<'_>) -> Result<()> {

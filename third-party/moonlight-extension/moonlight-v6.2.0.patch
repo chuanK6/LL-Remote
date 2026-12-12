@@ -571,74 +571,20 @@ index 151c69c..72cae22 100644
  
      static
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218d..a3454fc 100644
+index 29e218d..b6d2469 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
-@@ -2,6 +2,63 @@
+@@ -2,6 +2,9 @@
  
  #include <Limelight.h>
  #include "SDL_compat.h"
 +#include "../../llremote/llremoteinput.h"
 +#include <QJsonObject>
 +#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
-+#include "../../llremote/llremoteinput.h"
-+#include <QJsonObject>
-+#include <cstdio>
  
  #define VK_0 0x30
  #define VK_A 0x41
-@@ -182,6 +239,52 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -182,6 +185,52 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
      }
  }
  
@@ -691,7 +637,7 @@ index 29e218d..a3454fc 100644
  void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
  {
      short keyCode;
-@@ -195,6 +298,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +244,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
@@ -768,7 +714,7 @@ index 0ddc778..9088789 100644
  #include <QtMath>
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..083a4ec 100644
+index 40c1e59..2025e0f 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,4 +1,8 @@
@@ -780,7 +726,31 @@ index 40c1e59..083a4ec 100644
  #include "settings/streamingpreferences.h"
  #include "streaming/streamutils.h"
  #include "backend/richpresencemanager.h"
-@@ -1504,7 +1508,17 @@ void Session::updateOptimalWindowDisplayMode()
+@@ -1315,6 +1319,8 @@ private:
+     Session* m_Session;
+ };
+ 
++static SDL_Rect llWindowSize(const QByteArray& aspect, int streamWidth, int streamHeight, int maxWidth, int maxHeight);
++
+ void Session::getWindowDimensions(int& x, int& y,
+                                   int& width, int& height)
+ {
+@@ -1395,6 +1401,14 @@ void Session::getWindowDimensions(int& x, int& y,
+         height = m_StreamConfig.height;
+     }
+ 
++    const auto windowAspect = qgetenv("LLREMOTE_WINDOW_ASPECT");
++    if (!m_IsFullScreen && !windowAspect.isEmpty() && windowAspect != "stream" &&
++        SDL_GetDisplayUsableBounds(displayIndex, &usableBounds) == 0) {
++        const auto size = llWindowSize(windowAspect, m_StreamConfig.width, m_StreamConfig.height,
++                                      usableBounds.w * 9 / 10, qMin(height, usableBounds.h * 9 / 10));
++        width = size.w;
++        height = size.h;
++    }
+     x = y = SDL_WINDOWPOS_CENTERED_DISPLAY(displayIndex);
+ }
+ 
+@@ -1504,7 +1518,17 @@ void Session::updateOptimalWindowDisplayMode()
  
  void Session::toggleFullscreen()
  {
@@ -799,7 +769,7 @@ index 40c1e59..083a4ec 100644
  
  #if defined(Q_OS_WIN32) || defined(Q_OS_DARWIN)
      // Destroy the video decoder before toggling full-screen because D3D9 can try
-@@ -1522,13 +1536,16 @@ void Session::toggleFullscreen()
+@@ -1522,13 +1546,16 @@ void Session::toggleFullscreen()
  #endif
  
      // Actually enter/leave fullscreen
@@ -818,7 +788,7 @@ index 40c1e59..083a4ec 100644
          int x, y, width, height;
          getWindowDimensions(x, y, width, height);
          SDL_SetWindowSize(m_Window, width, height);
-@@ -1536,11 +1553,32 @@ void Session::toggleFullscreen()
+@@ -1536,11 +1563,32 @@ void Session::toggleFullscreen()
      }
  #endif
  
@@ -851,7 +821,7 @@ index 40c1e59..083a4ec 100644
  }
  
  void Session::notifyMouseEmulationMode(bool enabled)
-@@ -1712,6 +1750,7 @@ bool Session::startConnectionAsync()
+@@ -1712,6 +1760,7 @@ bool Session::startConnectionAsync()
          return false;
      }
  
@@ -859,7 +829,7 @@ index 40c1e59..083a4ec 100644
      emit connectionStarted();
      return true;
  }
-@@ -1814,6 +1853,9 @@ void Session::exec()
+@@ -1814,6 +1863,9 @@ void Session::exec()
      SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
  
      // We always want a resizable window with High DPI enabled
@@ -869,7 +839,7 @@ index 40c1e59..083a4ec 100644
      Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
  
      // If we're starting in windowed mode and the Moonlight GUI is maximized or
-@@ -1877,6 +1919,7 @@ void Session::exec()
+@@ -1877,6 +1929,7 @@ void Session::exec()
      }
  
      m_InputHandler->setWindow(m_Window);
@@ -877,7 +847,7 @@ index 40c1e59..083a4ec 100644
  
      QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
      QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
-@@ -1995,6 +2038,7 @@ void Session::exec()
+@@ -1995,6 +2048,7 @@ void Session::exec()
              continue;
          }
  #endif
@@ -885,7 +855,7 @@ index 40c1e59..083a4ec 100644
          switch (event.type) {
          case SDL_QUIT:
              SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-@@ -2003,6 +2047,12 @@ void Session::exec()
+@@ -2003,6 +2057,12 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -898,7 +868,7 @@ index 40c1e59..083a4ec 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2313,6 +2363,8 @@ DispatchDeferredCleanup:
+@@ -2313,6 +2373,8 @@ DispatchDeferredCleanup:
  
      // Uncapture the mouse and hide the window immediately,
      // so we can return to the Qt GUI ASAP.
@@ -907,7 +877,7 @@ index 40c1e59..083a4ec 100644
      m_InputHandler->setCaptureActive(false);
      SDL_EnableScreenSaver();
      SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "0");
-@@ -2377,3 +2429,82 @@ DispatchDeferredCleanup:
+@@ -2377,3 +2439,115 @@ DispatchDeferredCleanup:
      // reference.
      QThreadPool::globalInstance()->start(new DeferredSessionCleanupTask(this));
  }
@@ -937,7 +907,7 @@ index 40c1e59..083a4ec 100644
 +        LLAnnotation::refresh(m_Window, m_OverlayManager);
 +        return true;
 +    }
-+    if (kind == "annotation" || kind == "view") {
++    if (kind == "annotationToolbar" || kind == "annotation" || kind == "view") {
 +        return LLAnnotation::apply(patch, m_Window, m_OverlayManager);
 +    }
 +    if (kind == "shortcuts") {
@@ -952,11 +922,13 @@ index 40c1e59..083a4ec 100644
 +        m_InputHandler->llRemoteSetMouseMode(absolute);
 +        return true;
 +    }
-+    else if (kind == "window" && m_Window) {
++    else if ((kind == "window" || kind == "windowAspect") && m_Window) {
++        const bool adjustingAspect = kind == "windowAspect";
 +        const auto mode = preferences["windowMode"].toString();
 +        const Uint32 target = mode == "windowed" ? 0 :
 +            mode == "fullscreen" ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_FULLSCREEN_DESKTOP;
 +        const auto current = SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
++        if (adjustingAspect && (current != 0 || target != 0)) return false;
 +        if (current != target) {
 +            // Release the exclusive display mode before entering desktop fullscreen.
 +            if (current != 0 && !setFullscreenMode(0)) return false;
@@ -965,20 +937,32 @@ index 40c1e59..083a4ec 100644
 +        if ((SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != target) return false;
 +        if (target == 0) {
 +            SDL_Rect usable{};
-+            if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(m_Window), &usable) == 0) {
-+                int width, height;
-+                SDL_GetWindowSize(m_Window, &width, &height);
-+                // Some Windows drivers restore a maximized or monitor-sized window.
-+                if ((SDL_GetWindowFlags(m_Window) & SDL_WINDOW_MAXIMIZED) ||
-+                    width >= usable.w || height >= usable.h) {
-+                    SDL_RestoreWindow(m_Window);
-+                    SDL_Rect source{0, 0, m_StreamConfig.width, m_StreamConfig.height};
-+                    SDL_Rect size{0, 0, usable.w * 4 / 5, usable.h * 4 / 5};
-+                    StreamUtils::scaleSourceToDestinationSurface(&source, &size);
-+                    SDL_SetWindowSize(m_Window, size.w, size.h);
-+                    SDL_SetWindowPosition(m_Window, usable.x + (usable.w - size.w) / 2,
-+                                          usable.y + (usable.h - size.h) / 2);
-+                }
++            if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(m_Window), &usable) != 0) {
++                return !adjustingAspect;
++            }
++            int width, height;
++            SDL_GetWindowSize(m_Window, &width, &height);
++            // Some Windows drivers restore a maximized or monitor-sized window.
++            const bool oversized = (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_MAXIMIZED) ||
++                                   width >= usable.w || height >= usable.h;
++            const auto aspect = preferences["windowAspect"].toString().toLatin1();
++            if (adjustingAspect || oversized || (current != 0 && !aspect.isEmpty() && aspect != "stream")) {
++                if (oversized) SDL_RestoreWindow(m_Window);
++                int top = 0, left = 0, bottom = 0, right = 0;
++                SDL_GetWindowBordersSize(m_Window, &top, &left, &bottom, &right);
++                const int maxWidth = qMax(1, usable.w - left - right);
++                const int maxHeight = qMax(1, usable.h - top - bottom);
++                const auto size = llWindowSize(aspect, m_StreamConfig.width, m_StreamConfig.height,
++                                              oversized ? maxWidth * 4 / 5 : maxWidth,
++                                              oversized ? maxHeight * 4 / 5 : qMin(height, maxHeight));
++                int x, y;
++                SDL_GetWindowPosition(m_Window, &x, &y);
++                SDL_SetWindowSize(m_Window, size.w, size.h);
++                SDL_SetWindowPosition(m_Window,
++                                      qBound(usable.x + left, x + (width - size.w) / 2,
++                                             usable.x + left + maxWidth - size.w),
++                                      qBound(usable.y + top, y + (height - size.h) / 2,
++                                             usable.y + top + maxHeight - size.h));
 +            }
 +        } else {
 +            m_FullScreenFlag = target;
@@ -989,6 +973,25 @@ index 40c1e59..083a4ec 100644
 +        return LLRemoteBridge::applyAudio(preferences["volume"].toInt(75), preferences["muted"].toBool());
 +    }
 +    return false;
++}
++
++static SDL_Rect llWindowSize(const QByteArray& aspect, int streamWidth, int streamHeight, int maxWidth, int maxHeight)
++{
++    SDL_Rect source{0, 0, streamWidth, streamHeight};
++    const auto separator = aspect.indexOf(':');
++    if (separator > 0) {
++        const int width = aspect.first(separator).toInt();
++        const int height = aspect.sliced(separator + 1).toInt();
++        if (width > 0 && width <= 32 && height > 0 && height <= 32) {
++            source.w = width;
++            source.h = height;
++        }
++    }
++    SDL_Rect size{0, 0, qMax(1, maxWidth), qMax(1, maxHeight)};
++    StreamUtils::scaleSourceToDestinationSurface(&source, &size);
++    size.w = qMax(1, size.w);
++    size.h = qMax(1, size.h);
++    return size;
 +}
 diff --git a/app/streaming/session.h b/app/streaming/session.h
 index 53ac9e0..7367ab3 100644

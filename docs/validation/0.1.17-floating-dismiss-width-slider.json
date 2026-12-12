@@ -1,0 +1,39 @@
+{
+  "version": "0.1.17",
+  "date": "2026-12-10",
+  "timezone": "Asia/Shanghai",
+  "scope": "Local candidate. The public v0.1.17 release is dated 2026-12-02.",
+  "changes": [
+    "The expanded session menu dismisses on an outside mouse press or loss of focus.",
+    "The annotation width button opens a 1–12 pixel slider above the toolbar. The native window expands upward and the hit area follows the toolbar and slider."
+  ],
+  "validation": {
+    "scope": "Production build and package checks only, as requested",
+    "windowsReleaseBuild": "passed using node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+    "frontendProductionBuild": "passed",
+    "functionalTestsRun": false,
+    "moonlightReused": true,
+    "moonlightSha256": "0B46B8611EF268114CFDAE3A64646ACBCF80883CD5DFCFD7F6AF763D7E5718E8",
+    "bundle": {
+      "nativeBinariesChecked": 138,
+      "resourceFilesCompared": 1597,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true
+    }
+  },
+  "delivery": {
+    "zip": "release/LLRemote-Portable-x64-0.1.17.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.17.zip.sha256.txt",
+    "mainExecutableSha256": "47CEBA545F840D2A72863B3FB1F6157F48C5762688086BD10830BFBAF092750A",
+    "zipSha256": "9FD5FACDC509038AC99A3B353B5C1B6554E2055A77CBE580B0ECA1097CE6837F",
+    "zipBytes": 182635065,
+    "archiveFilesVerifiedByCRCAndSHA256": 1634,
+    "cleanDataInArchive": true,
+    "temporaryDeliveryCleaned": true,
+    "runtimeDirectory": "release/LLRemote-Portable-x64-0.1.17",
+    "runtimeDirectorySynchronized": true,
+    "localProgramFilesVerifiedAfterSync": 1634,
+    "preservedLocalFiles": 416,
+    "preservedLocalHashesUnchanged": true
+  }
+}

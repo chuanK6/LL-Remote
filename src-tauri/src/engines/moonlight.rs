@@ -318,6 +318,7 @@ impl MoonlightAdapter {
             .env("LLREMOTE_SESSION_TOKEN", token)
             .env("LLREMOTE_VIEWING", if viewing { "1" } else { "0" })
             .env("LLREMOTE_SHORTCUTS", serde_json::to_string(shortcuts)?)
+            .env("LLREMOTE_WINDOW_ASPECT", &preferences.window_aspect)
             .env("LLREMOTE_AUDIO_DEVICE", &preferences.audio_device)
             .env("LLREMOTE_AUDIO_VOLUME", preferences.volume.to_string())
             .env(
@@ -537,5 +538,38 @@ mod tests {
             (2560, 1440, 120, 42000)
         );
         assert_eq!(mouse.audio_config, original.audio_config);
+    }
+
+    #[test]
+    fn session_menu_applies_one_complete_quality_snapshot() {
+        let original = StreamPreferences::default();
+        let patch = serde_json::from_value(json!({
+            "kind": "quality", "width": 2560, "height": 1440, "fps": 120, "bitrateKbps": 32000
+        })).unwrap();
+        let updated = original.patched(&patch).unwrap();
+        let args = stream_args("10.3.0.1", "Desktop", &updated).unwrap();
+        assert!(args.windows(2).any(|item| item == ["--resolution", "2560x1440"]));
+        assert!(args.windows(2).any(|item| item == ["--fps", "120"]));
+        assert!(args.windows(2).any(|item| item == ["--bitrate", "32000"]));
+        assert_eq!(updated.volume, original.volume);
+        assert!(original.patched(&SessionPatch::Quality {
+            width: 2560, height: 1440, fps: 120, bitrate_kbps: 999,
+        }).is_err());
+    }
+
+    #[test]
+    fn session_menu_window_ratio_is_compatible_with_saved_preferences() {
+        let old: StreamPreferences = serde_json::from_value(json!({ "fps": 120 })).unwrap();
+        assert_eq!(old.window_aspect, "stream");
+        let resized = old.patched(&SessionPatch::WindowAspect { aspect: "4:3".into() }).unwrap();
+        assert_eq!(resized.window_aspect, "4:3");
+        assert_eq!(
+            stream_args("10.3.0.1", "Desktop", &resized).unwrap(),
+            stream_args("10.3.0.1", "Desktop", &old).unwrap(),
+        );
+        let fullscreen = resized.patched(&SessionPatch::Window { mode: "fullscreen".into() }).unwrap();
+        assert_eq!(fullscreen.window_aspect, "4:3");
+        assert!(fullscreen.patched(&SessionPatch::WindowAspect { aspect: "16:9".into() }).is_err());
+        assert!(old.patched(&SessionPatch::WindowAspect { aspect: "0:0".into() }).is_err());
     }
 }

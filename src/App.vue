@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { UserRound, ChevronDown } from 'lucide-vue-next'
+import { UserRound, ChevronDown, CircleArrowUp } from 'lucide-vue-next'
 import { bridge, native } from './bridge'
 import { normalizeError } from './domain'
 import { formatShortcut, readShortcut, shortcutActions } from './shortcuts'
@@ -10,6 +10,7 @@ import { useAppStore } from './stores/app'
 import ConnectionBanner from './components/ConnectionBanner.vue'
 import FeedbackMessage from './components/FeedbackMessage.vue'
 import SessionPanel from './pages/SessionPanel.vue'
+import SessionAnnotationToolbar from './pages/SessionAnnotationToolbar.vue'
 import SessionPerformance from './pages/SessionPerformance.vue'
 import MainSidebar from './components/MainSidebar.vue'
 import IncomingControlPanel from './components/IncomingControlPanel.vue'
@@ -21,7 +22,9 @@ const route = useRoute()
 const router = useRouter()
 const windowLabel = native ? getCurrentWindow().label : ''
 const performanceWindow = windowLabel === 'session-performance'
-const overlay = performanceWindow || windowLabel === 'session-controls' || new URLSearchParams(location.search).get('window') === 'session'
+const annotationWindow = windowLabel === 'session-annotation'
+const overlay = performanceWindow || annotationWindow || windowLabel === 'session-controls' || new URLSearchParams(location.search).get('window') === 'session'
+const latestVersion = ref<string | null>(null)
 const pairingDialog = ref<HTMLDialogElement>()
 const pairingInput = ref<HTMLInputElement>()
 const incomingPairingId = ref('')
@@ -41,6 +44,14 @@ const routeDeviceId = computed(() => route.name === 'history-device'
   ? app.snapshot.history.find(entry => entry.id === route.params.id)?.deviceId
   : ['device', 'saved-history-device', 'favorite-device'].includes(String(route.name)) ? route.params.id : null)
 const deviceHasStream = computed(() => routeDeviceId.value === app.snapshot.session.deviceId && !!routeDeviceId.value && app.snapshot.session.stage === 'streaming')
+
+async function openReleasePage() {
+  try {
+    await bridge.openReleasePage()
+  } catch (caught) {
+    app.tell(normalizeError(caught).message)
+  }
+}
 
 function handleShortcut(event: KeyboardEvent) {
   if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable]'))) return
@@ -128,6 +139,9 @@ watch(pendingPairings, pairings => {
 }, { deep: true, immediate: true, flush: 'post' })
 onMounted(async () => {
   if (overlay) return
+  if (native) {
+    void bridge.checkForUpdate().then(version => { latestVersion.value = version }).catch(() => {})
+  }
   await app.init()
   if (!native && route.name === 'devices' && app.snapshot.devices[0]) await router.replace(`/device/${app.snapshot.devices[0].id}`)
   if (native) {
@@ -174,11 +188,17 @@ watch(() => route.fullPath, () => {
 </script>
 <template>
   <SessionPerformance v-if="performanceWindow" />
+  <SessionAnnotationToolbar v-else-if="annotationWindow" />
   <SessionPanel v-else-if="overlay" />
   <div v-else class="shell" :class="{ 'incoming-expanded': incomingExpanded }">
     <header class="topbar">
       <div class="top-actions">
         <button v-if="app.initialized && app.needsOnboarding" class="onboarding-button" @click="router.push(app.onboardingPath)">完成首次连接</button>
+        <div class="update-notice" aria-live="polite">
+          <button v-if="latestVersion" class="update-button" title="在 GitHub 查看发布说明和下载" @click="openReleasePage">
+            <CircleArrowUp :size="16" />升级 v{{ latestVersion }}
+          </button>
+        </div>
         <button class="account-button" @click="router.push('/account')">
           <UserRound class="icon" />
           <span>{{ app.snapshot.account.username || '皎月连账号' }}</span>
@@ -232,6 +252,22 @@ watch(() => route.fullPath, () => {
 .workspace { grid-column: 2; grid-row: 2; }
 .incoming-expanded .topbar { grid-column: 1 / -1; }
 .top-actions { min-width: 0; margin-left: auto; }
+.update-notice:empty { position: absolute; }
+.update-notice { flex-shrink: 0; }
+.update-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid #c6dfff;
+  border-radius: 6px;
+  background: #eaf4ff;
+  color: #205ba9;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.update-button:hover { background: #d9ebff; }
 .account-button { min-width: 0; max-width: 220px; }
 .account-button .icon { flex-shrink: 0; }
 .account-button span { overflow: hidden; text-overflow: ellipsis; }

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
-import type { SessionPatch, StreamPreferences } from '../types'
+import type { StreamPreferences } from '../types'
 
-defineProps<{ live?: boolean; disabled?: boolean }>()
-const emit = defineEmits<{ apply: [patch: SessionPatch]; commit: [] }>()
+defineProps<{ compact?: boolean; disabled?: boolean }>()
+const emit = defineEmits<{ commit: [] }>()
 const stream = defineModel<StreamPreferences>({ required: true })
 
 const resolutions = ['1280x720', '1600x900', '1920x1080', '1920x1200', '2560x1440', '3440x1440', '3840x2160']
@@ -39,34 +39,28 @@ async function commitBitrate(event: Event) {
   }
   await nextTick()
   input.value = String(bitrate.value)
-  if (bitrateAtFocus !== bitrate.value) await commitQuality('bitrate')
+  if (bitrateAtFocus !== bitrate.value) await commitQuality()
   bitrateAtFocus = undefined
 }
 
-async function commitQuality(kind: 'resolution' | 'fps' | 'bitrate') {
+async function commitQuality() {
   await nextTick()
-  const { width, height, fps, bitrateKbps } = stream.value
-  switch (kind) {
-    case 'resolution': emit('apply', { kind, width, height }); break
-    case 'fps': emit('apply', { kind, fps }); break
-    case 'bitrate': emit('apply', { kind, bitrateKbps }); break
-  }
   emit('commit')
 }
 </script>
 
 <template>
-  <div class="quality-fields" :class="{ compact: live }">
+  <div class="quality-fields" :class="{ compact }">
     <div class="quality-row">
       <label for="quality-resolution">分辨率</label>
-      <select id="quality-resolution" v-model="resolution" :disabled="disabled" @change="commitQuality('resolution')">
+      <select id="quality-resolution" v-model="resolution" :disabled="disabled" @change="commitQuality">
         <option v-for="preset in resolutions" :key="preset" :value="preset">{{ preset.replace('x', ' × ') }}</option>
         <option v-if="!resolutions.includes(resolution)" :value="resolution" disabled>{{ stream.width }} × {{ stream.height }}（已保存）</option>
       </select>
     </div>
     <div class="quality-row">
       <label for="quality-fps">帧率</label>
-      <select id="quality-fps" v-model.number="fps" :disabled="disabled" @change="commitQuality('fps')">
+      <select id="quality-fps" v-model.number="fps" :disabled="disabled" @change="commitQuality">
         <option v-for="preset in frameRates" :key="preset" :value="preset">{{ preset }} FPS</option>
         <option v-if="!frameRates.includes(fps)" :value="fps" disabled>{{ fps }} FPS（已保存）</option>
       </select>
@@ -75,7 +69,7 @@ async function commitQuality(kind: 'resolution' | 'fps' | 'bitrate') {
       <label for="quality-bitrate">码率</label>
       <div class="bitrate-control">
         <input id="quality-bitrate" v-model.number="bitrate" type="range" :min="minBitrate" :max="maxBitrate" step="any"
-          :aria-valuetext="`${bitrate} Mbps`" :disabled="disabled" @change="commitQuality('bitrate')" />
+          :aria-valuetext="`${bitrate} Mbps`" :disabled="disabled" @change="commitQuality" />
         <input class="bitrate-number" type="number" :min="minBitrate" :max="maxBitrate" step="1"
           aria-label="码率数值（Mbps）" :value="bitrate" :disabled="disabled"
           @focus="bitrateAtFocus = bitrate" @input="editBitrate" @blur="commitBitrate" @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()" />

@@ -1,17 +1,35 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { X, Pencil, Hand, Undo2, Trash2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { normalizeError } from '../domain'
-import { defaultStream, emptySession, type SessionPatch, type WindowMode, type MouseMode } from '../types'
+import { defaultStream, emptySession, type SessionPatch, type SessionSnapshot, type WindowAspect, type WindowMode, type MouseMode } from '../types'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import StreamQuality from '../components/StreamQuality.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 const session = ref(emptySession())
-const draft = ref(defaultStream())
+const qualityDraft = ref(defaultStream())
+const volume = ref(defaultStream().volume)
 const expanded = ref(false)
+const menu = [
+  { id: 'quality', label: '分辨率、帧率、码率', icon: SlidersHorizontal },
+  { id: 'window', label: '调整窗口', icon: PanelTop },
+  { id: 'sound', label: '声音', icon: Volume2 },
+  { id: 'peripherals', label: '外设', icon: Mouse },
+  { id: 'tools', label: '工具', icon: Wrench },
+  { id: 'more', label: '更多', icon: LayoutGrid },
+] as const
+type Page = typeof menu[number]
+const page = ref<Page['id'] | null>(null)
+const menuButtons = ref<HTMLElement>()
+const backButton = ref<HTMLButtonElement>()
+const pageTitle = computed(() => menu.find(item => item.id === page.value)?.label)
+const windowModes: Record<WindowMode, string> = { windowed: '窗口', fullscreen: '全屏', borderless: '无边框' }
+const windowAspects: Record<WindowAspect, string> = { stream: '跟随串流', '16:9': '16:9', '16:10': '16:10', '4:3': '4:3', '21:9': '21:9' }
+const mouseModes: Record<MouseMode, string> = { office: '办公鼠标', game: '游戏鼠标' }
 type Edge = 'left' | 'right' | 'top' | 'bottom'
 const dockedEdge = ref<Edge>('right')
 const dragging = ref(false)
@@ -21,32 +39,63 @@ const disconnecting = ref(false)
 const performanceEnabled = ref(false)
 const savingPerformance = ref(false)
 const error = ref('')
-const penColors = [
-  { value: '#ff4d4f', name: '红色' }, { value: '#ffd43b', name: '黄色' }, { value: '#51cf66', name: '绿色' },
-  { value: '#339af0', name: '蓝色' }, { value: '#cc5de8', name: '紫色' }, { value: '#ffffff', name: '白色' },
-]
+const controlsDisabled = computed(() => !session.value.id || session.value.stage !== 'streaming'
+  || !session.value.preferences || applying.value || disconnecting.value)
+const qualityChanged = computed(() => {
+  const applied = session.value.preferences
+  return !!applied && (['width', 'height', 'fps', 'bitrateKbps'] as const).some(key => applied[key] !== qualityDraft.value[key])
+})
 let polling: ReturnType<typeof setInterval> | undefined
 let stopListening: (() => void) | undefined
 let stopFocusListener: (() => void) | undefined
+let stopDismissListener: (() => void) | undefined
 let pointerOrigin: { id: number; x: number; y: number } | undefined
 let moving: Promise<void> | undefined
 let suppressClick = false
+let closeAfterLayout = false
 async function layout(open: boolean) {
-  if (layingOut.value || open === expanded.value) return
+  if (layingOut.value) {
+    if (!open) closeAfterLayout = true
+    return
+  }
+  if (open === expanded.value) return
   layingOut.value = true
   if (open) error.value = ''
   try {
     if (native) performanceEnabled.value = await invoke<boolean>('layout_session_controls', { expanded: open })
     expanded.value = open
+    page.value = null
   } catch (caught) {
     error.value = normalizeError(caught).message
   } finally {
     layingOut.value = false
+    if (closeAfterLayout) {
+      closeAfterLayout = false
+      void layout(false)
+    }
   }
+}
+function openPage(next: Page['id']) {
+  const preferences = session.value.preferences
+  if (next === 'quality' && preferences) qualityDraft.value = { ...preferences }
+  if (next === 'sound' && preferences) volume.value = preferences.volume
+  error.value = ''
+  page.value = next
+  void nextTick(() => backButton.value?.focus())
+}
+function showMenu() {
+  const previous = page.value
+  page.value = null
+  error.value = ''
+  void nextTick(() => menuButtons.value?.querySelector<HTMLElement>(`[data-page="${previous}"]`)?.focus())
+}
+function escape() {
+  if (page.value) showMenu()
+  else void layout(false)
 }
 async function setPerformanceEnabled(enabled: boolean) {
   const sessionId = session.value.id
-  if (!sessionId || savingPerformance.value) return
+  if (!sessionId || controlsDisabled.value || savingPerformance.value) return
   savingPerformance.value = true
   error.value = ''
   try {
@@ -91,16 +140,39 @@ async function finishDrag(event: PointerEvent) {
     dragging.value = false
   }
 }
-async function apply(patch: SessionPatch) {
-  if (!session.value.id || applying.value) return
-  applying.value = true; error.value = ''
+async function update(operation: (sessionId: string) => Promise<SessionSnapshot>) {
+  const id = session.value.id
+  if (!id || controlsDisabled.value) return false
+  applying.value = true
+  error.value = ''
   try {
-    session.value = await bridge.updateSession(session.value.id, patch)
-    if (session.value.preferences) draft.value = { ...session.value.preferences }
+    session.value = await operation(id)
+    return true
   } catch (caught) {
     error.value = normalizeError(caught).message
+    return false
   } finally {
     applying.value = false
+  }
+}
+function apply(patch: SessionPatch) {
+  return update(id => bridge.updateSession(id, patch))
+}
+function applyQuality() {
+  if (!qualityChanged.value) return
+  const { width, height, fps, bitrateKbps } = qualityDraft.value
+  return apply({ kind: 'quality', width, height, fps, bitrateKbps })
+}
+function changeWindowAspect(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const aspect = select.value as WindowAspect
+  return apply({ kind: 'windowAspect', aspect }).then(() => {
+    select.value = session.value.preferences?.windowAspect ?? 'stream'
+  })
+}
+async function openAnnotationToolbar() {
+  if (session.value.viewing && await update(id => bridge.setAnnotationToolbar(id, true))) {
+    await layout(false)
   }
 }
 async function disconnect() {
@@ -115,103 +187,118 @@ async function disconnect() {
     disconnecting.value = false
   }
 }
-function audio() { return apply({ kind: 'audio', volume: draft.value.volume, muted: draft.value.muted, device: draft.value.audioDevice, hostAudio: draft.value.hostAudio }) }
-function penWidth(event: Event) { return apply({ kind: 'annotation', action: 'pen', color: session.value.annotation.color, width: Number((event.target as HTMLSelectElement).value) }) }
+async function changeAudio(muted: boolean) {
+  const preferences = session.value.preferences
+  if (!preferences) return
+  await apply({ kind: 'audio', volume: volume.value, muted, device: preferences.audioDevice, hostAudio: preferences.hostAudio })
+  volume.value = session.value.preferences?.volume ?? preferences.volume
+}
 onMounted(async () => {
   document.documentElement.classList.add('session-window')
   if (!native) return
   session.value = await bridge.session()
-  if (session.value.preferences) draft.value = { ...session.value.preferences }
   stopListening = await bridge.listenSession(value => { session.value = value })
   stopFocusListener = await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
     if (!focused) void layout(false)
   })
+  stopDismissListener = await listen('ll:session-controls-dismiss', () => { void layout(false) })
   polling = setInterval(async () => {
     if (!applying.value && !disconnecting.value) session.value = await bridge.session().catch(() => session.value)
   }, 1000)
 })
-onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusListener?.() })
+onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusListener?.(); stopDismissListener?.() })
 </script>
 <template>
-  <div class="session-surface" @click.self="layout(false)" @keydown.esc.prevent="layout(false)">
+  <div class="session-surface" @pointerdown.self="layout(false)" @keydown.esc.prevent="escape">
     <button v-if="!expanded" class="session-ball" :data-edge="dragging ? undefined : dockedEdge" aria-label="打开会话悬浮球设置"
       :title="error || '会话设置'" :disabled="layingOut"
       @click="openPanel" @pointerdown="startDrag" @pointermove="drag"
       @pointerup="finishDrag" @pointercancel="finishDrag" @lostpointercapture="finishDrag"><span>LL</span></button>
-    <section v-else class="session-settings" aria-label="本次远控设置">
-      <header class="float-head">
-        <h2 :title="session.deviceName || undefined">{{ session.deviceName || '本次连接' }}</h2>
-        <button class="plain-icon" aria-label="收起悬浮面板" @click="layout(false)"><X :size="18" /></button>
+    <section v-else class="settings-panel" aria-label="本次远控设置">
+      <header class="panel-header">
+        <button v-if="page" ref="backButton" class="header-button" aria-label="返回菜单" @click="showMenu"><ChevronLeft :size="18" /></button>
+        <h2 :title="pageTitle || session.deviceName || undefined">{{ pageTitle || session.deviceName || '远控设置' }}</h2>
+        <button class="header-button" aria-label="收起悬浮面板" @click="layout(false)"><X :size="16" /></button>
       </header>
-      <button class="disconnect-button" :disabled="disconnecting || !session.id" @click="disconnect">{{ disconnecting ? '正在断开…' : '断开本次连接' }}</button>
-      <FeedbackMessage :message="error" kind="error" />
-      <section class="session-group mode-setting">
-        <h3>操作模式</h3>
-        <div class="segments" role="group" aria-label="操作模式">
-          <button :class="{ active: !session.viewing }" :aria-pressed="!session.viewing" :disabled="applying || disconnecting || session.stage !== 'streaming'" @click="apply({ kind: 'viewing', enabled: false })">正常模式</button>
-          <button :class="{ active: session.viewing }" :aria-pressed="session.viewing" :disabled="applying || disconnecting || session.stage !== 'streaming'" @click="apply({ kind: 'viewing', enabled: true })">观看模式</button>
-        </div>
-        <p class="session-hint">{{ session.viewing ? '仅观看实时画面和收听声音，无法操作被控端。悬浮球仍可使用。' : '可使用键盘、鼠标等操作被控端。' }}</p>
-      </section>
-      <div class="performance-setting">
-        <span>性能监测</span>
-        <ToggleSwitch label="性能监测" :model-value="performanceEnabled" :disabled="!session.id || savingPerformance"
-          @update:model-value="setPerformanceEnabled" />
-      </div>
-      <section v-if="session.viewing" class="session-group annotation-setting" aria-label="标注与画面浏览">
-        <h3>标注与浏览</h3>
-        <p class="session-hint">{{ session.annotation.available ? (session.annotation.renderMode === 'captured' ? '笔迹随对方画面同步显示。' : '笔迹会同时显示在对方屏幕上。') : session.annotation.message || '正在连接被控端标注服务…' }}</p>
-        <button v-if="!session.annotation.available" class="small-button" :disabled="applying || session.stage !== 'streaming'" @click="apply({ kind: 'annotation', action: 'retry' })">重连标注</button>
-        <div class="segments" role="group" aria-label="观看工具">
-          <button :class="{ active: session.annotation.tool === 'pen' }" :aria-pressed="session.annotation.tool === 'pen'" :disabled="applying || !session.annotation.available || session.stage !== 'streaming'" @click="apply({ kind: 'annotation', action: 'pen' })"><Pencil :size="14" />画笔</button>
-          <button :class="{ active: session.annotation.tool === 'pan' }" :aria-pressed="session.annotation.tool === 'pan'" :disabled="applying || session.stage !== 'streaming'" @click="apply({ kind: 'annotation', action: 'pan' })"><Hand :size="14" />拖拽浏览</button>
-        </div>
-        <div class="pen-options">
-          <div class="pen-colors" role="group" aria-label="画笔颜色">
-            <button v-for="penColor in penColors" :key="penColor.value" :style="{ backgroundColor: penColor.value }" :class="{ selected: session.annotation.color === penColor.value }" :aria-label="penColor.name" :aria-pressed="session.annotation.color === penColor.value" :title="penColor.name" :disabled="applying || !session.annotation.available || session.stage !== 'streaming'" @click="apply({ kind: 'annotation', action: 'pen', color: penColor.value })" />
+      <div class="panel-body">
+        <FeedbackMessage :message="error" kind="error" />
+        <nav v-if="!page" ref="menuButtons" class="menu-list" aria-label="远控设置菜单">
+          <button v-for="item in menu" :key="item.id" type="button" class="menu-row" :data-page="item.id"
+            :disabled="item.id === 'quality' && !session.preferences" @click="openPage(item.id)">
+            <component :is="item.icon" class="row-icon" :size="17" aria-hidden="true" />
+            <span>{{ item.label }}</span>
+            <ChevronRight class="row-arrow" :size="15" aria-hidden="true" />
+          </button>
+          <div class="exit-group">
+            <button type="button" class="menu-row exit-row" :disabled="disconnecting || !session.id" @click="disconnect">
+              <LogOut class="row-icon" :size="17" aria-hidden="true" />
+              <span>{{ disconnecting ? '正在退出…' : '退出远控' }}</span>
+            </button>
           </div>
-          <select :value="session.annotation.width" aria-label="画笔粗细" :disabled="applying || !session.annotation.available || session.stage !== 'streaming'" @change="penWidth"><option :value="2">细</option><option :value="4">中</option><option :value="8">粗</option><option :value="12">很粗</option></select>
-        </div>
-        <div class="annotation-actions">
-          <button class="small-button" :disabled="applying || !session.annotation.available || !session.annotation.strokes || session.stage !== 'streaming'" @click="apply({ kind: 'annotation', action: 'undo' })"><Undo2 :size="14" />撤销</button>
-          <button class="small-button" :disabled="applying || !session.annotation.available || !session.annotation.strokes || session.stage !== 'streaming'" @click="apply({ kind: 'annotation', action: 'clear' })"><Trash2 :size="14" />清空标注</button>
-        </div>
-        <div class="view-actions" role="group" aria-label="画面缩放">
-          <button class="small-button" aria-label="缩小画面" :disabled="applying || session.annotation.zoom <= 0.5 || session.stage !== 'streaming'" @click="apply({ kind: 'view', action: 'zoomOut' })"><ZoomOut :size="16" /></button>
-          <span>{{ Math.round(session.annotation.zoom * 100) }}%</span>
-          <button class="small-button" aria-label="放大画面" :disabled="applying || session.annotation.zoom >= 6 || session.stage !== 'streaming'" @click="apply({ kind: 'view', action: 'zoomIn' })"><ZoomIn :size="16" /></button>
-          <button class="small-button" :disabled="applying || session.stage !== 'streaming'" @click="apply({ kind: 'view', action: 'reset' })"><RotateCcw :size="14" />还原默认</button>
-        </div>
-        <p class="session-hint">滚轮缩放；选择画笔后拖动标注，选择拖拽浏览或按住右键平移画面。结束连接会清除本次笔迹。</p>
-        <FeedbackMessage v-if="session.annotation.available && session.annotation.message" :message="session.annotation.message" kind="warning" />
-      </section>
-      <section class="session-group">
-        <h3>画质</h3>
-        <StreamQuality v-model="draft" live :disabled="applying" @apply="apply" />
-        <p class="session-hint">{{ session.viewing ? '更改画质会短暂重连并清除本次标注。' : '更改画质会短暂重连。' }}</p>
-      </section>
-      <section class="session-group">
-        <h3>窗口与鼠标</h3>
-        <div class="segments" role="group" aria-label="窗口模式">
-          <button v-for="(name, mode) in { fullscreen: '全屏', windowed: '窗口', borderless: '无边框' }" :key="mode"
-            :class="{ active: session.preferences?.windowMode === mode }" :aria-pressed="session.preferences?.windowMode === mode"
-            :disabled="applying" @click="apply({ kind: 'window', mode: mode as WindowMode })">{{ name }}</button>
-        </div>
-        <div class="segments" role="group" aria-label="鼠标模式">
-          <button v-for="(name, mode) in { game: '游戏鼠标', office: '办公鼠标' }" :key="mode"
-            :class="{ active: session.preferences?.mouseMode === mode }" :aria-pressed="session.preferences?.mouseMode === mode"
-            :disabled="applying || session.viewing" @click="apply({ kind: 'mouse', mode: mode as MouseMode })">{{ name }}</button>
-        </div>
-      </section>
-      <section class="session-group">
-        <h3>音频</h3>
-        <div class="float-volume">
-          <label for="sessionVolume">音量</label>
-          <input id="sessionVolume" v-model.number="draft.volume" type="range" min="0" max="100" :disabled="applying" @change="audio" />
-          <span>{{ draft.volume }}%</span>
-          <button class="small-button" :disabled="applying" @click="draft.muted = !draft.muted; audio()">{{ draft.muted ? '取消静音' : '静音' }}</button>
-        </div>
-      </section>
+        </nav>
+        <section v-else-if="page === 'quality'" class="settings-page quality-page" aria-label="画质设置">
+          <StreamQuality v-model="qualityDraft" compact :disabled="controlsDisabled" />
+          <p class="panel-hint">{{ session.viewing ? '应用画质会短暂重连，并清除本次标注。' : '应用画质后会短暂重连。' }}</p>
+          <button type="button" class="primary apply-quality" :disabled="controlsDisabled || !qualityChanged" @click="applyQuality">
+            {{ applying ? '正在应用…' : '应用' }}
+          </button>
+        </section>
+        <section v-else-if="page === 'window'" class="settings-page" aria-label="窗口设置">
+          <h3>窗口模式</h3>
+          <div class="segments" role="group" aria-label="窗口模式">
+            <button v-for="(name, mode) in windowModes" :key="mode" type="button"
+              :class="{ active: session.preferences?.windowMode === mode }" :aria-pressed="session.preferences?.windowMode === mode"
+              :disabled="controlsDisabled" @click="apply({ kind: 'window', mode })">{{ name }}</button>
+          </div>
+          <div class="setting-row">
+            <label for="sessionWindowAspect">窗口比例</label>
+            <select id="sessionWindowAspect" :value="session.preferences?.windowAspect ?? 'stream'"
+              :disabled="controlsDisabled || session.preferences?.windowMode !== 'windowed'" @change="changeWindowAspect">
+              <option v-for="(name, aspect) in windowAspects" :key="aspect" :value="aspect">{{ name }}</option>
+            </select>
+          </div>
+          <p v-if="session.preferences?.windowMode !== 'windowed'" class="panel-hint">窗口模式下可调整比例。</p>
+        </section>
+        <section v-else-if="page === 'sound'" class="settings-page" aria-label="声音设置">
+          <div class="setting-row volume-row">
+            <label for="sessionVolume">音量</label>
+            <input id="sessionVolume" v-model.number="volume" type="range" min="0" max="100" :disabled="controlsDisabled"
+              :aria-valuetext="`${volume}%`" @change="changeAudio(!!session.preferences?.muted)" />
+            <span>{{ volume }}%</span>
+          </div>
+          <div class="setting-row">
+            <span>静音</span>
+            <ToggleSwitch label="静音" :model-value="!!session.preferences?.muted" :disabled="controlsDisabled"
+              @update:model-value="changeAudio" />
+          </div>
+        </section>
+        <section v-else-if="page === 'peripherals'" class="settings-page" aria-label="外设设置">
+          <div class="segments" role="group" aria-label="鼠标模式">
+            <button v-for="(name, mode) in mouseModes" :key="mode" type="button"
+              :class="{ active: session.preferences?.mouseMode === mode }" :aria-pressed="session.preferences?.mouseMode === mode"
+              :disabled="controlsDisabled || session.viewing" @click="apply({ kind: 'mouse', mode })">{{ name }}</button>
+          </div>
+          <p v-if="session.viewing" class="panel-hint">关闭观看模式后可切换鼠标模式。</p>
+        </section>
+        <section v-else-if="page === 'tools'" class="settings-page tools-page" aria-label="远控工具">
+          <div class="setting-row">
+            <span>性能监测</span>
+            <ToggleSwitch label="性能监测" :model-value="performanceEnabled" :disabled="controlsDisabled || savingPerformance"
+              @update:model-value="setPerformanceEnabled" />
+          </div>
+          <div class="setting-row">
+            <span>观看模式</span>
+            <ToggleSwitch label="观看模式" :model-value="session.viewing" :disabled="controlsDisabled"
+              @update:model-value="enabled => apply({ kind: 'viewing', enabled })" />
+          </div>
+          <button type="button" class="menu-row annotation-entry" :aria-expanded="session.annotation.toolbarOpen"
+            :disabled="controlsDisabled || !session.viewing" :title="session.viewing ? undefined : '开启观看模式后可用'"
+            @click="openAnnotationToolbar">
+            <Pencil class="row-icon" :size="17" aria-hidden="true" />标注
+            <ChevronRight class="row-arrow" :size="15" aria-hidden="true" />
+          </button>
+        </section>
+      </div>
     </section>
   </div>
 </template>
@@ -246,44 +333,89 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
 .session-ball[data-edge='right']::before { right: -100%; }
 .session-ball[data-edge='top']::before { top: -100%; }
 .session-ball[data-edge='bottom']::before { bottom: -100%; }
-.session-settings {
-  inset: 4px;
-  padding: 13px 14px;
+.settings-panel {
+  position: absolute;
+  inset: 3px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid #f5faffb8;
+  border-radius: 12px;
+  background: #f3f7fce8;
+  box-shadow: 0 2px 8px #14294140;
+  color: #203147;
+  font-size: 14px;
 }
-.session-settings .float-head { align-items: center; gap: 10px; }
-.session-settings .float-head h2 { min-width: 0; margin: 0; }
-.session-settings .float-head button { flex-shrink: 0; }
-.performance-setting {
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 0 5px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #839ab32b;
+}
+.panel-header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.header-button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border-radius: 6px;
+  color: #42546c;
+}
+.panel-body { min-height: 0; overflow: auto; scrollbar-width: thin; }
+.panel-body :deep(.inline-message) { margin: 4px 5px; padding: 6px 8px; font-size: 12px; }
+.menu-list { display: grid; gap: 2px; }
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+.menu-row:hover:enabled, .header-button:hover { background: #bfd2e54f; }
+.menu-row:focus-visible, .header-button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.row-icon, .row-arrow { flex-shrink: 0; }
+.row-arrow { margin-left: auto; color: #54667f; }
+.exit-group { margin-top: 3px; padding-top: 4px; border-top: 1px solid #839ab32b; }
+.exit-row { color: #b23836; }
+.exit-row:hover:enabled { background: #efb6b24d; }
+.settings-page { padding: 5px 9px 10px; }
+.settings-page h3 { margin: 7px 0; font-size: 13px; font-weight: 600; }
+.settings-page .segments button { min-height: 33px; }
+.setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #dce5ee;
+  gap: 9px;
+  min-height: 45px;
+  border-bottom: 1px solid #839ab32b;
   font-size: 13px;
-  font-weight: 600;
 }
-.session-group + .session-group { margin-top: 13px; padding-top: 12px; border-top: 1px solid #dce5ee; }
-.session-group h3 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-}
-.session-group .segments + .segments { margin-top: 6px; }
-.session-group .float-volume { gap: 5px; }
-.session-group .float-volume button { padding-inline: 7px; }
-.disconnect-button { margin-bottom: 12px; }
-.mode-setting { margin-bottom: 12px; }
-.annotation-setting { margin-bottom: 12px; }
-.annotation-setting .segments button, .annotation-actions button, .view-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
-.pen-options, .annotation-actions, .view-actions { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
-.pen-options { justify-content: space-between; }
-.pen-options select { width: 65px; min-width: 0; height: 29px; padding: 0 4px; font-size: 12px; }
-.pen-colors { display: flex; gap: 6px; }
-.pen-colors button { width: 22px; height: 22px; padding: 0; border: 1px solid #a6b7c9; border-radius: 50%; }
-.pen-colors button.selected { outline: 2px solid var(--blue); outline-offset: 2px; }
-.view-actions span { min-width: 40px; text-align: center; font-size: 12px; }
-.view-actions button:last-child { margin-left: auto; }
+.setting-row select { width: 116px; min-width: 0; height: 31px; font-size: 12px; }
+.volume-row input { flex: 1; min-width: 0; margin: 0; }
+.volume-row span { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.panel-hint { margin: 8px 0; color: #5b6d84; font-size: 12px; line-height: 1.55; }
+.apply-quality { width: 100%; min-height: 35px; margin-top: 4px; padding: 5px 8px; }
+.annotation-entry { margin-top: 5px; }
+.annotation-entry:disabled { color: #69798d; }
 </style>

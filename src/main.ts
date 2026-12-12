@@ -8,7 +8,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 const windowLabel = isTauri() ? getCurrentWindow().label : ''
-if (['session-controls', 'session-performance'].includes(windowLabel) || new URLSearchParams(location.search).get('window') === 'session') {
+if (['session-controls', 'session-annotation', 'session-performance'].includes(windowLabel) || new URLSearchParams(location.search).get('window') === 'session') {
   document.documentElement.classList.add('session-window')
 }
 

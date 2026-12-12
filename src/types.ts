@@ -4,9 +4,10 @@ import { defaultShortcuts, type Shortcuts } from './shortcuts'
 export interface AppError { code: string; message: string; retryable: boolean; reauthenticate: boolean }
 export type MouseMode = 'game' | 'office'
 export type WindowMode = 'fullscreen' | 'windowed' | 'borderless'
+export type WindowAspect = 'stream' | '16:9' | '16:10' | '4:3' | '21:9'
 export interface StreamPreferences {
   width: number; height: number; fps: number; bitrateKbps: number
-  codec: 'auto' | 'h264' | 'hevc' | 'av1'; windowMode: WindowMode; mouseMode: MouseMode
+  codec: 'auto' | 'h264' | 'hevc' | 'av1'; windowMode: WindowMode; windowAspect: WindowAspect; mouseMode: MouseMode
   audioConfig: 'stereo' | '5.1' | '7.1'; hostAudio: boolean; volume: number; muted: boolean
   audioDevice: string; captureKeys: 'fullscreen' | 'always' | 'never'; gamepad: boolean
 }
@@ -66,7 +67,7 @@ export interface SessionSnapshot {
   annotation: AnnotationState
 }
 export interface AnnotationState {
-  available: boolean; tool: 'pen' | 'pan'; color: string; width: number; zoom: number; strokes: number; message: string | null
+  available: boolean; toolbarOpen: boolean; tool: 'pen' | 'pan'; color: string; width: number; zoom: number; strokes: number; message: string | null
   renderMode?: 'local' | 'captured'
 }
 export interface AnnotationHostStatus { ready: boolean; port: number | null; error: string | null }
@@ -88,17 +89,19 @@ export type SessionPatch =
   | { kind: 'annotation'; action: 'pen' | 'pan' | 'clear' | 'undo' | 'retry'; color?: string; width?: number }
   | { kind: 'view'; action: 'zoomIn' | 'zoomOut' | 'reset' }
   | { kind: 'viewing'; enabled: boolean }
+  | { kind: 'quality'; width: number; height: number; fps: number; bitrateKbps: number }
   | { kind: 'resolution'; width: number; height: number }
   | { kind: 'bitrate'; bitrateKbps: number }
   | { kind: 'fps'; fps: number }
   | { kind: 'mouse'; mode: MouseMode }
   | { kind: 'window'; mode: WindowMode }
+  | { kind: 'windowAspect'; aspect: WindowAspect }
   | { kind: 'audio'; volume: number; muted: boolean; device: string; hostAudio: boolean }
 export interface Diagnostic { name: string; status: string; detail: string }
 
-export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true })
+export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', windowAspect: 'stream', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true })
 export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
-export const defaultAnnotation = (): AnnotationState => ({ available: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
+export const defaultAnnotation = (): AnnotationState => ({ available: false, toolbarOpen: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
 export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation() })
 export const emptySnapshot = (): AppSnapshot => ({ version, portable: false, dataDirectory: '', preferences: defaultPreferences(), account: { username: null, authenticated: false, quotaMinutes: null, quotaState: 'unknown', updatedAt: null, localCode: null, localName: null, localVpnAddress: null, serverRunning: false, protocolSupported: false }, devices: [], history: [], sunshine: { running: false, ready: false, accountInitialized: false, accountUsername: null, credentialValid: false, external: false, port: 47990, locale: 'zh', apps: [], pendingPairings: [], config: { outputName: '', audioSink: '', adapterName: '' } }, session: emptySession(), components: [], powerStatus: '正在检查', storageWarning: null })

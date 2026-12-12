@@ -201,20 +201,25 @@ async fn check_stream_controls(
     use serde_json::json;
     use std::{sync::atomic::Ordering, time::Duration};
     use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM},
+        Foundation::{HWND, LPARAM, RECT},
         UI::WindowsAndMessaging::{
-            EnumWindows, GetClassNameW, GetWindowLongW, GetWindowThreadProcessId, GWL_STYLE,
+            EnumWindows, GetClassNameW, GetClientRect, GetWindowLongW, GetWindowThreadProcessId, GWL_STYLE,
             WS_CAPTION,
         },
     };
+    type WindowGeometry = (bool, i32, i32);
     unsafe extern "system" fn inspect(window: HWND, state: LPARAM) -> i32 {
-        let state = &mut *(state as *mut (u32, Option<bool>));
+        let state = &mut *(state as *mut (u32, Option<WindowGeometry>));
         let mut pid = 0;
         GetWindowThreadProcessId(window, &mut pid);
         let mut class = [0u16; 32];
         let len = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
         if pid == state.0 && len == 7 && class[..7].iter().copied().eq("SDL_app".encode_utf16()) {
-            state.1 = Some(GetWindowLongW(window, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION);
+            let mut client: RECT = std::mem::zeroed();
+            if GetClientRect(window, &mut client) != 0 {
+                let caption = GetWindowLongW(window, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
+                state.1 = Some((caption, client.right - client.left, client.bottom - client.top));
+            }
             return 0;
         }
         1
@@ -225,6 +230,7 @@ async fn check_stream_controls(
         fps: 30,
         bitrate_kbps: 5000,
         window_mode: "windowed".into(),
+        window_aspect: "16:10".into(),
         ..Default::default()
     };
     let pipe = format!("LLRemote-{}", uuid::Uuid::new_v4());
@@ -250,9 +256,35 @@ async fn check_stream_controls(
     })
     .await
     .expect("A frame must render before testing controls");
+    let geometry = || {
+        let mut state = (pid, None::<WindowGeometry>);
+        unsafe { EnumWindows(Some(inspect), &mut state as *mut _ as isize) };
+        state.1.expect("Moonlight SDL window geometry")
+    };
+    let check_aspect = |numerator: i32, denominator: i32| {
+        let (_, width, height) = geometry();
+        assert!(
+            (width * denominator - height * numerator).abs() <= numerator.max(denominator),
+            "Expected {numerator}:{denominator} window, measured {width} × {height}"
+        );
+    };
+    check_aspect(16, 10);
     moonlight
         .ipc(&pipe, &token, "input", json!({ "suspended": true }), pid)
         .await?;
+    moonlight
+        .ipc(
+            &pipe,
+            &token,
+            "apply",
+            json!({
+                "patch": { "kind": "windowAspect", "aspect": "4:3" },
+                "preferences": { "windowMode": "windowed", "windowAspect": "4:3" }
+            }),
+            pid,
+        )
+        .await?;
+    check_aspect(4, 3);
     for (mode, caption) in [
         ("borderless", false),
         ("windowed", true),
@@ -264,15 +296,17 @@ async fn check_stream_controls(
                 &pipe,
                 &token,
                 "apply",
-                json!({ "patch": { "kind": "window" }, "preferences": { "windowMode": mode } }),
+                json!({
+                    "patch": { "kind": "window", "mode": mode },
+                    "preferences": { "windowMode": mode, "windowAspect": "4:3" }
+                }),
                 pid,
             )
             .await?;
-        let mut state = (pid, None::<bool>);
-        unsafe {
-            EnumWindows(Some(inspect), &mut state as *mut _ as isize);
+        assert_eq!(geometry().0, caption, "Native window style for {mode}");
+        if mode == "windowed" {
+            check_aspect(4, 3);
         }
-        assert_eq!(state.1, Some(caption), "Native window style for {mode}");
     }
     for mode in ["game", "office"] {
         moonlight

@@ -4,12 +4,17 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { bridge } from '../../src/bridge'
 import { defaultStream, emptySession, type SessionSnapshot } from '../../src/types'
 import SessionPanel from '../../src/pages/SessionPanel.vue'
+import SessionAnnotationToolbar from '../../src/pages/SessionAnnotationToolbar.vue'
 
 vi.mock('../../src/bridge', () => ({
   native: true,
-  bridge: { session: vi.fn(), updateSession: vi.fn(), listenSession: vi.fn().mockResolvedValue(() => {}) },
+  bridge: {
+    session: vi.fn(), updateSession: vi.fn(), setAnnotationToolbar: vi.fn(), disconnect: vi.fn(),
+    listenSession: vi.fn().mockResolvedValue(() => {}),
+  },
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(false) }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() => {}) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onFocusChanged: vi.fn().mockResolvedValue(() => {}) }) }))
 
 let panel: VueWrapper | undefined
@@ -19,96 +24,229 @@ afterEach(() => { panel?.unmount(); panel = undefined; vi.clearAllMocks(); docum
 async function openPanel(overrides: Partial<SessionSnapshot> = {}) {
   const session = { ...emptySession(), id: 'active-session', stage: 'streaming', preferences: defaultStream(), ...overrides }
   vi.mocked(bridge.session).mockResolvedValue(session)
-  panel = mount(SessionPanel, { global: { stubs: { StreamQuality: true } } })
+  panel = mount(SessionPanel)
   await flushPromises()
   await panel.get('.session-ball').trigger('click')
   await flushPromises()
   return session
 }
 
-describe('悬浮球操作模式', () => {
-  it('连接失败时重连标注，只提交标注操作并在就绪后启用画笔', async () => {
-    const session=await openPanel({ viewing:true, annotation:{...emptySession().annotation,message:'标注配对证书握手超时'} })
-    const retry=panel!.findAll('button').find(button=>button.text()==='重连标注')!
-    expect(panel!.text()).toContain('握手超时')
-    let finish!: (value: typeof session)=>void
-    vi.mocked(bridge.updateSession).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
-    await retry.trigger('click')
-    expect(bridge.updateSession).toHaveBeenCalledWith('active-session',{kind:'annotation',action:'retry'})
-    expect(retry.attributes('disabled')).toBeDefined()
-    finish({...session,annotation:{...session.annotation,available:true,message:null}})
-    await flushPromises()
-    expect(panel!.findAll('button').some(button=>button.text()==='重连标注')).toBe(false)
-    expect(panel!.get('[aria-label="观看工具"]').findAll('button')[0]!.attributes('disabled')).toBeUndefined()
-    expect(panel!.get('[aria-label="操作模式"]').findAll('button')[1]!.attributes('aria-pressed')).toBe('true')
-  })
-  it('采集兼容路径仍提供画笔，不把排除采集失败当作标注不可用', async () => {
-    await openPanel({ viewing: true, annotation: { ...emptySession().annotation, available: true, renderMode: 'captured' } })
-    expect(panel!.get('[aria-label="标注与画面浏览"]').text()).toContain('笔迹随对方画面同步显示')
-    expect(panel!.get('[aria-label="观看工具"]').findAll('button')[0]!.attributes('disabled')).toBeUndefined()
-  })
-  it('正常模式隐藏标注，观看但未认证时禁止画笔而保留本地浏览', async () => {
+async function openPage(page: string) {
+  await panel!.get(`[data-page="${page}"]`).trigger('click')
+  await flushPromises()
+}
+
+async function backToMenu() {
+  await panel!.get('[aria-label="返回菜单"]').trigger('click')
+  await flushPromises()
+}
+
+async function openToolbar(overrides: Partial<SessionSnapshot['annotation']> = {}) {
+  const session = {
+    ...emptySession(), id: 'active-session', stage: 'streaming', viewing: true,
+    annotation: { ...emptySession().annotation, toolbarOpen: true, ...overrides },
+  }
+  vi.mocked(bridge.session).mockResolvedValue(session)
+  panel = mount(SessionAnnotationToolbar)
+  await flushPromises()
+  return session
+}
+
+describe('观看画笔工具栏', () => {
+  it('观看模式从悬浮球打开独立工具栏', async () => {
     const session = await openPanel()
-    expect(panel!.find('[aria-label="标注与画面浏览"]').exists()).toBe(false)
+    await openPage('tools')
+    const annotation = panel!.get('.annotation-entry')
+    expect(annotation.attributes('disabled')).toBeDefined()
     vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, viewing: true })
-    await panel!.get('[aria-label="操作模式"]').findAll('button')[1]!.trigger('click')
+    await panel!.get('[role="switch"][aria-label="观看模式"]').trigger('click')
     await flushPromises()
+    expect(panel!.find('[aria-label="观看工具"]').exists()).toBe(false)
+    expect(annotation.attributes('disabled')).toBeUndefined()
+    vi.mocked(bridge.setAnnotationToolbar).mockResolvedValueOnce({
+      ...session, viewing: true, annotation: { ...session.annotation, toolbarOpen: true },
+    })
+    await panel!.get('.annotation-entry').trigger('click')
+    await flushPromises()
+    expect(bridge.setAnnotationToolbar).toHaveBeenCalledWith('active-session', true)
+    expect(panel!.find('.session-ball').exists()).toBe(true)
+  })
+  it('标注未认证时允许拖拽和缩放，并提供重连', async () => {
+    const session = await openToolbar({ message: '标注配对证书握手超时' })
     const tools = panel!.get('[aria-label="观看工具"]').findAll('button')
     expect(tools[0]!.attributes('disabled')).toBeDefined()
     expect(tools[1]!.attributes('disabled')).toBeUndefined()
     expect(panel!.get('[aria-label="放大画面"]').attributes('disabled')).toBeUndefined()
+    expect(panel!.get('.retry-button').attributes('title')).toContain('握手超时')
+    expect(panel!.find('.toolbar-status').exists()).toBe(false)
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({
+      ...session, annotation: { ...session.annotation, available: true, renderMode: 'captured', message: null },
+    })
+    await panel!.get('.retry-button').trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenCalledWith('active-session', { kind: 'annotation', action: 'retry' })
+    expect(panel!.find('.retry-button').exists()).toBe(false)
+    expect(tools[0]!.attributes('disabled')).toBeUndefined()
   })
-
-  it('认证后使用画笔与缩放操作，失败时保持观看模式', async () => {
-    const annotation = { ...emptySession().annotation, available: true, strokes: 1 }
-    const session = await openPanel({ viewing: true, annotation })
+  it('从工具栏选择画笔、缩放、Esc 清屏并关闭', async () => {
+    const session = await openToolbar({ available: true, strokes: 1 })
+    expect(panel!.get('[aria-label="撤销"]').attributes('title')).toContain('右键')
+    expect(panel!.get('[aria-label="清空标注"]').attributes('title')).toContain('Esc')
+    expect(panel!.get('[aria-label="关闭画笔工具"]').text()).toBe('')
     let acknowledge!: (value: typeof session) => void
     vi.mocked(bridge.updateSession).mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve }))
     const pen = panel!.get('[aria-label="观看工具"]').findAll('button')[0]!
     await pen.trigger('click')
     expect(pen.attributes('disabled')).toBeDefined()
     expect(bridge.updateSession).toHaveBeenCalledWith('active-session', { kind: 'annotation', action: 'pen' })
-    acknowledge({ ...session, annotation: { ...annotation, tool: 'pen' } })
+    acknowledge({ ...session, annotation: { ...session.annotation, tool: 'pen' } })
     await flushPromises()
     expect(pen.attributes('aria-pressed')).toBe('true')
-    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, annotation: { ...annotation, zoom: 1.25 } })
+    const zoomed = { ...session, annotation: { ...session.annotation, zoom: 1.25 } }
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce(zoomed)
     await panel!.get('[aria-label="放大画面"]').trigger('click')
     await flushPromises()
     expect(panel!.get('[aria-label="画面缩放"]').text()).toContain('125%')
-    vi.mocked(bridge.updateSession).mockRejectedValueOnce({ code: 'NETWORK_FAILED', message: '标注连接中断' })
-    await panel!.findAll('button').find(button => button.text() === '清空标注')!.trigger('click')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({
+      ...zoomed, annotation: { ...zoomed.annotation, strokes: 0 },
+    })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
     await flushPromises()
-    expect(panel!.find('[aria-label="标注与画面浏览"]').exists()).toBe(true)
-    expect(panel!.get('[aria-label="操作模式"]').findAll('button')[1]!.attributes('aria-pressed')).toBe('true')
-    expect(panel!.text()).toContain('标注连接中断')
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'annotation', action: 'clear' })
+    expect(panel!.get('[aria-label="清空标注"]').attributes('disabled')).toBeDefined()
+    vi.mocked(bridge.setAnnotationToolbar).mockResolvedValueOnce({
+      ...zoomed, annotation: { ...zoomed.annotation, toolbarOpen: false },
+    })
+    await panel!.get('[aria-label="关闭画笔工具"]').trigger('click')
+    await flushPromises()
+    expect(bridge.setAnnotationToolbar).toHaveBeenCalledWith('active-session', false)
   })
+})
+
+describe('悬浮球操作模式', () => {
   it('同一会话可从正常切到观看再切回，只有确认后更新选中状态', async () => {
     const session = await openPanel()
+    await openPage('tools')
     let acknowledge!: (value: typeof session) => void
     vi.mocked(bridge.updateSession).mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve }))
-    const modes = panel!.get('[aria-label="操作模式"]').findAll('button')
-    await modes[1]!.trigger('click')
+    const viewing = () => panel!.get('[role="switch"][aria-label="观看模式"]')
+    await viewing().trigger('click')
     expect(bridge.updateSession).toHaveBeenCalledWith('active-session', { kind: 'viewing', enabled: true })
-    expect(modes[0]!.attributes('aria-pressed')).toBe('true')
-    expect(modes[1]!.attributes('disabled')).toBeDefined()
+    expect(viewing().attributes('aria-checked')).toBe('false')
+    expect(viewing().attributes('disabled')).toBeDefined()
     acknowledge({ ...session, viewing: true })
     await flushPromises()
-    expect(modes[1]!.attributes('aria-pressed')).toBe('true')
+    expect(viewing().attributes('aria-checked')).toBe('true')
+    await backToMenu()
+    await openPage('peripherals')
     expect(panel!.get('[aria-label="鼠标模式"]').findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    await backToMenu()
+    await openPage('tools')
     vi.mocked(bridge.updateSession).mockResolvedValueOnce(session)
-    await modes[0]!.trigger('click')
+    await viewing().trigger('click')
     await flushPromises()
     expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'viewing', enabled: false })
-    expect(modes[0]!.attributes('aria-pressed')).toBe('true')
+    expect(viewing().attributes('aria-checked')).toBe('false')
+    expect(panel!.get('.annotation-entry').attributes('disabled')).toBeDefined()
   })
 
   it('内核拒绝切换时保持原模式并显示错误', async () => {
     await openPanel()
+    await openPage('tools')
     vi.mocked(bridge.updateSession).mockRejectedValueOnce({ code: 'PROTOCOL_UNSUPPORTED', message: '观看模式未确认' })
-    const modes = panel!.get('[aria-label="操作模式"]').findAll('button')
-    await modes[1]!.trigger('click')
+    const viewing = panel!.get('[role="switch"][aria-label="观看模式"]')
+    await viewing.trigger('click')
     await flushPromises()
-    expect(modes[0]!.attributes('aria-pressed')).toBe('true')
+    expect(viewing.attributes('aria-checked')).toBe('false')
     expect(panel!.text()).toContain('观看模式未确认')
+  })
+})
+
+describe('悬浮球设置菜单', () => {
+  it('按顺序显示七项，更多为空，最后一项退出当前会话', async () => {
+    const session = await openPanel()
+    const labels = panel!.get('.menu-list').findAll('button').map(button => button.text())
+    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '更多', '退出远控'])
+    await openPage('more')
+    expect(panel!.get('.panel-body').text()).toBe('')
+    await backToMenu()
+    vi.mocked(bridge.disconnect).mockResolvedValueOnce({ ...session, stage: 'disconnected' })
+    await panel!.get('.exit-row').trigger('click')
+    expect(bridge.disconnect).toHaveBeenCalledWith('active-session')
+  })
+
+  it('三项画质先留在草稿，应用时只发一次完整请求', async () => {
+    const session = await openPanel()
+    await openPage('quality')
+    const apply = panel!.get('.apply-quality')
+    expect(apply.attributes('disabled')).toBeDefined()
+    await panel!.get('#quality-resolution').setValue('2560x1440')
+    await panel!.get('#quality-fps').setValue('120')
+    await panel!.get('.bitrate-number').setValue('32')
+    await panel!.get('.bitrate-number').trigger('blur')
+    expect(bridge.updateSession).not.toHaveBeenCalled()
+    let acknowledge!: (value: typeof session) => void
+    vi.mocked(bridge.updateSession).mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve }))
+    await apply.trigger('click')
+    expect(bridge.updateSession).toHaveBeenCalledExactlyOnceWith('active-session', {
+      kind: 'quality', width: 2560, height: 1440, fps: 120, bitrateKbps: 32000,
+    })
+    expect(apply.attributes('disabled')).toBeDefined()
+    acknowledge({ ...session, preferences: { ...defaultStream(), width: 2560, height: 1440, fps: 120, bitrateKbps: 32000 } })
+    await flushPromises()
+    expect(apply.attributes('disabled')).toBeDefined()
+  })
+
+  it('返回菜单会放弃未应用的画质草稿', async () => {
+    await openPanel()
+    await openPage('quality')
+    await panel!.get('#quality-fps').setValue('120')
+    await backToMenu()
+    await openPage('quality')
+    expect((panel!.get('#quality-fps').element as HTMLSelectElement).value).toBe('60')
+    expect(bridge.updateSession).not.toHaveBeenCalled()
+  })
+
+  it('窗口比例独立应用，切到无边框后暂时禁用比例预设', async () => {
+    const session = await openPanel()
+    await openPage('window')
+    const preferences = { ...defaultStream(), windowAspect: '4:3' } as const
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences })
+    await panel!.get('#sessionWindowAspect').setValue('4:3')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'windowAspect', aspect: '4:3' })
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...preferences, windowMode: 'borderless' } })
+    await panel!.get('[aria-label="窗口模式"]').findAll('button').find(button => button.text() === '无边框')!.trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'window', mode: 'borderless' })
+    expect(panel!.get('#sessionWindowAspect').attributes('disabled')).toBeDefined()
+  })
+
+  it('声音、外设和性能监测使用各自的会话设置', async () => {
+    const session = await openPanel()
+    await openPage('sound')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...defaultStream(), volume: 40 } })
+    await panel!.get('#sessionVolume').setValue('40')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', {
+      kind: 'audio', volume: 40, muted: false, device: '', hostAudio: false,
+    })
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...defaultStream(), volume: 40, muted: true } })
+    await panel!.get('[role="switch"][aria-label="静音"]').trigger('click')
+    await flushPromises()
+    expect(panel!.get('[role="switch"][aria-label="静音"]').attributes('aria-checked')).toBe('true')
+    await backToMenu()
+    await openPage('peripherals')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...defaultStream(), mouseMode: 'game' } })
+    await panel!.get('[aria-label="鼠标模式"]').findAll('button')[1]!.trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'mouse', mode: 'game' })
+    await backToMenu()
+    await openPage('tools')
+    const performance = panel!.get('[role="switch"][aria-label="性能监测"]')
+    await performance.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenLastCalledWith('set_session_performance_enabled', { sessionId: 'active-session', enabled: true })
+    expect(performance.attributes('aria-checked')).toBe('true')
   })
 })

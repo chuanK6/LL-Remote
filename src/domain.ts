@@ -57,11 +57,18 @@ export function validateStream(value: StreamPreferences): string | null {
 export function patchStream(current: StreamPreferences, patch: SessionPatch): StreamPreferences {
   const next = { ...current }
   switch (patch.kind) {
+    case 'quality':
+      next.width = patch.width
+      next.height = patch.height
+      next.fps = patch.fps
+      next.bitrateKbps = patch.bitrateKbps
+      break
     case 'resolution': next.width = patch.width; next.height = patch.height; break
     case 'bitrate': next.bitrateKbps = patch.bitrateKbps; break
     case 'fps': next.fps = patch.fps; break
     case 'mouse': next.mouseMode = patch.mode; break
     case 'window': next.windowMode = patch.mode; break
+    case 'windowAspect': next.windowAspect = patch.aspect; break
     case 'audio': next.volume = patch.volume; next.muted = patch.muted; next.audioDevice = patch.device; next.hostAudio = patch.hostAudio; break
   }
   return next

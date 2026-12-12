@@ -1,5 +1,9 @@
 # Moonlight 管理扩展
 
+2026-12-10 窗口比例可通过 `windowAspect` 请求在 SDL 会话线程调整。所选比例由 LL 保存并在启动时通过 `LLREMOTE_WINDOW_ASPECT` 传入。窗口模式继续使用原 Window/Fullscreen 路径，返回窗口时按已有比例和屏幕工作区域调整大小。
+
+2026-12-10 `annotationToolbar` 管理观看工具开关，`status.annotation.toolbarOpen` 返回实际状态。打开后按选定工具处理左键画笔或平移、滚轮缩放和右键撤销。Esc 清空当前笔迹。关闭时释放指针并停用工具，笔迹与缩放继续随本次观看会话显示。SDL dummy 与隔离 TLS 回归覆盖快捷键、关闭及模式切换。
+
 2026-12-02 标注选路：`LLREMOTE_ANNOTATION_ENDPOINT` 为 Rust 校验后传入的 JSON（address/httpPort），客户端优先沿用 LL 本次目标，即使 NvComputer 自动发现另一 LAN 地址。非法显式值拒绝，缺少该变量时保留原生发现地址；证书 DER 与 UUID 校验保持，服务端绑定/防火墙及普通视频路由不改变。隔离生产 client 测试使用不同发现/指定地址验证认证、笔迹回显和错证书拒绝。
 
 2026-12-02 增加 `llannotation*` 双方标注模块、`--ll-annotation-host` 被控端助手及 `OverlayAnnotation` 原生叠加。复用 Sunshine/Moonlight 证书双向 TLS，监听串流 HTTP+31 TCP 端口；服务端分配笔迹所有者并校验主机 UUID、启用配对及递增序号。标注不是 `LiSendPenEvent` 操作输入，观看发送器继续阻断所有 OS 输入。三个 Windows 渲染路径共用缩放/裁剪状态，QImage笔迹纹理限制尺寸及更新频率。`node scripts/test-annotation.mjs` 运行临时证书/回环 TLS、所有者隔离、撤销/清空、撤销配对和几何测试，不运行个人内核或桌面窗口。使用与待验见 [说明](../../docs/观看模式与标注方案.md)。
