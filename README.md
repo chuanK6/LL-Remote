@@ -2,7 +2,7 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-当前版本 **0.1.18**（2026-12-12）：内置虚拟显示器、实体屏优先与自动画质，设置分类分页、Moonlight 垂直同步及界面优化；包含悬浮菜单、单行标注工具栏、后台接入和启动升级提示。用户反馈当前功能「基本可用」，授权合并 `main` 并公开发布。[发布说明](docs/releases/0.1.18.md) · [验证记录](docs/validation/0.1.18-settings-auto-mode.json)
+当前公开版 **0.1.18**（2026-12-12）：内置虚拟显示器、实体屏优先与自动画质，设置分类分页、Moonlight 垂直同步及界面优化；包含悬浮菜单、单行标注工具栏、后台接入和启动升级提示。用户反馈当前功能「基本可用」，已合并 `main` 并公开发布。[发布说明](docs/releases/0.1.18.md) · [验证记录](docs/validation/0.1.18-settings-auto-mode.json)
 
 [下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.18)
 

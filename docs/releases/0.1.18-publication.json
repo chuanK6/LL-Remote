@@ -1,0 +1,95 @@
+{
+  "version": "0.1.18",
+  "tag": "v0.1.18",
+  "published": true,
+  "releaseId": 479471631,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.18",
+  "sourceCommit": "314d392225c6259c3fccfb2445f0656945d0f7cf",
+  "assets": [
+    {
+      "id": 870103815,
+      "name": "LLRemote-Portable-x64-0.1.18.zip",
+      "label": "",
+      "bytes": 183115548,
+      "sha256": "97f176a8a990c9b909ee47da93425811d79139dce76e064550fb330d6697f8aa",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "anonymousZipPrefixVerified": true,
+      "anonymousVerificationScope": "First 1024 bytes only; complete SHA-256 verified using GitHub stored-asset digest",
+      "contentRange": "bytes 0-1023/183115548"
+    },
+    {
+      "id": 870107394,
+      "name": "LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "b32cf6a891feb93f2de75c0cd5b9850c9cf6508ca3b840b049389f43e402bf90",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 870108646,
+      "name": "LLRemote-0.1.18-release-notes.md",
+      "label": "",
+      "bytes": 3759,
+      "sha256": "29445e63896a1430cf7b616282af99b2bfee3920fa7f367db6c4c6f45cb8cc41",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-0.1.18-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-12T12:59:14Z",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "publicVerifiedAtUtc": "2026-12-12T13:01:43.133574+00:00",
+  "publicDownloadEntrypointsVerified": true,
+  "latestReleaseVerified": true,
+  "tagMatchesSourceCommit": true,
+  "previous017AssetsUnchanged": true,
+  "executableSha256": "caec3d7d6beb959e55eb470d0c964fea9929eedc485827664adcd3354255581a",
+  "moonlightSha256": "f9dba73dce981d3a7291e562ca5963fb57325f4f2b70b76eba18aac3da9d0716",
+  "mainVersionRebuilt": false,
+  "kernelsAndDependenciesUpgraded": false,
+  "zipDataFiles": 0,
+  "zipFilesCompared": 1650,
+  "archiveExtractedAndHashesVerified": true,
+  "localReleaseUpdated": true,
+  "localDirectory": "release\\LLRemote-Portable-x64-0.1.18",
+  "localPreservedFiles": 437,
+  "localPreservedHashesUnchanged": true,
+  "original017FilesVerifiedUnchanged": 2052,
+  "userAcceptance": {
+    "date": "2026-12-12",
+    "text": "功能基本可用，可以合并到主要分支了。",
+    "acceptedVersion": "0.1.18",
+    "executableByteIdentical": true,
+    "scope": "General usability reported by user; no individual hardware/network/multi-monitor/long-session matrix supplied."
+  },
+  "newBuildOrFunctionTestsExecuted": false,
+  "releaseBundleValidation": {
+    "nativeFilesChecked": 140,
+    "resourceFilesCompared": 1609,
+    "missingDependencies": 0,
+    "cleanData": true
+  },
+  "developmentBaseline": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+  "temporaryUploadDirectoryRemoved": true,
+  "failedUploadDraftsRemoved": [
+    479464680,
+    479467838,
+    479470278
+  ],
+  "mainSourceMerged": true,
+  "newPublicationAuthorization": "整理一下，更新GitHub附件，新版本为0.1.18，",
+  "sourceCodeMatchesAcceptedCommit": "789bdd4; tag differs from this functionality commit only in release documentation.",
+  "cleanup": {
+    "path": ".work/package-current",
+    "files": 3311,
+    "bytes": 885775099,
+    "deleted": true
+  }
+}
