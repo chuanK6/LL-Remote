@@ -1,24 +1,10 @@
 # LL远程
 
-本机 0.1.18 最新候选增加虚拟屏自动沿用实体屏配置、四类设置分页和 Moonlight 垂直同步，优化共享界面与短动画；[本轮验证及交付](docs/validation/0.1.18-settings-auto-mode.json)。GitHub 公开下载附件仍为原版，实际 Win10 关屏串流仍待复测。
-
-2026-12-12 最新 0.1.18 同版本候选改为实体屏优先，原屏可用时沿用原连接方法，中途确认关屏或输出失效后使用虚拟屏；同时优化 Sunshine 规则查询／超时恢复及标注屏幕匹配。定向、模拟和本机只读检查通过，原 Win10 台式机实际切换与串流待复测。GitHub 附件保持原样。[最新验证及交付](docs/validation/0.1.18-adaptive-display.json)
-
-2026-12-12 0.1.18 Windows 10 兼容候选：为仍报 `monitor-not-ready` 的 Windows 10 被控端内置旧版签名驱动，按系统构建自动选择并处理原 LL 安装；Windows 11 保留现有输入，用户仍通过一个开关启用。代码／模拟及签名验证通过，Windows 10 原机虚拟屏创建和熄屏串流待复测。[最新验证及交付](docs/validation/0.1.18-win10-virtual-display.json)
-
-2026-12-12 本机 0.1.18 同版本修正：实体显示器关闭时，虚拟屏准备不再卡在 `original-monitor-unavailable`；安装可延后原屏恢复，停止接受控制后保留可用虚拟屏并允许重连。代码与模拟验证通过，原台式机熄屏串流待复测，公开附件保持原样。[最新验证](docs/validation/0.1.18-monitor-off-fix.json)
-
-2026-12-12 本机 0.1.18 已修正虚拟显示器首次安装记录写入、自动镜像和混合显卡候选路径问题；实际安装、四种画质、恢复及移除通过，原台式机熄屏串流仍待复测。[修正验证](docs/validation/0.1.18-virtual-display-operation-fix.json)
-
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-当前公开版 **0.1.17**，包含观看模式、双方标注及相关修正。[发布说明](docs/releases/0.1.17.md) · [验证记录](docs/validation/0.1.17.json)
+当前版本 **0.1.18**（2026-12-12）：内置虚拟显示器、实体屏优先与自动画质，设置分类分页、Moonlight 垂直同步及界面优化；包含悬浮菜单、单行标注工具栏、后台接入和启动升级提示。用户反馈当前功能「基本可用」，授权合并 `main` 并公开发布。[发布说明](docs/releases/0.1.18.md) · [验证记录](docs/validation/0.1.18-settings-auto-mode.json)
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.17/LLRemote-Portable-x64-0.1.17.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.17/LLRemote-Portable-x64-0.1.17.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.17)
-
-2026-12-10 候选源码包含七项悬浮球菜单、单行标注工具栏、后台接受控制和启动升级提示。2026-12-12 仅同步 `main` 源码和文档，上方下载附件及 `v0.1.17` 标签仍为 2026-12-02 公开版。[菜单验证](docs/validation/0.1.17-session-menu.json) · [接入及升级验证](docs/validation/0.1.17-annotation-toolbar-update-check.json) · [收起及笔粗滑块验证](docs/validation/0.1.17-floating-dismiss-width-slider.json)
-
-本机候选版本 **0.1.18**（2026-12-12），包含 12-10 的悬浮菜单、单行标注工具栏／笔粗滑块、后台接入和启动升级提示，以及新集成的虚拟显示器。在 `feature/virtual-display` 开发，尚未推送源码或更新公开下载。检查通过后交付 `release/LLRemote-Portable-x64-0.1.18` 及同名 ZIP／校验文件，本机新版复制原整份 Data／配置／配对，干净分发包 Data 为空；原 0.1.17 完整保留，开发失败可回退现有代码和程序。[候选验证](docs/validation/0.1.18.json) · [驱动集成评估](docs/虚拟显示器集成评估.md)
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.18)
 
 ## 功能
 
@@ -31,7 +17,7 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 - 应用内皎月连签到、服务时长显示、自定义快捷键、关闭到托盘及可选自动切换角色。
 - 防止休眠和保持显示器常亮；关闭常亮或退出时恢复临时调整的 Windows 显示超时。
 
-本机候选在「设置 → 电源与屏幕」增加默认关闭的「虚拟显示器」。首次开启自动准备内置虚拟屏，支持 1080p／1440p、30／60 Hz。实体屏可用时按原方式采集；检测到显示关闭或输出不可用时切到虚拟屏，电脑本身需保持运行。切换后本轮接受控制保持虚拟，停止时处理原屏恢复；原屏仍不可用时保留最后可用虚拟输出。原 Sunshine 配置和配对保留。部分显示器保留 EDID 且不提供电源状态时无法保证自动识别硬件关屏，台式机实际切换与串流仍待复测。壁纸遮罩和本地输入隔离属于后续 [隐私屏方案](docs/隐私屏保护方案.md)。
+在被控电脑的「设置 → 电源与屏幕」开启虚拟显示器，LL 自动准备随包签名驱动，自动沿用实体屏最近的分辨率与刷新率。实体屏可用时按原方式采集，确认关屏或输出不可用时切入虚拟屏；电脑本身需保持运行。超范围时使用兼容配置并提示原因。部分保留 EDID 且不提供电源状态的显示器无法保证识别硬件关屏。设置分为四个类别，Moonlight 提供垂直同步开关。[虚拟显示器集成说明](docs/虚拟显示器集成评估.md) · [后续隐私屏方案](docs/隐私屏保护方案.md)
 
 ## 使用与升级
 
@@ -66,7 +52,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portabl
 python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data
 ```
 
-用户确认、隔离协议/原生测试、构建和包校验分别记录。0.1.17 使用已验收功能代码更新版本后重建，不能宣称与验收的 0.1.16 EXE 字节相同；逐项网络、硬件及多屏测试矩阵仍未提供。
+用户确认、隔离协议／原生测试、构建和包校验分别记录。0.1.18 发布沿用用户刚确认的 EXE，本轮不重新构建或升级内核／依赖。用户反馈当前功能「基本可用」，未提供逐项网络、硬件、多屏或长期使用矩阵；不能扩展为全部场景已验收。
 
 ## 项目资料
 

@@ -1,5 +1,7 @@
 # LL远程 AI 接手指南
 
+2026-12-12 用户反馈当前 0.1.18「功能基本可用」，授权合并主要分支，随后明确要求整理并更新 GitHub 附件，版本为 0.1.18。`feature/virtual-display` 的功能提交 `789bdd4` 已以 fast-forward 合入本地 `main`，本轮同步 GitHub `main`／`v0.1.18` 源码并发布完整 ZIP、校验文件及英文附件名的中文说明；旧 0.1.17 公开版本和标签保留。沿用刚确认的 EXE（SHA-256 `caec3d7d6beb959e55eb470d0c964fea9929eedc485827664adcd3354255581a`），仅整理文档／干净分发包，不重新编译或升级依赖／内核。整体可用反馈来自用户，未提供逐项硬件／网络／多屏／长期使用矩阵，不补写这些场景全部已验收。开发回退基线 `df1ef83073e38b3c6e30ab1e961e8869f46fbbe3` 和原 0.1.17 保留；本机 Data／配置／DPAPI／配对保留，分发 ZIP 的 Data 为空。上传完成后按清理脚本删除 `.work/package-current`。本条覆盖较早记录中的「本轮不更新 GitHub 附件」，正式发布回执见 `releases/0.1.18-publication.json`，此前构建／本机交付见 `validation/0.1.18-settings-auto-mode.json`。
+
 2026-12-12 0.1.18 同版本设置与自动画质候选：虚拟屏不再提供独立分辨率／刷新率选项，按 Sunshine 所选实体输出（无指定时主屏）的最近有效快照生成自有驱动 XML；保留竖屏和小数刷新率，原屏可用时仍优先使用原采集方式。单屏像素数上限为 3840×2160，单边不超过 7680，刷新率最高 240 Hz，像素吞吐上限为 4K120；高刷新率降低刷新率，超范围或无原屏参数使用 1080p60，并显示原因。这是兼容边界，不能保证任意显卡／控制端／网络下均流畅。已在用的虚拟输出不强制重启来重载模式；记录旧／新配置哈希以恢复中断写入，用户后续编辑保留。设置分为「通用／远控／电源与屏幕／组件与存储」四页，Moonlight 增加默认开启的垂直同步，原生 INI／注册表与每次启动参数一致，旧数据兼容。共享卡片、输入、导航与短动画优化，遵循减少动态效果偏好。最新验证／本机交付见 [记录](validation/0.1.18-settings-auto-mode.json)。版本、Data／配置／配对、原 0.1.17 和开发回退基线保留，GitHub 附件不更新；用户 Win10／4060 Ti 实际关屏串流仍待验。
 
 2026-12-12 实体屏优先候选以 [最新记录](validation/0.1.18-adaptive-display.json) 为准。用户要求初始原屏可用时保留原方法，中途关屏也自动切换；`prepare_host_virtual_display` 先调用只读 probe，状态未知保留原采集。`platform/display_observer.rs` 的隐藏消息窗口接收 GUID_CONSOLE_DISPLAY_STATE；`VirtualDisplayTopology::ProbePhysical` 过滤准确自有屏，核对原 GDI 输出和可读取的 DDC/CI 电源模式，检测本身不改拓扑。后台每 2 秒检查，连续两次不可用后保存原布局并准备虚拟屏；本轮接受控制保持虚拟至停止，复用固定 Sunshine 的拓扑变化 reinit，不重启服务／组网。DDC 不支持或超时属于未知；保留 EDID 且无电源读数的硬件按钮无法保证检测。`adaptive_display` 仅临时关闭 Sunshine 自行改变拓扑的功能，原 output_name 和配对保留；切入虚拟后更新本轮有效输出供标注和后续启动使用。
@@ -235,14 +237,14 @@ Windows 自动 Block 规则可能覆盖 Allow 规则。不要用关闭整个防�
 
 ## 8. 正确构建和交付
 
-日常运行入口为 `release/LLRemote-Portable-x64-0.1.17/LLRemote.exe`，11-25 壁纸修正的 EXE 和 ZIP 已同步到 release；用户无需从 `.work` 启动。release 的实际使用目录包含个人 Data，所以干净打包脚本拒绝直接覆盖该输出目录；这项检查只约束打包，不限制运行程序。用户 11-25 新规定：release 以外的临时交付目录、ZIP 和程序备份在编译/包校验完成并同步 release 后删除，GitHub 上传材料在上传后删除，不等待功能验收、不长期保留旧副本。旧目录不再写入，现状与本轮清理见 [目录与备份盘点](0.1.14目录与备份盘点.md)。
+日常运行入口为 `release/LLRemote-Portable-x64-0.1.18/LLRemote.exe`，11-25 壁纸修正的 EXE 和 ZIP 已同步到 release；用户无需从 `.work` 启动。release 的实际使用目录包含个人 Data，所以干净打包脚本拒绝直接覆盖该输出目录；这项检查只约束打包，不限制运行程序。用户 11-25 新规定：release 以外的临时交付目录、ZIP 和程序备份在编译/包校验完成并同步 release 后删除，GitHub 上传材料在上传后删除，不等待功能验收、不长期保留旧副本。旧目录不再写入，现状与本轮清理见 [目录与备份盘点](0.1.14目录与备份盘点.md)。
 
 已保留内核和宿主、只改 LL 代码时，可执行：
 
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.14 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data
 ```
 
 示例校验路径对应当前版本；升级后换成新版本目录。`package.ps1` 从 `package.json` 读取版本，直接使用 `src-tauri/target/release/LLRemote.exe` 等资源，要求扩展清单和 UTF-8 Sunshine 标记正确。先构建再打包，避免把旧 EXE 当作新改动交付。
