@@ -76,12 +76,16 @@ impl Runtime {
             self.emit_virtual_display_snapshot().await;
             return Err(error);
         }
-        if !options.enabled { *self.direct_acceptance.lock().await = None; }
+        if !options.enabled {
+            self.sunshine.set_adaptive_display(false);
+            self.sunshine.set_stream_output(None)?;
+            *self.direct_acceptance.lock().await = None;
+        }
         self.snapshot().await
     }
     pub(super) async fn prepare_host_virtual_display(&self) -> Result<bool> {
         let options = VirtualDisplayOptions::from_preferences(&self.store()?.preferences);
-        if !options.enabled { return Ok(false); }
+        if !options.enabled { self.sunshine.set_adaptive_display(false); return Ok(false); }
         let mut display = self.virtual_display.lock().await;
         display.initialize().await?;
         if display.status.active {
@@ -90,6 +94,14 @@ impl Runtime {
         }
         if self.sunshine.external || self.sunshine.running().await {
             return Err(AppError::new(ErrorCode::Busy, "请先停止 Sunshine；虚拟显示器仅由 LL 启动的 Sunshine 使用。"));
+        }
+        self.sunshine.set_adaptive_display(true);
+        let display_off=platform::display_powered()==Some(false);
+        let physical=display.physical_available(&self.sunshine.effective_output(),display_off).await;
+        if physical.unwrap_or(true) && !display_off && platform::display_powered()!=Some(false) {
+            self.sunshine.set_stream_output(None)?;
+            display.status.status="使用实体屏 · 虚拟屏备用".into();
+            return Ok(false);
         }
         let output = match display.prepare(&options).await {
             Ok(output) => output,
@@ -103,11 +115,53 @@ impl Runtime {
     }
     pub(super) async fn restore_host_virtual_display(&self, explicit_restore: bool) -> Result<()> {
         let mut display = self.virtual_display.lock().await;
-        if !explicit_restore && !display.status.active && !display.status.recovery_pending { return Ok(()); }
+        if !explicit_restore && !display.status.active && !display.status.recovery_pending {
+            if !self.sunshine.running().await {
+                self.sunshine.set_adaptive_display(false);
+                self.sunshine.set_stream_output(None)?;
+            }
+            return Ok(());
+        }
         if self.sunshine.running().await {
             return Err(AppError::new(ErrorCode::Busy, "Sunshine 仍在运行，已保留虚拟屏。请先停止服务再恢复原屏幕。"));
         }
-        display.release(explicit_restore).await?;
+        if explicit_restore || display.status.active || display.status.recovery_pending {display.release(explicit_restore).await?;}
+        self.sunshine.set_adaptive_display(false);
         self.sunshine.set_stream_output(None)
+    }
+    pub(super) async fn monitor_host_display(self: Arc<Self>) {
+        let _=platform::display_powered();
+        let mut interval=tokio::time::interval(Duration::from_secs(2));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut unavailable=0u8;
+        loop {
+            interval.tick().await;
+            if self.exiting.load(Ordering::SeqCst){break;}
+            let Ok(_guard)=self.administrative_lock.try_lock() else {continue};
+            let Ok(preferences)=self.store().map(|store|store.preferences.clone()) else {continue};
+            let accepting=preferences.accept_control || self.direct_acceptance.lock().await.is_some();
+            if !preferences.virtual_display || !accepting || self.sunshine.external || !self.sunshine.running().await {unavailable=0;continue;}
+            let mut display=self.virtual_display.lock().await;
+            if display.status.active || display.status.error.is_some(){unavailable=0;continue;}
+            let physical=display.physical_available(&self.sunshine.effective_output(),platform::display_powered()==Some(false)).await;
+            match physical {
+                Ok(true) if platform::display_powered()!=Some(false)=>{unavailable=0;continue;},
+                Err(error) if platform::display_powered()!=Some(false)=>{unavailable=0;tracing::debug!(code=?error.code,"Physical display probe failed; preserving current capture");continue;},
+                _=>{unavailable=unavailable.saturating_add(1);}
+            }
+            if unavailable<2 {continue;}
+            let options=VirtualDisplayOptions::from_preferences(&preferences);
+            let switched=match display.prepare(&options).await {
+                Ok(output)=>self.sunshine.set_stream_output(Some(output)),
+                Err(error)=>Err(error),
+            };
+            if let Err(error)=switched {display.note_error(&error);}
+            drop(display);
+            // The pinned Sunshine capture loop reenumerates when the physical
+            // output is removed. No streaming service/network restart is used.
+            self.sync_annotation_host().await;
+            self.emit_virtual_display_snapshot().await;
+            unavailable=0;
+        }
     }
 }

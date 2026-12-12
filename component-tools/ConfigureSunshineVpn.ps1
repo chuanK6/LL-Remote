@@ -22,6 +22,7 @@ $taskMutationStarted = $false
 $taskMutex = $null
 $taskMutexAcquired = $false
 $taskPhase = 'validation'
+$taskProgressPath = $taskStatePath + '.progress'
 $taskResult = [ordered]@{ok=$false;code='validation';phase='validation';dryRun=(-not $Apply);restore=[bool]$Restore;blockCount=0;ownedRuleCount=0;expectedBlockCount=$ExpectedBlockCount;expectedOwnedRuleCount=$ExpectedOwnedRuleCount;mutationStarted=$false;rollbackAttempted=$false;rollbackComplete=$true;exceptionType=$null;hresult=$null;nativeErrorCode=$null;win32Code=$null;blockingRuleDetected=$false;blockerKind=$null;policySource=$null;blockerDisplayName=$null}
 
 function Get-TaskFailureInfo($Failure,[string]$Phase) {
@@ -64,8 +65,29 @@ function Write-TaskJournal {
 }
 
 function Get-TaskRule([string]$Name) {
-    # Literal comparisons also work when Windows embeds brackets in a path.
-    return Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
+    if([string]::IsNullOrWhiteSpace($Name)){return $null}
+    # Generated Windows/LL rule IDs can be queried at the provider. Only names
+    # containing wildcard characters need the broader literal comparison.
+    if($Name.IndexOfAny([char[]]'[]*?') -ge 0) {
+        return Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
+    }
+    try { return Get-NetFirewallRule -PolicyStore PersistentStore -Name $Name -ErrorAction Stop | Where-Object { $_.Name -eq $Name } | Select-Object -First 1 }
+    catch { if($_.CategoryInfo.Category -ne 'ObjectNotFound'){throw} }
+}
+
+function Set-TaskPhase([string]$Phase) {
+    Set-Variable -Name taskPhase -Scope 1 -Value $Phase
+    if($Apply) {
+        $parent=[IO.Path]::GetDirectoryName($taskProgressPath)
+        [IO.Directory]::CreateDirectory($parent) | Out-Null
+        [IO.File]::WriteAllText($taskProgressPath,(@{phase=$Phase;mutationStarted=[bool]$taskMutationStarted;pid=$PID}|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
+    }
+}
+function Get-TaskActiveRules([switch]$Blocks) {
+    try {
+        if($Blocks){ return Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True -Direction Inbound -Action Block -ErrorAction Stop }
+        return Get-NetFirewallRule -PolicyStore ActiveStore -Group $taskMarker -ErrorAction Stop
+    } catch { if($_.CategoryInfo.Category -ne 'ObjectNotFound'){throw} }
 }
 
 function Test-TaskSameSet($Left,$Right) {
@@ -256,7 +278,7 @@ function Undo-TaskTransaction($Blocks,$Owned,[string]$PreviousState) {
 }
 
 try {
-    $taskPhase='program-validation'
+    Set-TaskPhase ('program-validation')
     $taskProgramCandidate=[IO.Path]::GetFullPath($Program)
     # Tauri can pass an extended drive path, which NetSecurity rejects as a program filter.
     if ($taskProgramCandidate -match '^\\\\\?\\[A-Za-z]:\\') { $taskProgramCandidate=$taskProgramCandidate.Substring(4) }
@@ -274,30 +296,30 @@ try {
     try { $taskIdentifier=([BitConverter]::ToString($taskHash.ComputeHash([Text.Encoding]::UTF8.GetBytes($taskProgram.ToLowerInvariant()))).Replace('-','').Substring(0,16)) }
     finally { $taskHash.Dispose() }
     $taskPrefix='LLRemote-SunshineVpn-'+$taskIdentifier
-    $taskPhase='lock-acquisition'
+    Set-TaskPhase ('lock-acquisition')
     $taskMutex=[Threading.Mutex]::new($false,'Local\LLRemoteSunshineFirewall-'+$taskIdentifier)
-    try { $taskMutexAcquired=$taskMutex.WaitOne([TimeSpan]::FromSeconds(40)) } catch [Threading.AbandonedMutexException] { $taskMutexAcquired=$true }
+    try { $taskMutexAcquired=$taskMutex.WaitOne([TimeSpan]::FromSeconds(5)) } catch [Threading.AbandonedMutexException] { $taskMutexAcquired=$true }
     if (-not $taskMutexAcquired) { throw 'firewall-busy' }
     if (Test-Path -LiteralPath $taskJournalPath) {
-        $taskPhase='journal-recovery'
+        Set-TaskPhase ('journal-recovery')
         if (-not $Apply) { throw 'recovery-required' }
         $taskPending=[IO.File]::ReadAllText($taskJournalPath,[Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($taskPending.schema -ne 1 -or -not [string]::Equals($taskPending.program,$taskProgram,[StringComparison]::OrdinalIgnoreCase)) { throw 'state-conflict' }
-        $taskPhase='recovery-plan-validation'
+        Set-TaskPhase ('recovery-plan-validation')
         Assert-TaskExpectedCounts -BlockCount (@($taskPending.blocks).Count) -OwnedRuleCount (@($taskPending.owned).Count)
-        $taskPhase='journal-recovery'
+        Set-TaskPhase ('journal-recovery')
         if (-not (Undo-TaskTransaction $taskPending.blocks $taskPending.owned $taskPending.stateBefore)) { $taskResult.rollbackComplete=$false; throw 'recovery-failed' }
     }
-    $taskPhase='state-validation'
+    Set-TaskPhase ('state-validation')
     $taskStateBefore=if (Test-Path -LiteralPath $taskStatePath) { [IO.File]::ReadAllText($taskStatePath,[Text.Encoding]::UTF8) } else { $null }
     $taskState=if ($taskStateBefore) { $taskStateBefore | ConvertFrom-Json } else { $null }
     if ($taskState -and ($taskState.schema -ne 1 -or -not [string]::Equals($taskState.program,$taskProgram,[StringComparison]::OrdinalIgnoreCase))) { throw 'state-conflict' }
     if ($Restore) {
         if (-not $taskState) { $taskPhase='restore-plan-validation'; Assert-TaskExpectedCounts 0 0; $taskResult.ok=$true; $taskResult.code='unchanged' }
         else {
-            $taskPhase='restore-plan-validation'
+            Set-TaskPhase ('restore-plan-validation')
             Assert-TaskExpectedCounts -BlockCount (@($taskState.blocks).Count) -OwnedRuleCount (@($taskState.ownedRules).Count)
-            $taskPhase='restore-plan'
+            Set-TaskPhase ('restore-plan')
             foreach ($taskBlock in @($taskState.blocks)) {
                 $taskRule = Get-TaskRule $taskBlock.name
                 if (-not $taskRule) { continue }
@@ -312,10 +334,10 @@ try {
             $taskResult.blockCount=$taskChangedBlocks.Count
             $taskResult.ownedRuleCount=$taskChangedOwned.Count
             if ($Apply) {
-                $taskPhase='restore-journal'
+                Set-TaskPhase ('restore-journal')
                 Write-TaskJournal
                 $taskMutationStarted=$true
-                $taskPhase='restore-blocks'
+                Set-TaskPhase ('restore-blocks')
                 foreach ($taskBlock in @($taskState.blocks)) {
                     $taskRule=Get-TaskRule $taskBlock.name
                     if ($taskRule) {
@@ -323,20 +345,20 @@ try {
                         Set-NetFirewallRule -InputObject $taskRule -LocalAddress $taskBlock.originalAddress | Out-Null
                     }
                 }
-                $taskPhase='restore-rules'
+                Set-TaskPhase ('restore-rules')
                 foreach ($taskSnapshot in $taskChangedOwned) { $taskRule=Get-TaskRule $taskSnapshot.name; if ($taskRule) { Remove-NetFirewallRule -InputObject $taskRule | Out-Null } }
-                $taskPhase='restore-state'
+                Set-TaskPhase ('restore-state')
                 Remove-Item -LiteralPath $taskStatePath -Force
                 Remove-Item -LiteralPath $taskJournalPath -Force
             }
             $taskResult.ok=$true; $taskResult.code='restored'
         }
     } else {
-        $taskPhase='address-validation'
+        Set-TaskPhase ('address-validation')
         $taskIp = $null
         if (-not [Net.IPAddress]::TryParse($LocalAddress,[ref]$taskIp) -or $taskIp.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or [Net.IPAddress]::IsLoopback($taskIp) -or $taskIp.Equals([Net.IPAddress]::Any)) { throw 'vpn-address-invalid' }
         if ($BasePort -lt 6 -or $BasePort -gt 65514) { throw 'port-invalid' }
-        $taskPhase='interface-address-query'
+        Set-TaskPhase ('interface-address-query')
         # -IPAddress throws a provider exception when an asynchronously created
         # VPN address is not bound yet. An empty result is a readiness condition,
         # not evidence that Windows policy rejected a firewall operation.
@@ -344,17 +366,17 @@ try {
         if ($taskInterfaces.Count -eq 0) { throw 'vpn-address-not-bound' }
         if ($taskInterfaces.Count -ne 1) { throw 'vpn-address-not-unique' }
         $taskInterface = $taskInterfaces[0]
-        $taskPhase='interface-adapter-query'
+        Set-TaskPhase ('interface-adapter-query')
         $taskAdapter = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop | Where-Object { $_.ifIndex -eq $taskInterface.InterfaceIndex })
         if ($taskAdapter.Count -ne 1 -or ($taskAdapter[0].PnPDeviceID -notlike 'SWD\WINTUN\*' -and $taskAdapter[0].DriverFileName -notmatch 'wintun\.sys$')) { throw 'vpn-interface-invalid' }
         if ($taskAdapter[0].Status -ne 'Up') { throw 'vpn-interface-not-up' }
         $taskAlias=$taskAdapter[0].Name
-        $taskPhase='interface-profile-query'
+        Set-TaskPhase ('interface-profile-query')
         $taskNetworkProfiles=@(Get-NetConnectionProfile -InterfaceIndex $taskInterface.InterfaceIndex -ErrorAction SilentlyContinue | ForEach-Object { if ($_.NetworkCategory -eq 'DomainAuthenticated') { 'Domain' } else { $_.NetworkCategory.ToString() } })
         if (-not $taskNetworkProfiles.Count) { $taskNetworkProfiles=@('Public') }
         $taskTcp=@(($BasePort-5),$BasePort,($BasePort+21))
         $taskUdp=@(($BasePort+9),($BasePort+10),($BasePort+11),($BasePort+13))
-        $taskPhase='profile-policy-query'
+        Set-TaskPhase ('profile-policy-query')
         foreach ($taskProfile in (Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)) {
             if ($taskProfile.Name -notin $taskNetworkProfiles -or [string]$taskProfile.Enabled -eq 'False' -or
                 $taskAlias -in @($taskProfile.DisabledInterfaceAliases)) { continue }
@@ -366,13 +388,13 @@ try {
         $taskSpecifications.Add([ordered]@{name=$taskPrefix+'-TCP';action='Allow';profile='Any';protocol='TCP';ports=$taskTcp})
         $taskSpecifications.Add([ordered]@{name=$taskPrefix+'-UDP';action='Allow';profile='Any';protocol='UDP';ports=$taskUdp})
         $taskBlocks = [Collections.Generic.List[object]]::new()
-        $taskPhase='firewall-rule-query'
+        Set-TaskPhase ('firewall-rule-query')
         # A filtered NetSecurity query reports no matches as a CIM error.
-        $taskActiveBlocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Where-Object {
+        $taskActiveBlocks = @(Get-TaskActiveRules -Blocks | Where-Object {
             $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block'
         })
         foreach ($taskRule in $taskActiveBlocks) {
-            $taskPhase='blocker-inspection'
+            Set-TaskPhase ('blocker-inspection')
             if ($taskRule.Group -eq $taskMarker -and $taskRule.Name.StartsWith($taskPrefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
             $taskApplication = $taskRule | Get-NetFirewallApplicationFilter
             if ($taskApplication.Program -ne 'Any' -and -not [string]::Equals($taskApplication.Program,$taskProgram,[StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -426,10 +448,10 @@ try {
         foreach ($taskBlock in @($taskState.blocks)) {
             if (-not @($taskBlocks | Where-Object { $_.name -eq $taskBlock.name }).Count -and (Get-TaskRule $taskBlock.name)) { throw 'state-conflict' }
         }
-        $taskPhase='plan-validation'
+        Set-TaskPhase ('plan-validation')
         Assert-TaskExpectedCounts -BlockCount $taskBlocks.Count -OwnedRuleCount $taskSpecifications.Count
         $taskNextState=[ordered]@{schema=1;program=$taskProgram;localAddress=$taskIp.ToString();interfaceAlias=$taskAlias;blocks=@($taskBlocks.ToArray());ownedRules=@($taskSpecifications | ForEach-Object { $_.name })}
-        $taskPhase='owned-rule-snapshot'
+        Set-TaskPhase ('owned-rule-snapshot')
         foreach ($taskSpecification in $taskSpecifications) { $taskChangedOwned.Add((Get-TaskOwnedSnapshot $taskSpecification.name)) }
         $taskResult.blockCount=$taskBlocks.Count
         $taskResult.ownedRuleCount=$taskSpecifications.Count
@@ -437,14 +459,14 @@ try {
         $taskResult.udpPorts=$taskUdp
         $taskResult.adminWebAllowed=$false
         if ($Apply) {
-            $taskPhase='apply-journal'
+            Set-TaskPhase ('apply-journal')
             Write-TaskJournal
             $taskMutationStarted=$true
             foreach ($taskSpecification in $taskSpecifications) {
-                $taskPhase='apply-'+$taskSpecification.protocol.ToLowerInvariant()+'-'+$taskSpecification.action.ToLowerInvariant()
+                Set-TaskPhase ('apply-'+$taskSpecification.protocol.ToLowerInvariant()+'-'+$taskSpecification.action.ToLowerInvariant())
                 Set-TaskOwnedRule $taskSpecification
             }
-            $taskPhase='apply-blocks'
+            Set-TaskPhase ('apply-blocks')
             foreach ($taskBlock in $taskBlocks) {
                 $taskRule=Get-TaskRule $taskBlock.name
                 if (-not $taskRule) { throw 'block-rule-missing' }
@@ -455,8 +477,8 @@ try {
                 $taskEffective=Get-TaskRule $taskBlock.name | Get-NetFirewallAddressFilter
                 $taskBlock.appliedAddress=@($taskEffective.LocalAddress)
             }
-            $taskPhase='verify-active-rules'
-            $taskActiveRules=@(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop |
+            Set-TaskPhase ('verify-active-rules')
+            $taskActiveRules=@(Get-TaskActiveRules |
                 Where-Object { $_.Name -in $taskNextState.ownedRules })
             foreach ($taskSpecification in $taskSpecifications) {
                 $taskEffective=@($taskActiveRules | Where-Object { $_.Name -eq $taskSpecification.name })
@@ -476,7 +498,7 @@ try {
                     -not (Test-TaskSameSet $taskInterfaceFilter.InterfaceAlias @($taskAlias)) -or
                     -not (Test-TaskSameSet (Get-TaskProfiles $taskRule) $taskSpecification.profile)) { throw 'rules-not-effective' }
             }
-            $taskPhase='persist-state'
+            Set-TaskPhase ('persist-state')
             Save-TaskState ($taskNextState | ConvertTo-Json -Depth 10)
             Remove-Item -LiteralPath $taskJournalPath -Force
         }

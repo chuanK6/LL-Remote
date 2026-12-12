@@ -372,7 +372,7 @@ impl Runtime {
             .take()
             .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "标注服务没有提供就绪信号。"))?;
         let mut reader = BufReader::new(output).lines();
-        let readiness = tokio::time::timeout(Duration::from_secs(5), async {
+        let readiness = tokio::time::timeout(Duration::from_secs(8), async {
             while let Some(line) = reader.next_line().await? {
                 if line == "LLREMOTE_ANNOTATION_READY" {
                     return Ok(());

@@ -2444,6 +2444,7 @@ impl Runtime {
     }
 
     pub async fn prepare_background(self: &Arc<Self>) {
+        tauri::async_runtime::spawn(self.clone().monitor_host_display());
         {
             let _guard = self.administrative_lock.lock().await;
             let result = self.virtual_display.lock().await.initialize().await;

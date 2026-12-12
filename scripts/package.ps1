@@ -53,7 +53,7 @@ foreach ($taskDirectory in @('engines','notices','component-tools')) {
 }
 $taskPackageDocs = Join-Path $taskStage 'docs'
 New-Item -ItemType Directory -Path $taskPackageDocs -Force | Out-Null
-foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','虚拟显示器集成评估.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
+foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','虚拟显示器集成评估.md','隐私屏保护方案.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
     Copy-Item -LiteralPath (Join-Path (Join-Path $taskWorkspace 'docs') $taskDocName) -Destination $taskPackageDocs -Force
 }
 $taskReleaseNotes = Join-Path $taskWorkspace ('docs\releases\' + $taskVersion + '.md')

@@ -1,5 +1,13 @@
 # LL远程 AI 接手指南
 
+2026-12-12 实体屏优先候选以 [最新记录](validation/0.1.18-adaptive-display.json) 为准。用户要求初始原屏可用时保留原方法，中途关屏也自动切换；`prepare_host_virtual_display` 先调用只读 probe，状态未知保留原采集。`platform/display_observer.rs` 的隐藏消息窗口接收 GUID_CONSOLE_DISPLAY_STATE；`VirtualDisplayTopology::ProbePhysical` 过滤准确自有屏，核对原 GDI 输出和可读取的 DDC/CI 电源模式，检测本身不改拓扑。后台每 2 秒检查，连续两次不可用后保存原布局并准备虚拟屏；本轮接受控制保持虚拟至停止，复用固定 Sunshine 的拓扑变化 reinit，不重启服务／组网。DDC 不支持或超时属于未知；保留 EDID 且无电源读数的硬件按钮无法保证检测。`adaptive_display` 仅临时关闭 Sunshine 自行改变拓扑的功能，原 output_name 和配对保留；切入虚拟后更新本轮有效输出供标注和后续启动使用。
+
+明确关闭虚拟显示器并成功保存后清除临时采集输出和 adaptive 标记。未使用虚拟屏、无恢复记录的停止流程保持原来的兼容行为，不要求停止已有 Sunshine；Sunshine 已停止时清理临时标记。
+
+`ConfigureSunshineVpn.ps1` 对空规则名直接返回空，普通规则 ID 按服务器查询，含通配字符时保留原字面匹配；活动阻止规则按 Enabled／Direction／Action 筛选，自有验证按 Group 查询。无匹配的 ObjectNotFound 返回空，其余提供者错误继续报告。互斥等待由 40 秒改为 5 秒；Data 的 .progress 只保存阶段、mutationStarted、当前 PID。Rust 超时后先 kill／wait 确认旧助手退出，再核对该 PID 进度和 .pending 决定恢复，避免未开始修改也声称原规则恢复失败。保留原事务、规则归属及用户后续编辑校验。本轮只读查询及 14 项模拟事务通过，原机 live 应用／恢复仍待验。
+
+`LLAnnotation::hostScreen` 通过 QNativeInterface::QWindowsScreen 的 HMONITOR 对照真实 GDI 名称，不按尺寸或主屏猜测；等待显示更新最多 3 秒，Rust 就绪等待 8 秒。原生 4 项匹配检查及 Moonlight 发布编译通过，原机标注效果待验。未来隐私屏见 [方案](隐私屏保护方案.md)；需要保持实体输出绘制壁纸，同时让 Sunshine 采集虚拟输出，并另做本地输入与远端注入隔离。本轮没有壁纸遮罩、输入锁定或完全隔离承诺。
+
 2026-12-12 Windows 10 兼容候选以 [最新记录](validation/0.1.18-win10-virtual-display.json) 为准。用户原机 Win10／RTX 4060 Ti 重启且亮屏仍报 `monitor-not-ready`；上游 #355 的 26.12.3 Windows 10 报告与此相符，尚未拿到原机 PnP／IddCx 日志证明根因。`ConfigureVirtualDisplay.ps1::SelectDisplayPackage` 根据注册表真实系统构建，为 17134–21999 选择 `virtual-display-win10-package.json`／`VirtualDisplayDriver/Windows10` 的签名 24.12.24；22000 以上保留 26.12.3。`prepare-virtual-display.ps1` 同时重建两份输入并验证签名／目录成员；全部二进制仍在已忽略的同一目录下。`SwitchManagedPackage` 只重绑准确自有设备，先确认原 LL 注册表和配置未被后续修改，保存原布局及旧自有 INF 的哈希／归属；绑定失败保留事务，明确关闭与下一次开启可继续。原设备缺失时可重建准确实例。`VirtualDisplayDevice.Install(publishedInf)` 使用 DI_ENUMSINGLEINF 构建该设备的兼容列表并明确安装选中驱动，不采用 NULL 指针的系统最佳排名，不批量更换相同硬件 ID。错误补充真实设备问题码／NTSTATUS、系统构建和已知驱动版本。20 项兼容模拟、10 项熄屏模拟、13 项 Rust、双包签名及本机只读指定 INF 候选验证通过，本轮未实际更改本机系统驱动，原机 Windows 10 创建虚拟屏和熄屏串流仍待验。
 
 2026-12-12 熄屏修正以 [最新记录](validation/0.1.18-monitor-off-fix.json) 为准。用户确认故障主机是实体显示器已熄屏／关闭的被控台式机。`VirtualDisplayTopology.Restore(..., explicitRestore, allowDeferred)` 仅新路径接受有效空原布局；缺失原输出且准确自有屏活动可用时返回 deferred，不应用空布局。查询错误、损坏记录、外来或不确定身份仍失败；活动路径可补足 ALL 查询的过时元数据。`CaptureWithout` 排除自有屏并重排源模式。安装等待稳定设备身份后完成绑定；无活动输出时建立 1080p60 虚拟屏，已绑定的未完成安装可继续。`originalRestoreDeferred` 保存全局原布局，正常会话结束删除本地会话记录、释放租约并保留可用虚拟屏，不设置重试阻断；用户明确关闭功能时，经运行时无串流检查，传 `disableDevice=true` 禁用精确自有设备。12 项 Rust、67 项结构、2 次生产记录写入和 10 项模拟熄屏状态验证及 Release 构建通过，本轮未更改实际驱动／屏幕布局，原台式机实际串流仍待验。

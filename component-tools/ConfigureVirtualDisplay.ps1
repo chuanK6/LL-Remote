@@ -530,7 +530,7 @@ function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
 
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
-    if ($request.operation -notin @('status','plan','install','remove','recover','enable','disable','capture','activate','restore')) { Fail 'invalid-operation' }
+    if ($request.operation -notin @('status','plan','probe','install','remove','recover','enable','disable','capture','activate','restore')) { Fail 'invalid-operation' }
     Phase 'load-native'
     $scriptDirectory = NormalPath $PSScriptRoot
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayDevice.cs')))
@@ -568,6 +568,16 @@ try {
             $data=@{ packageVerified=$true; signatureVerified=$true; conflictingVdd=$conflicting; registryConflict=($registry.keyPresent -and $null -eq $script:state); physicalLayoutAvailable=($layout.pathCount -gt 0); requiresAdministrator=$true; administrator=(IsAdministrator); version=$script:manifest.version }
         }
         'capture' { $data=CapturePhysicalLayout }
+        'probe' {
+            Phase 'probe-display'
+            $monitor=$null
+            if($null -ne $script:state) {
+                $device=OwnedDevice
+                if($null -ne $device -and $device.enabled){$monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()}
+                if([string]::IsNullOrEmpty($monitor)){$monitor=$script:state.monitorInstance}
+            }
+            $data=[LLRemote.VirtualDisplayTopology]::ProbePhysical($monitor,[string]$request.preferredOutput,[bool]$request.displayOff) | ConvertFrom-Json
+        }
         'install' {
             $resourceRoot=NormalPath $request.resourceRoot
             $script:sourcePackage=[IO.Path]::Combine($resourceRoot,'component-tools','VirtualDisplayDriver')

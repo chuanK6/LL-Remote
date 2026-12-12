@@ -44,7 +44,8 @@ impl Executor for NativeExecutor {
                 stdin.write_all(&bytes).await?;
                 stdin.shutdown().await?;
             }
-            let output = tokio::time::timeout(Duration::from_secs(120), child.wait_with_output())
+            let timeout = if request["operation"] == "probe" { Duration::from_secs(5) } else { Duration::from_secs(120) };
+            let output = tokio::time::timeout(timeout, child.wait_with_output())
                 .await.map_err(|_| AppError::new(ErrorCode::Timeout, "虚拟显示器操作超时。请关闭虚拟显示器后重试。"))??;
             if output.stdout.len() > 2 * MAX_LAYOUT + 32 * 1024 {
                 return Err(AppError::new(ErrorCode::ProtocolUnsupported, "虚拟显示器返回数据过大，恢复记录已保留。"));
@@ -93,6 +94,7 @@ fn phase_label(value: &Value) -> Option<&'static str> {
         "disable-device" => Some("关闭虚拟显示设备"),
         "enable-device" => Some("启动虚拟显示设备"),
         "capture-layout" | "capture-original" | "original-layout" => Some("保存原显示布局"),
+        "probe-display" => Some("检查实体显示输出"),
         "activate-display" => Some("切换虚拟屏"),
         "restore-display" => Some("恢复原显示布局"),
         "cleanup-driver" => Some("清理本次驱动准备"),
@@ -116,7 +118,7 @@ fn win32_code(report: &Value) -> Option<u32> {
 
 fn log_native_failure(request: &Value, report: &Value) {
     let operation = match request["operation"].as_str() {
-        Some(operation @ ("status" | "plan" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
+        Some(operation @ ("status" | "plan" | "probe" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
         _ => "unknown",
     };
     let code = diagnostic_identifier(&report["code"]);
@@ -293,6 +295,10 @@ impl VirtualDisplayManager {
     }
     pub fn retry(&mut self) { self.failure = None; self.status.error = None; }
     pub fn has_session_journal(&self) -> bool { self.journal_path.exists() }
+    pub async fn physical_available(&mut self, preferred_output: &str, display_off: bool) -> Result<bool> {
+        let report=self.executor.run(json!({"operation":"probe","preferredOutput":preferred_output,"displayOff":display_off})).await?;
+        report["physicalAvailable"].as_bool().ok_or_else(|| AppError::new(ErrorCode::ProtocolUnsupported,"显示检测未返回有效状态，已保留当前采集。"))
+    }
     pub async fn prepare(&mut self, options: &VirtualDisplayOptions) -> Result<String> {
         options.validate()?;
         self.set_options(options);
@@ -439,6 +445,21 @@ mod tests {
     }
     fn owned() -> Value { json!({"driverInstalled":true,"driverManaged":true}) }
     fn options() -> VirtualDisplayOptions { VirtualDisplayOptions {enabled:true,width:1920,height:1080,refresh_rate:60} }
+    #[tokio::test]
+    async fn physical_probe_never_creates_a_session_or_changes_the_display_lease() {
+        let (mut manager,root)=fixture(vec![
+            ("probe",Ok(json!({"physicalAvailable":true}))),
+            ("probe",Ok(json!({"physicalAvailable":false}))),
+            ("probe",Ok(json!({"physicalAvailable":"false"}))),
+        ]);
+        assert!(manager.physical_available("",false).await.unwrap());
+        assert!(!manager.physical_available("",true).await.unwrap());
+        assert!(manager.physical_available("",false).await.is_err());
+        assert!(!manager.journal_path.exists());
+        assert!(!manager.status.active);
+        assert!(manager.lease.is_none() && manager.failure.is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[tokio::test]
     async fn activation_failure_restores_before_disabling_and_clears_journal_only_on_success() {
         let (mut manager, root) = fixture(vec![

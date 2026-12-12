@@ -1,0 +1,95 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "scope": "Physical-display-first virtual-display candidate, Sunshine VPN firewall query/timeout handling, annotation display selection and future privacy-screen assessment.",
+  "userReports": [
+    "Local acceptance running but Sunshine VPN firewall preparation timed out; original firewall restoration not confirmed.",
+    "Annotation display did not match Sunshine capture output.",
+    "Do not blank an available physical display merely by enabling virtual display; also support switching after the monitor is turned off during a connection.",
+    "Assess a future wallpaper privacy screen with local input blocked while remote control continues."
+  ],
+  "displayPolicy": {
+    "physicalAvailable": "Preserve the original Sunshine output and use the virtual display as standby.",
+    "confirmedUnavailable": "Use Windows display-power notifications, validated active non-owned output and readable DDC/CI power state; two unavailable observations at a two-second polling interval trigger preparation of the owned virtual output.",
+    "unknown": "Unsupported/failed detection preserves existing capture; it does not force a topology change.",
+    "duringConnection": "Changing to the owned virtual-only output lets the pinned Sunshine capture loop reenumerate/reinitialize without restarting Sunshine or the network service; real hardware streaming remains unverified.",
+    "afterFallback": "Keep the virtual output for this acceptance period; stopping acceptance handles original restoration, deferring when the original remains unavailable.",
+    "hardwareLimit": "Some monitors retain EDID while off and do not provide DDC/CI power state. Hardware-button shutdown cannot be guaranteed detectable in that case."
+  },
+  "firewallChanges": [
+    "Empty rule names return empty instead of enumerating the whole rule store.",
+    "Query ordinary known rule IDs at the provider; retain literal comparison for names containing wildcard characters.",
+    "Filter active blocks by enabled/direction/action and own verification by group. ObjectNotFound is an empty match; other provider errors remain failures.",
+    "Reduce helper mutex wait from40s to5s; retain transaction journals, ownership checks and later-user-edit protection.",
+    "Persist only phase/mutationStarted/current PID progress. On timeout, reap the old helper and check its progress plus pending journal before requesting restoration; do not claim unconfirmed restoration when mutation never began."
+  ],
+  "annotationChanges": [
+    "Resolve the requested GDI output through QWindowsScreen HMONITOR instead of relying only on the Qt label.",
+    "Wait up to3s for display events; no geometry/primary-screen guessing for an explicit output. Rust readiness budget is8s.",
+    "Rebuild the existing Moonlight6.2.0 extension and matching source archive; do not upgrade the engine or dependencies."
+  ],
+  "validation": {
+    "rustVirtualDisplayTestsPassed": 14,
+    "rustSunshineTestsPassed": 8,
+    "nativeInitialDisplayPowerNotificationTestsPassed": 1,
+    "topologyStructuralTestsPassed": 67,
+    "frontendVirtualDisplayTestsPassed": 7,
+    "mockedFirewallTransactionTestsPassed": 14,
+    "nativeReadOnlyPhysicalProbeTestsPassed": 3,
+    "nativeQtScreenHandleTestsPassed": 4,
+    "nativeFilteredFirewallReadOnly": {
+      "milliseconds": 1224,
+      "missingRuleReturnedEmpty": true,
+      "systemChanged": false
+    },
+    "moonlightReleaseBuild": "Passed; native screen tests also passed without changing display topology.",
+    "moonlightSha256": "f9dba73dce981d3a7291e562ca5963fb57325f4f2b70b76eba18aac3da9d0716",
+    "matchingSourceArchiveUpdated": true,
+    "bothSignedDriverInputsVerified": true,
+    "windowsReleaseBuild": "Passed final build: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json; finished in5m14s including build-lock wait.",
+    "liveDriverTopologyOrFirewallChangedThisTask": false,
+    "bundle": {
+      "checkedNativeBinaries": 140,
+      "resourceFilesCompared": 1609,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanData": true
+    }
+  },
+  "remainingAcceptance": [
+    "Affected Windows10/RTX4060Ti host: bright-screen acceptance, turning the monitor off mid-stream, capture reinitialization, annotations and stop/restoration.",
+    "Real Sunshine VPN firewall application/restoration on the affected machine; mocked transactions and read-only queries do not establish this outcome."
+  ],
+  "privacyScreen": {
+    "implementation": false,
+    "document": "docs/隐私屏保护方案.md",
+    "assessment": "Virtual display is a foundation. Wallpaper requires an active physical output and independent cover windows; local-input isolation requires separate handling of remote injection and physical input. Ordinary application hooks cannot completely block Windows secure attention or administrative termination."
+  },
+  "developmentRollback": {
+    "branch": "feature/virtual-display",
+    "baselineCommit": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+    "previousProgramPreserved": "release/LLRemote-Portable-x64-0.1.17"
+  },
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.18",
+    "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+    "publicAssetsUpdated": false,
+    "archiveValidationRecord": "Archive contains checks completed before creation; workspace receipt records final archive verification and local synchronization.",
+    "status": "Same-version physical-display-first candidate delivered locally; temporary delivery cleaned.",
+    "mainExecutableSha256": "4991e96501f5a42bf687328f73b645c6061297c0152bb9c1dd3f7c8bd48180ed",
+    "zipSha256": "4ccb9f0c911c77765a485fc1a56e110a213a58575fc4cadbb3dad688de8fa780",
+    "zipBytes": 183101694,
+    "archiveFilesVerifiedByCRCAndSHA256": 1649,
+    "localProgramFilesVerifiedAfterSync": 1649,
+    "preservedLocalFiles": 431,
+    "preservedLocalHashesUnchanged": true,
+    "original017FilesVerifiedUnchanged": 2052,
+    "dataAndPairingPreserved": true,
+    "cleanDataInArchive": true,
+    "temporaryDeliveryCleaned": true,
+    "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+    "baselineEvidence": ".work/virtual-display-evaluation/adaptive-local-baseline.json"
+  }
+}

@@ -12,7 +12,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Mutex as StdMutex,
+    sync::{Mutex as StdMutex, atomic::{AtomicBool, Ordering}},
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -204,6 +204,7 @@ pub struct SunshineAdapter {
     pending_pairings: Mutex<Vec<PendingPairing>>,
     incoming_log: Mutex<IncomingLog>,
     stream_output: StdMutex<Option<String>>,
+    adaptive_display: AtomicBool,
 }
 impl SunshineAdapter {
     pub fn new(paths: EnginePaths, data_root: PathBuf, reuse_existing: bool) -> Result<Self> {
@@ -247,6 +248,7 @@ impl SunshineAdapter {
             pending_pairings: Mutex::new(Vec::new()),
             incoming_log: Mutex::default(),
             stream_output: StdMutex::new(None),
+            adaptive_display: AtomicBool::new(false),
         })
     }
     fn ensure_managed_config(&self) -> Result<()> {
@@ -317,6 +319,9 @@ impl SunshineAdapter {
         }
         *self.stream_output.lock().map_err(|_| AppError::new(ErrorCode::SystemFailed, "采集输出管理不可用。"))? = output;
         Ok(())
+    }
+    pub fn set_adaptive_display(&self, enabled: bool) {
+        self.adaptive_display.store(enabled, Ordering::SeqCst);
     }
     async fn client(&self, refresh_pin: bool) -> Result<Client> {
         let port = self.port()?;
@@ -515,6 +520,8 @@ impl SunshineAdapter {
                 // Pinned Sunshine accepts key=value command line overrides. Original
                 // configuration and credentials stay untouched, including after a crash.
                 process.arg(format!("output_name={output}"));
+            }
+            if self.adaptive_display.load(Ordering::SeqCst) || self.stream_output.lock().ok().is_some_and(|value| value.is_some()) {
                 process.arg("dd_configuration_option=disabled");
             }
             *child = Some(
@@ -1184,7 +1191,7 @@ impl SunshineAdapter {
             .arg("-Program")
             .arg(&self.executable)
             .arg("-StateFile")
-            .arg(state)
+            .arg(&state)
             .args(["-BasePort", &(self.port()? - 1).to_string(), "-Apply"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -1194,32 +1201,48 @@ impl SunshineAdapter {
         } else {
             process.arg("-Restore");
         }
-        // CIM starts slowly on some Windows installations. The helper performs
-        // one bounded transaction and rolls every touched filter back on error.
-        let output = match tokio::time::timeout(Duration::from_secs(45), process.output()).await {
+        let mut child = process.spawn()?;
+        let pid = child.id();
+        let mut stdout = child.stdout.take().ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "Sunshine 防火墙组件没有返回管道。"))?;
+        let output = match tokio::time::timeout(Duration::from_secs(45), async {
+            let mut bytes = Vec::new();
+            let (status, read) = tokio::join!(child.wait(), stdout.read_to_end(&mut bytes));
+            read?;
+            Ok::<_, std::io::Error>((status?, bytes))
+        }).await {
             Ok(result) => result?,
             Err(_) => {
-                if local_address.is_some() {
-                    // The helper journals the original filters before mutation.
-                    // A fresh restore invocation recovers a terminated transaction.
+                // Reap this helper before a recovery process takes its mutex.
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                let progress = fs::read(state.with_extension("json.progress")).ok()
+                    .filter(|bytes| bytes.len() <= 4096)
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .filter(|value| value["pid"].as_u64() == pid.map(u64::from));
+                let phase = progress.as_ref().and_then(|value| firewall_diagnostic_identifier(value, "phase"));
+                let step = vpn_firewall_phase_label(phase);
+                let pending = state.with_extension("json.pending").exists();
+                let changed = progress.as_ref().is_some_and(|value| value["mutationStarted"] == true);
+                if local_address.is_some() && (pending || changed) {
                     let recovered = Box::pin(self.vpn_firewall_command(None)).await;
                     if recovered.is_err() {
-                        return Err(AppError::new(ErrorCode::SunshineUnavailable, "Sunshine 组网权限调整超时，原防火墙规则恢复尚未确认，请检查本机规则后重试。"));
+                        return Err(AppError::new(ErrorCode::SunshineUnavailable, format!("Sunshine 组网权限调整超时（步骤：{step}），原规则恢复尚未确认，恢复记录已保留。")));
                     }
+                    return Err(AppError::new(ErrorCode::SunshineUnavailable, format!("Sunshine 组网权限调整超时（步骤：{step}），已恢复原规则，请重试。")));
                 }
-                return Err(AppError::new(
-                    ErrorCode::SunshineUnavailable,
-                    "等待 Windows 准备 Sunshine 组网权限超时，已请求恢复原规则，请重试。",
-                ));
+                let detail = if local_address.is_none() { "恢复记录已保留，请重试关闭。" }
+                    else if progress.as_ref().is_some_and(|value| value["mutationStarted"] == false) { "本次尚未修改规则，请重试。" }
+                    else { "没有发现待恢复事务，请重试。" };
+                return Err(AppError::new(ErrorCode::SunshineUnavailable, format!("Sunshine 防火墙操作超时（步骤：{step}）。{detail}")));
             }
         };
-        let report: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
+        let report: Value = serde_json::from_slice(&output.1).map_err(|_| {
             AppError::new(
                 ErrorCode::SunshineUnavailable,
                 "Windows 未返回有效的 Sunshine 组网权限结果。",
             )
         })?;
-        if output.status.success() && report.get("ok") == Some(&Value::Bool(true)) {
+        if output.0.success() && report.get("ok") == Some(&Value::Bool(true)) {
             return Ok(());
         }
         tracing::warn!(
@@ -1393,6 +1416,22 @@ fn firewall_diagnostic_identifier<'a>(report: &'a Value, key: &str) -> Option<&'
         _ => false,
     };
     accepted.then_some(value)
+}
+
+fn vpn_firewall_phase_label(phase: Option<&str>) -> &'static str {
+    match phase {
+        Some("program-validation" | "validation") => "确认程序路径",
+        Some("lock-acquisition") => "等待规则操作",
+        Some("interface-address-query" | "interface-adapter-query" | "interface-profile-query") => "读取组网网卡",
+        Some("profile-policy-query") => "读取防火墙策略",
+        Some("firewall-rule-query" | "blocker-inspection" | "owned-rule-snapshot") => "读取现有规则",
+        Some("journal-recovery" | "restore-plan" | "restore-blocks" | "restore-rules" | "restore-state") => "恢复原规则",
+        Some("apply-journal" | "restore-journal") => "保存恢复记录",
+        Some("apply-tcp-allow" | "apply-udp-allow" | "apply-blocks") => "调整组网规则",
+        Some("verify-active-rules") => "验证生效规则",
+        Some("persist-state") => "保存规则状态",
+        _ => "等待 Windows 结果",
+    }
 }
 
 fn vpn_firewall_report_error(report: &Value) -> AppError {

@@ -28,7 +28,7 @@ const canFinishDisable = computed(() => preferences.value.virtualDisplay && (sta
   && !app.snapshot.sunshine.running && !app.busy)
 const statusText = computed(() => pending.value === 'enable' ? '正在准备虚拟显示器…'
   : status.value.active ? '正在使用虚拟屏'
-    : preferences.value.virtualDisplay ? '已开启，接受控制时使用虚拟屏' : '尚未开启')
+    : preferences.value.virtualDisplay ? '已开启 · 实体屏优先，虚拟屏备用' : '尚未开启')
 const dirty = computed(() => resolution.value !== `${preferences.value.virtualDisplayWidth}x${preferences.value.virtualDisplayHeight}`
   || refreshRate.value !== preferences.value.virtualDisplayRefreshRate)
 const options = computed(() => {
@@ -63,7 +63,7 @@ function applySettings() {
 
 <template>
   <div class="virtual-display-settings">
-    <SettingRow label="虚拟显示器" detail="在被控电脑开启，首次开启自动准备内置虚拟屏。接受控制时实体显示器可能暂时没有画面；显示器熄屏后仍可远控，电脑本身需要保持运行。">
+    <SettingRow label="虚拟显示器" detail="在被控电脑开启，首次开启自动准备内置虚拟屏。实体屏可用时按原方式连接；检测到显示关闭或输出不可用时切到虚拟屏。电脑本身需要保持运行。">
       <ToggleSwitch :model-value="preferences.virtualDisplay" label="虚拟显示器"
         :disabled="!native || working || (locked && !canFinishDisable) || (!preferences.virtualDisplay && foreignDisplay)"
         @update:model-value="setEnabled" />

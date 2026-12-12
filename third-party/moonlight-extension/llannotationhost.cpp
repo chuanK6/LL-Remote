@@ -4,6 +4,7 @@
 #include <QWindow>
 #include <QBackingStore>
 #include <QScreen>
+#include <QtGui/qscreen_platform.h>
 #include <QTcpServer>
 #include <QSslSocket>
 #include <QSslKey>
@@ -19,6 +20,8 @@
 #include <QNetworkProxy>
 #include <memory>
 #include <functional>
+#include <QThread>
+#include <QEventLoop>
 #ifdef Q_OS_WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -270,6 +273,30 @@ protected:
 };
 }
 
+QScreen* hostScreen(const QString& output) {
+    if(output.isEmpty())return QGuiApplication::primaryScreen();
+    const auto canonical=[](QString name) {
+        name=name.trimmed().toUpper();
+        if(name.startsWith(QStringLiteral("\\\\.\\")))name.remove(0,4);
+        return name;
+    };
+    const auto expected=canonical(output);
+    QScreen* selected=nullptr;
+    for(auto candidate:QGuiApplication::screens()) {
+        bool matches=canonical(candidate->name())==expected;
+#ifdef Q_OS_WIN32
+        // Qt's label can differ from the GDI name. The native monitor handle
+        // identifies the exact screen without guessing from size or position.
+        if(auto native=candidate->nativeInterface<QNativeInterface::QWindowsScreen>()) {
+            MONITORINFOEXW info{};info.cbSize=sizeof(info);
+            if(GetMonitorInfoW(native->handle(),reinterpret_cast<MONITORINFO*>(&info)))matches=canonical(QString::fromWCharArray(info.szDevice))==expected;
+        }
+#endif
+        if(matches){if(selected)return nullptr;selected=candidate;}
+    }
+    return selected;
+}
+
 int runHost() {
     const auto fail = [](const char* code) { fprintf(stdout, "LLREMOTE_ANNOTATION_ERROR_%s\n", code); fflush(stdout); return 2; };
     const QString statePath = qEnvironmentVariable("LLREMOTE_ANNOTATION_STATE");
@@ -283,12 +310,14 @@ int runHost() {
     const int port = qEnvironmentVariable("LLREMOTE_ANNOTATION_PORT").toInt(&validPort);
     if (certificate.isNull() || key.isNull() || !validId(hostId(state)) || !QSslSocket::supportsSsl()) return fail("TLS");
     if (address.isNull() || address.isMulticast() || address == QHostAddress::Any || address == QHostAddress::AnyIPv6 || !validPort || port <= 0 || port > 65535) return fail("BIND");
-    QScreen* screen = nullptr;
     const auto output = qEnvironmentVariable("LLREMOTE_ANNOTATION_OUTPUT");
-    for (auto candidate : QGuiApplication::screens()) {
-        if (candidate->name().compare(output, Qt::CaseInsensitive) == 0) screen = candidate;
+    QScreen* screen=hostScreen(output);
+    QElapsedTimer screenWait;screenWait.start();
+    while(!screen && screenWait.elapsed()<3000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents,50);
+        QThread::msleep(50);
+        screen=hostScreen(output);
     }
-    if (output.isEmpty()) screen = QGuiApplication::primaryScreen();
     if (!screen) return fail("DISPLAY");
 
     Server server; server.statePath = statePath;

@@ -78,6 +78,27 @@ namespace LLRemote
             public DeviceHeader Header;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string GdiName;
         }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+        private struct MonitorInfo { public uint Size; public Rect Monitor, Work; public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string Device; }
+        [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+        private struct PhysicalMonitor { public IntPtr Handle;
+            [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string Description; }
+        private delegate bool MonitorCallback(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+        [DllImport("user32.dll")]
+        private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback callback, IntPtr data);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="GetMonitorInfoW")]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+        [DllImport("dxva2.dll")]
+        private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr monitor,out uint count);
+        [DllImport("dxva2.dll")]
+        private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr monitor,uint count,[Out] PhysicalMonitor[] monitors);
+        [DllImport("dxva2.dll")]
+        private static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr monitor,byte code,out uint type,out uint current,out uint maximum);
+        [DllImport("dxva2.dll")]
+        private static extern bool DestroyPhysicalMonitor(IntPtr monitor);
 
         [DllImport("user32.dll")]
         private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
@@ -544,6 +565,58 @@ namespace LLRemote
         {
             string identity = String.IsNullOrEmpty(monitorInstance) ? null : CanonicalInstance(monitorInstance);
             return Serialize(Without(Query(QdcActivePaths), identity));
+        }
+
+        private static bool? PhysicalPower(string output)
+        {
+            IntPtr found=IntPtr.Zero;
+            MonitorCallback callback=delegate(IntPtr monitor,IntPtr dc,IntPtr rect,IntPtr data) {
+                MonitorInfo info=new MonitorInfo();info.Size=(uint)Marshal.SizeOf(typeof(MonitorInfo));
+                if(GetMonitorInfo(monitor,ref info) && String.Equals(info.Device,output,StringComparison.OrdinalIgnoreCase)){found=monitor;return false;}
+                return true;
+            };
+            EnumDisplayMonitors(IntPtr.Zero,IntPtr.Zero,callback,IntPtr.Zero);
+            if(found==IntPtr.Zero)return null;
+            uint count;
+            if(!GetNumberOfPhysicalMonitorsFromHMONITOR(found,out count) || count==0 || count>8)return null;
+            PhysicalMonitor[] monitors=new PhysicalMonitor[count];
+            bool known=false,unknown=false;
+            try {
+                if(!GetPhysicalMonitorsFromHMONITOR(found,count,monitors))return null;
+                foreach(PhysicalMonitor monitor in monitors) {
+                    uint type,current,maximum;
+                    if(monitor.Handle==IntPtr.Zero || !GetVCPFeatureAndVCPFeatureReply(monitor.Handle,0xd6,out type,out current,out maximum) || current<1 || current>5){unknown=true;continue;}
+                    known=true;
+                    if(current==1)return true;
+                }
+                return known && !unknown ? (bool?)false : null;
+            } finally {foreach(PhysicalMonitor monitor in monitors)if(monitor.Handle!=IntPtr.Zero)DestroyPhysicalMonitor(monitor.Handle);}
+        }
+
+        // Read-only detection. An unsupported DDC/CI reply is unknown, never
+        // evidence that a working screen should be switched off.
+        public static string ProbePhysical(string monitorInstance,string preferredOutput,bool displayOff)
+        {
+            NativeLayout current=Query(QdcActivePaths);
+            string identity=String.IsNullOrEmpty(monitorInstance)?null:CanonicalInstance(monitorInstance);
+            Dictionary<string,bool?> outputs=new Dictionary<string,bool?>(StringComparer.OrdinalIgnoreCase);
+            string primary=null;
+            for(int i=0;i<current.Paths.Length;i++) {
+                if(identity!=null && CanonicalInstance(current.Identities[i])==identity)continue;
+                if(!ActiveSource(current,i))continue;
+                string output=OutputName(current.Paths[i]);
+                if(!outputs.ContainsKey(output))outputs[output]=displayOff?(bool?)null:PhysicalPower(output);
+                SourceMode source=SourceFor(current,current.Paths[i]);
+                if(source.Position.X==0 && source.Position.Y==0)primary=output;
+            }
+            string selected=primary;
+            bool selectedSpecified=!String.IsNullOrEmpty(preferredOutput) && preferredOutput.StartsWith(@"\\.\DISPLAY",StringComparison.OrdinalIgnoreCase);
+            if(selectedSpecified)selected=preferredOutput;
+            int off=0,known=0;
+            foreach(KeyValuePair<string,bool?> output in outputs){if(selected==null && output.Value!=false)selected=output.Key;if(output.Value.HasValue){known++;if(!output.Value.Value)off++;}}
+            bool available=!displayOff && selected!=null && outputs.ContainsKey(selected) && outputs[selected]!=false;
+            if(!selectedSpecified && !available && !displayOff){foreach(KeyValuePair<string,bool?> output in outputs)if(output.Value!=false){selected=output.Key;available=true;break;}}
+            return Json(new {physicalAvailable=available,physicalCount=outputs.Count,powerKnownCount=known,powerOffCount=off,outputName=selected});
         }
 
         public static string GetOutput(string monitorInstance)
