@@ -616,7 +616,40 @@ namespace LLRemote
             foreach(KeyValuePair<string,bool?> output in outputs){if(selected==null && output.Value!=false)selected=output.Key;if(output.Value.HasValue){known++;if(!output.Value.Value)off++;}}
             bool available=!displayOff && selected!=null && outputs.ContainsKey(selected) && outputs[selected]!=false;
             if(!selectedSpecified && !available && !displayOff){foreach(KeyValuePair<string,bool?> output in outputs)if(output.Value!=false){selected=output.Key;available=true;break;}}
-            return Json(new {physicalAvailable=available,physicalCount=outputs.Count,powerKnownCount=known,powerOffCount=off,outputName=selected});
+            string selectedIdentity=null;
+            for(int i=0;i<current.Paths.Length;i++)
+                if((identity==null || CanonicalInstance(current.Identities[i])!=identity) && ActiveSource(current,i) &&
+                    outputs.ContainsKey(OutputName(current.Paths[i])) && String.Equals(OutputName(current.Paths[i]),selected,StringComparison.OrdinalIgnoreCase))
+                    selectedIdentity=current.Identities[i];
+            return Json(new {physicalAvailable=available,physicalCount=outputs.Count,powerKnownCount=known,powerOffCount=off,outputName=selected,
+                physicalLayout=Serialize(Without(current,identity)),preferredIdentity=selectedIdentity});
+        }
+
+        // Pure snapshot selection also works after the physical output disappears.
+        // Preserve desktop dimensions (including portrait orientation) and fractional Hz.
+        public static string ModeFromSnapshot(string snapshot,string preferredIdentity)
+        {
+            NativeLayout original=Parse(snapshot,true);
+            if(original.Paths.Length==0)
+                return Json(new {width=1920,height=1080,refreshRate=60.0,reason="no-physical-mode"});
+            int selected=0;
+            for(int i=0;i<original.Paths.Length;i++) {
+                SourceMode source=SourceFor(original,original.Paths[i]);
+                if(source.Position.X==0 && source.Position.Y==0)selected=i;
+            }
+            if(!String.IsNullOrEmpty(preferredIdentity))
+                for(int i=0;i<original.Paths.Length;i++)
+                    if(String.Equals(original.Identities[i],preferredIdentity,StringComparison.OrdinalIgnoreCase)){selected=i;break;}
+            SourceMode mode=SourceFor(original,original.Paths[selected]);
+            Rational timing=original.Paths[selected].Target.Refresh;
+            double refresh=(double)timing.Numerator/timing.Denominator;
+            long pixels=(long)mode.Width*mode.Height;
+            if(mode.Width<640 || mode.Height<480 || mode.Width>7680 || mode.Height>7680 || pixels>3840L*2160 || refresh<24 || refresh>1000)
+                return Json(new {width=1920,height=1080,refreshRate=60.0,reason="mode-out-of-range"});
+            double maximum=Math.Min(240,Math.Floor(3840.0*2160*120/pixels));
+            double actual=Math.Round(Math.Min(refresh,maximum),4);
+            return Json(new {width=mode.Width,height=mode.Height,refreshRate=actual,
+                reason=refresh>maximum ? "refresh-limited" : "inherited"});
         }
 
         public static string GetOutput(string monitorInstance)
@@ -634,7 +667,7 @@ namespace LLRemote
             return found;
         }
 
-        public static string Activate(string monitorInstance, int width, int height, int refreshRate)
+        public static string Activate(string monitorInstance, int width, int height, double refreshRate)
         {
             NativeLayout original = null;
             bool changed = false;
@@ -643,7 +676,8 @@ namespace LLRemote
             try
             {
                 identity = CanonicalInstance(monitorInstance);
-                if (width < 640 || width > 7680 || height < 480 || height > 4320 || refreshRate < 24 || refreshRate > 240)
+                if (width < 640 || width > 7680 || height < 480 || height > 7680 || (long)width*height>3840L*2160 ||
+                    Double.IsNaN(refreshRate) || Double.IsInfinity(refreshRate) || refreshRate < 24 || refreshRate > Math.Min(240,Math.Floor(3840.0*2160*120/((long)width*height))))
                     throw new DisplayFailure("virtual-mode-invalid", 0);
                 original = Query(QdcActivePaths);
                 // A headless desktop legitimately has no active output yet.
@@ -662,7 +696,7 @@ namespace LLRemote
                 path.Target.ModeIndex = InvalidMode;
                 path.Target.Rotation = 1;
                 path.Target.Scaling = 1;
-                path.Target.Refresh = new Rational { Numerator = (uint)refreshRate, Denominator = 1 };
+                path.Target.Refresh = new Rational { Numerator = (uint)Math.Round(refreshRate*10000), Denominator = 10000 };
                 path.Target.ScanLine = 1;
                 Mode mode = new Mode { Type = 1, Id = path.Source.Id, Adapter = path.Source.Adapter };
                 mode.Info.Source = new SourceMode { Width = (uint)width, Height = (uint)height, PixelFormat = 4,

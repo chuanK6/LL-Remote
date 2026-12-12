@@ -9,7 +9,7 @@ export interface StreamPreferences {
   width: number; height: number; fps: number; bitrateKbps: number
   codec: 'auto' | 'h264' | 'hevc' | 'av1'; windowMode: WindowMode; windowAspect: WindowAspect; mouseMode: MouseMode
   audioConfig: 'stereo' | '5.1' | '7.1'; hostAudio: boolean; volume: number; muted: boolean
-  audioDevice: string; captureKeys: 'fullscreen' | 'always' | 'never'; gamepad: boolean
+  audioDevice: string; captureKeys: 'fullscreen' | 'always' | 'never'; gamepad: boolean; vsync: boolean
 }
 export interface GeneralPreferences {
   preventSleep: boolean; keepDisplayAwake: boolean; autostart: boolean; keepRunningInTrayOnClose: boolean
@@ -107,7 +107,7 @@ export interface VirtualDisplayStatus {
   status: string; error: string | null; width: number; height: number; refreshRate: number
 }
 
-export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', windowAspect: 'stream', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true })
+export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', windowAspect: 'stream', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true, vsync: true })
 export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, virtualDisplay: false, virtualDisplayWidth: 1920, virtualDisplayHeight: 1080, virtualDisplayRefreshRate: 60, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
 export const defaultAnnotation = (): AnnotationState => ({ available: false, toolbarOpen: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })

@@ -1,0 +1,108 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "scope": [
+    "Automatic physical-display mode inheritance and compatibility fallback",
+    "Four settings categories and shared UI refinement",
+    "Moonlight vertical sync preferences and CLI"
+  ],
+  "modePolicy": {
+    "source": "Selected Sunshine physical output, otherwise physical primary; cache validated snapshots while physical capture continues.",
+    "fractionalRefresh": true,
+    "portrait": true,
+    "maxPixels": 8294400,
+    "maxSide": 7680,
+    "refreshRangeHz": [
+      24,
+      240
+    ],
+    "maxPixelRate": 995328000,
+    "fallback": "Limit refresh for excessive pixel rate; 1080p60 for invalid/oversized/missing original mode; retain loaded mode if virtual device is already enabled; selected driver mode failure may use 1080p60.",
+    "ownership": "Exact owned root device and VDDPATH; old/new hash journal for atomic XML updates; later user config edits rejected and preserved.",
+    "performanceLimit": "Compatibility bounds do not guarantee encoding, decoding or network performance on all machines."
+  },
+  "settingsCategories": [
+    "通用",
+    "远控",
+    "电源与屏幕",
+    "组件与存储"
+  ],
+  "vsync": {
+    "default": true,
+    "oldDataCompatible": true,
+    "nativeIniRegistry": true,
+    "explicitLaunchFlags": [
+      "--vsync",
+      "--no-vsync"
+    ],
+    "applies": "Next connection; saved changes do not interrupt active session."
+  },
+  "validation": {
+    "frontendTypeCheck": "Passed",
+    "frontendVirtualDisplayTestsPassed": 7,
+    "playwrightTestsPassed": 4,
+    "playwrightProjects": [
+      "1140x844",
+      "960x700 @1.5"
+    ],
+    "rustLibraryTests": {
+      "passed": 99,
+      "ignored": 4,
+      "note": "Before additional successful-mode test; final virtual-display subset includes it."
+    },
+    "rustFinalVirtualDisplayTestsPassed": 15,
+    "topologyFixtureTestsPassed": 67,
+    "automaticModeOwnershipFixtureTestsPassed": 14,
+    "offStateFixtureTestsPassed": 10,
+    "productionAtomicJournalTestsPassed": 2,
+    "nativeReadonlyProbeTestsPassed": 3,
+    "liveDriverOrTopologyChanged": false,
+    "releaseBuild": "Passed final build: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json (3m13s Rust; frontend type check and production build passed).",
+    "bundle": {
+      "checkedNativeBinaries": 140,
+      "resourceFilesCompared": 1609,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanData": true,
+      "webview2Delivery": "system-evergreen"
+    },
+    "playwrightFinalScreenshots": [
+      "test-results/settings-desktop.png",
+      "test-results/settings-scaled.png",
+      "test-results/moonlight-desktop.png",
+      "test-results/moonlight-scaled.png"
+    ],
+    "win10CompatibilityFixtureTestsPassed": 20
+  },
+  "remainingAcceptance": [
+    "Win10 / RTX 4060 Ti driver automatic mode application and physical-display-off remote streaming",
+    "Real video tear/latency behavior with vertical sync on/off",
+    "Desktop UI perception and long session behavior"
+  ],
+  "preserved": [
+    "User Data, config, DPAPI, pairing and existing services",
+    "Original local 0.1.17",
+    "Development rollback baseline main df1ef83073e38b3c6e30ab1e961e8869f46fbbe3"
+  ],
+  "githubAttachmentsUpdated": false,
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.18",
+    "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+    "mainExecutableSha256": "caec3d7d6beb959e55eb470d0c964fea9929eedc485827664adcd3354255581a",
+    "zipSha256": "4d2352f52118ae42eb2f413491415ceaba12c9d2f1e9db36609f785938a8add9",
+    "zipBytes": 183117276,
+    "archiveFilesVerifiedByCRCAndSHA256": 1650,
+    "localProgramFilesVerifiedAfterSync": 1650,
+    "preservedLocalFiles": 434,
+    "preservedLocalHashesUnchanged": true,
+    "original017FilesVerifiedUnchanged": 2052,
+    "dataAndPairingPreserved": true,
+    "cleanDataInArchive": true,
+    "archiveValidationRecord": "Archive includes checks completed before creation; workspace receipt adds archive and local synchronization verification.",
+    "temporaryDeliveryCleaned": true,
+    "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+    "baselineEvidence": ".work/settings-delivery-snapshot.json"
+  }
+}

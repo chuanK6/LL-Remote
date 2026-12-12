@@ -486,6 +486,56 @@ function CapturePhysicalLayout {
     }
     return @{layout=$layout;fallback=$false}
 }
+function ReadOwnedModeConfig {
+    $configured=RegistryValue
+    if(-not $script:state.registryApplied -or -not $configured.present -or $configured.kind -ne 'String' -or $configured.value -ne $script:state.configRoot){Fail 'foreign-driver-config'}
+    $file=[IO.Path]::Combine($script:state.configRoot,'vdd_settings.xml')
+    NoReparse $file
+    if(-not [IO.File]::Exists($file)){Fail 'foreign-driver-config'}
+    $hash=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    $previous=$script:state.PSObject.Properties['previousConfigHash']
+    if($hash -ne $script:state.configHash -and ($null -eq $previous -or $hash -ne $previous.Value)){Fail 'foreign-driver-config'}
+    return @{file=$file;hash=$hash;xml=[IO.File]::ReadAllText($file)}
+}
+function ConfigureAutomaticMode([string]$Layout) {
+    Phase 'configure-display-mode'
+    $device=RequireInstalled
+    $owned=ReadOwnedModeConfig
+    $preferred=$script:state.PSObject.Properties['preferredPhysicalIdentity']
+    $mode=[LLRemote.VirtualDisplayTopology]::ModeFromSnapshot($Layout,[string]$preferred.Value) | ConvertFrom-Json
+    $xml=[xml]$script:configXml
+    $rate=([double]$mode.refreshRate).ToString('0.####',[Globalization.CultureInfo]::InvariantCulture)
+    $entry=$xml.CreateElement('resolution')
+    foreach($item in @(@('width',[string]$mode.width),@('height',[string]$mode.height),@('refresh_rate',$rate))) {
+        $node=$xml.CreateElement($item[0]);$node.InnerText=$item[1];$entry.AppendChild($node) | Out-Null
+    }
+    $xml.vdd_settings.resolutions.PrependChild($entry) | Out-Null
+    $desired=$xml.OuterXml
+    if($device.enabled -and $owned.xml -ne $desired) {
+        # Never restart a working virtual output to reload modes. The default is
+        # present in every owned config; use an already loaded automatic mode if available.
+        $loaded=$script:state.PSObject.Properties['automaticMode']
+        $pending=$script:state.PSObject.Properties['previousConfigHash']
+        if($null -ne $loaded -and $owned.hash -eq $script:state.configHash -and ($null -eq $pending -or [string]::IsNullOrEmpty($pending.Value))){$mode=$loaded.Value}
+        else {$mode=[pscustomobject]@{width=1920;height=1080;refreshRate=60.0;reason='reload-deferred'}}
+        $mode.reason='reload-deferred'
+        return $mode
+    }
+    if($owned.xml -ne $desired) {
+        $temporary=$owned.file+'.tmp';NoReparse $temporary
+        [IO.File]::WriteAllText($temporary,$desired,(New-Object Text.UTF8Encoding($false)))
+        $hash=(Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash
+        $script:state | Add-Member -MemberType NoteProperty -Name previousConfigHash -Value $owned.hash -Force
+        $script:state.configHash=$hash
+        WriteState
+        Phase 'configure-display-mode'
+        [IO.File]::Replace($temporary,$owned.file,[System.Management.Automation.Language.NullString]::Value)
+    }
+    $script:state | Add-Member -MemberType NoteProperty -Name previousConfigHash -Value $null -Force
+    $script:state | Add-Member -MemberType NoteProperty -Name automaticMode -Value $mode -Force
+    WriteState
+    return $mode
+}
 function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
     if($null -eq $script:state){ return }
     if($script:state.phase -ne 'installed') {
@@ -530,7 +580,7 @@ function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
 
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
-    if ($request.operation -notin @('status','plan','probe','install','remove','recover','enable','disable','capture','activate','restore')) { Fail 'invalid-operation' }
+    if ($request.operation -notin @('status','plan','probe','configure-mode','install','remove','recover','enable','disable','capture','activate','restore')) { Fail 'invalid-operation' }
     Phase 'load-native'
     $scriptDirectory = NormalPath $PSScriptRoot
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayDevice.cs')))
@@ -548,7 +598,7 @@ try {
     if (-not $script:lease) { Fail 'busy' }
     Phase 'read-state'
     $script:state=ReadState
-    if($request.operation -in @('install','remove','enable','disable','activate','restore') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and ($script:state.phase -ne 'installed' -or [bool]$script:state.originalRestoreDeferred -or [bool]$request.disableDevice))) {
+    if($request.operation -in @('install','remove','enable','disable','configure-mode','activate','restore') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and ($script:state.phase -ne 'installed' -or [bool]$script:state.originalRestoreDeferred -or [bool]$request.disableDevice))) {
         Phase 'admin-check'
         if(-not (IsAdministrator)) { Fail 'administrator-required' }
     }
@@ -568,6 +618,7 @@ try {
             $data=@{ packageVerified=$true; signatureVerified=$true; conflictingVdd=$conflicting; registryConflict=($registry.keyPresent -and $null -eq $script:state); physicalLayoutAvailable=($layout.pathCount -gt 0); requiresAdministrator=$true; administrator=(IsAdministrator); version=$script:manifest.version }
         }
         'capture' { $data=CapturePhysicalLayout }
+        'configure-mode' { $data=ConfigureAutomaticMode ([string]$request.originalLayout) }
         'probe' {
             Phase 'probe-display'
             $monitor=$null
@@ -577,6 +628,15 @@ try {
                 if([string]::IsNullOrEmpty($monitor)){$monitor=$script:state.monitorInstance}
             }
             $data=[LLRemote.VirtualDisplayTopology]::ProbePhysical($monitor,[string]$request.preferredOutput,[bool]$request.displayOff) | ConvertFrom-Json
+            if($null -ne $script:state -and $script:state.phase -eq 'installed' -and $data.physicalCount -gt 0) {
+                if($script:state.lastPhysicalLayout -ne $data.physicalLayout -or $script:state.preferredPhysicalIdentity -ne $data.preferredIdentity) {
+                    $script:state.lastPhysicalLayout=$data.physicalLayout
+                    $script:state | Add-Member -MemberType NoteProperty -Name preferredPhysicalIdentity -Value $data.preferredIdentity -Force
+                    WriteState
+                }
+                $mode=[LLRemote.VirtualDisplayTopology]::ModeFromSnapshot($data.physicalLayout,$data.preferredIdentity) | ConvertFrom-Json
+                $data | Add-Member -MemberType NoteProperty -Name mode -Value $mode
+            }
         }
         'install' {
             $resourceRoot=NormalPath $request.resourceRoot
@@ -610,12 +670,19 @@ try {
             RequireInstalled | Out-Null
             $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
             if ([string]::IsNullOrEmpty($monitor)) { Fail 'monitor-not-ready' }
-            $width=[int]$request.width; $height=[int]$request.height; $refresh=[int]$request.refreshRate
-            if (($width -ne 1920 -or $height -ne 1080) -and ($width -ne 2560 -or $height -ne 1440)) { Fail 'unsupported-display-mode' }
-            if ($refresh -notin @(30,60)) { Fail 'unsupported-display-mode' }
+            $width=[int]$request.width; $height=[int]$request.height; $refresh=[double]$request.refreshRate
+            $owned=ReadOwnedModeConfig
+            $xml=[xml]$owned.xml
+            $supported=@($xml.vdd_settings.resolutions.resolution | Where-Object { [int]$_.width -eq $width -and [int]$_.height -eq $height -and [Math]::Abs([double]::Parse($_.refresh_rate,[Globalization.CultureInfo]::InvariantCulture)-$refresh) -lt 0.0001 }).Count -gt 0
+            if(-not $supported){Fail 'unsupported-display-mode'}
             $result=[LLRemote.VirtualDisplayTopology]::Activate($monitor,$width,$height,$refresh) | ConvertFrom-Json
+            $reason=[string]$request.modeReason
+            if(-not $result.ok -and $result.error -in @('virtual-mode-not-applied','virtual-mode-invalid','display-validation-failed','display-apply-failed') -and ($width -ne 1920 -or $height -ne 1080 -or $refresh -ne 60)) {
+                $result=[LLRemote.VirtualDisplayTopology]::Activate($monitor,1920,1080,60) | ConvertFrom-Json
+                $width=1920;$height=1080;$refresh=60.0;$reason='driver-fallback'
+            }
             if (-not $result.ok) { FailNativeResult $result 'display-activation-failed' }
-            $data=@{ outputName=$result.outputName; layout=$result.layout }
+            $data=@{ outputName=$result.outputName; layout=$result.layout; width=$width;height=$height;refreshRate=$refresh;reason=$reason }
         }
         'restore' {
             Phase 'restore-display'

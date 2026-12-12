@@ -86,6 +86,7 @@ fn phase_label(value: &Value) -> Option<&'static str> {
         "save-recovery" | "write-state" => Some("保存恢复记录"),
         "write-registry" | "registry-write" => Some("配置虚拟显示驱动"),
         "restore-registry" => Some("恢复驱动配置"),
+        "configure-display-mode" => Some("沿用实体屏配置"),
         "stage-driver" | "staging" => Some("暂存驱动"),
         "register-device" | "registering" => Some("注册显示设备"),
         "bind-driver" | "installing" => Some("绑定显示驱动"),
@@ -237,7 +238,28 @@ impl VirtualDisplayManager {
     pub fn set_options(&mut self, options: &VirtualDisplayOptions) {
         self.status.width = options.width;
         self.status.height = options.height;
-        self.status.refresh_rate = options.refresh_rate;
+        self.status.refresh_rate = options.refresh_rate as f64;
+    }
+    fn update_mode(&mut self, mode: &Value) {
+        if let (Some(width),Some(height),Some(refresh)) = (mode["width"].as_u64(),mode["height"].as_u64(),mode["refreshRate"].as_f64()) {
+            if width <= 7680 && height <= 7680 && (24.0..=240.0).contains(&refresh) {
+                self.status.width=width as u32; self.status.height=height as u32; self.status.refresh_rate=refresh;
+            }
+        }
+        self.status.status=match mode["reason"].as_str() {
+            Some("inherited")=>"自动沿用实体屏配置",
+            Some("refresh-limited")=>"实体屏刷新率较高，已使用兼容刷新率",
+            Some("mode-out-of-range")=>"实体屏配置超出支持范围，已使用 1920 × 1080 · 60 Hz",
+            Some("reload-deferred")=>"为保留当前可用输出，使用已加载的兼容配置",
+            Some("driver-fallback")=>"驱动未接受原屏配置，已使用 1920 × 1080 · 60 Hz",
+            _=>"无法读取原屏配置，已使用 1920 × 1080 · 60 Hz",
+        }.into();
+    }
+    pub async fn configure_auto_mode(&mut self) -> Result<()> {
+        let captured=self.executor.run(json!({"operation":"capture"})).await?;
+        let mode=self.executor.run(json!({"operation":"configure-mode","originalLayout":captured["layout"]})).await?;
+        self.update_mode(&mode);
+        Ok(())
     }
     pub async fn refresh_driver(&mut self) -> Result<Value> {
         let report = self.executor.run(json!({"operation":"status"})).await?;
@@ -297,6 +319,7 @@ impl VirtualDisplayManager {
     pub fn has_session_journal(&self) -> bool { self.journal_path.exists() }
     pub async fn physical_available(&mut self, preferred_output: &str, display_off: bool) -> Result<bool> {
         let report=self.executor.run(json!({"operation":"probe","preferredOutput":preferred_output,"displayOff":display_off})).await?;
+        if report["mode"].is_object() { self.update_mode(&report["mode"]); }
         report["physicalAvailable"].as_bool().ok_or_else(|| AppError::new(ErrorCode::ProtocolUnsupported,"显示检测未返回有效状态，已保留当前采集。"))
     }
     pub async fn prepare(&mut self, options: &VirtualDisplayOptions) -> Result<String> {
@@ -316,6 +339,7 @@ impl VirtualDisplayManager {
                 original_layout:original.into(), applied_layout:None };
             // Durable recovery information exists BEFORE the device can add a monitor.
             self.save_journal(&journal)?;
+            let mode=self.executor.run(json!({"operation":"configure-mode","originalLayout":original})).await?;
             let enabled = self.executor.run(json!({"operation":"enable"})).await?;
             journal.monitor_instance = enabled["monitorInstance"].as_str().map(str::to_owned);
             if journal.monitor_instance.is_none() {
@@ -323,7 +347,7 @@ impl VirtualDisplayManager {
             }
             self.save_journal(&journal)?;
             let activated = self.executor.run(json!({"operation":"activate", "monitorInstance":journal.monitor_instance,
-                "width":options.width,"height":options.height,"refreshRate":options.refresh_rate})).await?;
+                "width":mode["width"],"height":mode["height"],"refreshRate":mode["refreshRate"],"modeReason":mode["reason"]})).await?;
             let output = activated["outputName"].as_str().filter(|output| output.starts_with(r"\\.\DISPLAY") && output.len() < 64)
                 .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "无法确认虚拟屏的采集输出。"))?.to_owned();
             journal.applied_layout = activated["layout"].as_str().map(str::to_owned);
@@ -332,7 +356,7 @@ impl VirtualDisplayManager {
             }
             self.save_journal(&journal)?;
             self.status.active = true;
-            self.status.status = "虚拟显示器已就绪".into();
+            self.update_mode(&activated);
             self.status.error = None;
             Ok(output)
         }.await;
@@ -432,6 +456,11 @@ mod tests {
         fn run(&self, request: Value) -> BoxFuture<'_, Result<Value>> {
             let (operation, response) = self.0.lock().unwrap().pop_front().expect("unexpected native operation");
             assert_eq!(request["operation"], operation);
+            if operation == "activate" {
+                assert_eq!(request["width"],2560);
+                assert_eq!(request["height"],1440);
+                assert_eq!(request["refreshRate"],59.94);
+            }
             if operation == "recover" { assert_eq!(request["explicitRestore"], true); }
             Box::pin(async move { response })
         }
@@ -445,6 +474,24 @@ mod tests {
     }
     fn owned() -> Value { json!({"driverInstalled":true,"driverManaged":true}) }
     fn options() -> VirtualDisplayOptions { VirtualDisplayOptions {enabled:true,width:1920,height:1080,refresh_rate:60} }
+    #[tokio::test]
+    async fn automatic_mode_overrides_old_presets_and_reports_actual_fallback() {
+        let (mut manager,root)=fixture(vec![
+            ("status",Ok(owned())),("capture",Ok(json!({"layout":"{\"schema\":1}"}))),
+            ("configure-mode",Ok(json!({"width":2560,"height":1440,"refreshRate":59.94,"reason":"inherited"}))),
+            ("enable",Ok(json!({"monitorInstance":"DISPLAY\\LL_TEST\\0001"}))),
+            ("activate",Ok(json!({"outputName":r"\\.\DISPLAY2","layout":"{\"schema\":1}","width":1920,"height":1080,"refreshRate":60.0,"reason":"driver-fallback"}))),
+            ("restore",Ok(json!({"restored":true}))), ("disable",Ok(json!({}))), ("status",Ok(owned())),
+        ]);
+        assert_eq!(manager.prepare(&options()).await.unwrap(),r"\\.\DISPLAY2");
+        assert!(manager.status.active);
+        assert_eq!(manager.status.width,1920);
+        assert_eq!(manager.status.refresh_rate,60.0);
+        assert!(manager.status.status.contains("驱动未接受原屏配置"));
+        manager.release(false).await.unwrap();
+        assert!(!manager.journal_path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[tokio::test]
     async fn physical_probe_never_creates_a_session_or_changes_the_display_lease() {
         let (mut manager,root)=fixture(vec![
@@ -464,6 +511,7 @@ mod tests {
     async fn activation_failure_restores_before_disabling_and_clears_journal_only_on_success() {
         let (mut manager, root) = fixture(vec![
             ("status",Ok(owned())), ("capture",Ok(json!({"layout":"{\"schema\":1}"}))),
+            ("configure-mode",Ok(json!({"width":2560,"height":1440,"refreshRate":59.94,"reason":"inherited"}))),
             ("enable",Ok(json!({"monitorInstance":"DISPLAY\\LL_TEST\\0001"}))),
             ("activate",Err(AppError::new(ErrorCode::SystemFailed,"injected failure"))),
             ("restore",Ok(json!({"restored":true}))), ("disable",Ok(json!({}))), ("status",Ok(owned())),

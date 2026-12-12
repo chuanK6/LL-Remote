@@ -273,10 +273,10 @@ watch(() => route.fullPath, () => {
 .account-button span { overflow: hidden; text-overflow: ellipsis; }
 .signin-button { flex-shrink: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .page-content { animation: page-enter 460ms cubic-bezier(.2, .75, .3, 1) both; }
+  .page-content { animation: page-enter 180ms ease-out both; }
 }
 @keyframes page-enter {
-  from { opacity: 0; transform: translateY(30px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 @media (max-width: 900px) {

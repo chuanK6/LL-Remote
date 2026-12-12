@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
@@ -12,6 +13,25 @@ import VirtualDisplaySettings from '../components/VirtualDisplaySettings.vue'
 
 const app = useAppStore()
 const router = useRouter()
+const categories = [
+  { id: 'general', label: '通用', detail: '启动、托盘与账号' },
+  { id: 'remote', label: '远控', detail: '接入、连接与快捷键' },
+  { id: 'display', label: '电源与屏幕', detail: '休眠、常亮与虚拟显示器' },
+  { id: 'components', label: '组件与存储', detail: '运行环境与数据目录' },
+] as const
+type Category = typeof categories[number]['id']
+const selected = ref<Category>('general')
+function moveCategory(event: KeyboardEvent, index: number) {
+  let next = index
+  if (event.key === 'ArrowRight') next = (index + 1) % categories.length
+  else if (event.key === 'ArrowLeft') next = (index + categories.length - 1) % categories.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = categories.length - 1
+  else return
+  event.preventDefault()
+  selected.value = categories[next]!.id
+  document.getElementById(`settings-tab-${selected.value}`)?.focus()
+}
 
 function save(key: keyof GeneralPreferences, value: boolean) {
   return app.saveSetting(() => bridge.savePreferences({ [key]: value }))
@@ -20,7 +40,15 @@ function save(key: keyof GeneralPreferences, value: boolean) {
 
 <template>
   <PageHeading title="设置" description="调整 LL远程的运行与界面偏好。"/>
-  <div class="settings-groups">
+  <div class="settings-tabs" role="tablist" aria-label="设置类别">
+    <button v-for="(category, index) in categories" :id="`settings-tab-${category.id}`" :key="category.id"
+      type="button" role="tab" :aria-selected="selected === category.id" :aria-controls="`settings-panel-${category.id}`"
+      :tabindex="selected === category.id ? 0 : -1" :class="{ active: selected === category.id }"
+      @click="selected = category.id" @keydown="moveCategory($event, index)">
+      <span>{{ category.label }}</span><small>{{ category.detail }}</small>
+    </button>
+  </div>
+  <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" v-show="selected === 'general'" class="settings-groups settings-panel">
   <section class="page-section">
     <h2>启动与托盘</h2>
     <SettingRow label="开机自启动" detail="当前 Windows 用户登录后在托盘启动 LL远程。">
@@ -31,23 +59,14 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     </SettingRow>
   </section>
   <section class="page-section">
-    <h2>电源与屏幕</h2>
-    <SettingRow label="防止电脑自动休眠" :detail="`运行及托盘期间有效。当前状态：${app.snapshot.powerStatus}`">
-      <ToggleSwitch :model-value="app.snapshot.preferences.preventSleep" label="防止电脑自动休眠" :disabled="!native || app.loading" @update:model-value="save('preventSleep', $event)"/>
-    </SettingRow>
-    <SettingRow label="保持显示器常亮" detail="临时关闭 Windows 的空闲和锁屏显示超时。关闭此项或完全退出时恢复。远控时请在被控电脑开启。">
-      <ToggleSwitch :model-value="app.snapshot.preferences.keepDisplayAwake" label="保持显示器常亮" :disabled="!native || app.loading" @update:model-value="save('keepDisplayAwake', $event)"/>
-    </SettingRow>
-    <VirtualDisplaySettings />
-  </section>
-  <ShortcutSettings />
-  <section class="page-section">
     <h2>账号与登录</h2>
     <SettingRow label="记住账号登录" detail="登录凭据由当前 Windows 用户加密保存。">
       <ToggleSwitch :model-value="app.snapshot.preferences.rememberLogin" label="记住账号登录" :disabled="app.loading" @update:model-value="save('rememberLogin', $event)"/>
     </SettingRow>
     <SettingRow v-if="app.needsOnboarding" label="初次引导"><button class="tiny-button" @click="router.push(app.onboardingPath)">完成首次连接 →</button></SettingRow>
   </section>
+  </div>
+  <div id="settings-panel-remote" role="tabpanel" aria-labelledby="settings-tab-remote" tabindex="0" v-show="selected === 'remote'" class="settings-groups settings-panel">
   <section class="page-section">
     <h2>本机接受控制</h2>
     <SettingRow label="自动切换角色" :detail="ROLE_SWITCH_DESCRIPTION">
@@ -68,6 +87,21 @@ function save(key: keyof GeneralPreferences, value: boolean) {
       <ToggleSwitch :model-value="app.snapshot.preferences.showFloatBall" label="远控悬浮球" :disabled="app.loading" @update:model-value="save('showFloatBall', $event)"/>
     </SettingRow>
   </section>
+  <ShortcutSettings />
+  </div>
+  <div id="settings-panel-display" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0" v-show="selected === 'display'" class="settings-groups settings-panel">
+  <section class="page-section">
+    <h2>电源与屏幕</h2>
+    <SettingRow label="防止电脑自动休眠" :detail="`运行及托盘期间有效。当前状态：${app.snapshot.powerStatus}`">
+      <ToggleSwitch :model-value="app.snapshot.preferences.preventSleep" label="防止电脑自动休眠" :disabled="!native || app.loading" @update:model-value="save('preventSleep', $event)"/>
+    </SettingRow>
+    <SettingRow label="保持显示器常亮" detail="临时关闭 Windows 的空闲和锁屏显示超时。关闭此项或完全退出时恢复。远控时请在被控电脑开启。">
+      <ToggleSwitch :model-value="app.snapshot.preferences.keepDisplayAwake" label="保持显示器常亮" :disabled="!native || app.loading" @update:model-value="save('keepDisplayAwake', $event)"/>
+    </SettingRow>
+    <VirtualDisplaySettings />
+  </section>
+  </div>
+  <div id="settings-panel-components" role="tabpanel" aria-labelledby="settings-tab-components" tabindex="0" v-show="selected === 'components'" class="settings-groups settings-panel">
   <section class="page-section">
     <h2>组件与存储</h2>
     <SettingRow label="复用已有环境" detail="重新启动后优先复用正在运行的内核与服务。">
@@ -79,4 +113,5 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow v-if="app.snapshot.dataDirectory" label="数据目录"><span class="path-text">{{ app.snapshot.dataDirectory }}</span></SettingRow>
   </section>
   </div>
+
 </template>

@@ -1,5 +1,7 @@
 # LL远程
 
+本机 0.1.18 最新候选增加虚拟屏自动沿用实体屏配置、四类设置分页和 Moonlight 垂直同步，优化共享界面与短动画；[本轮验证及交付](docs/validation/0.1.18-settings-auto-mode.json)。GitHub 公开下载附件仍为原版，实际 Win10 关屏串流仍待复测。
+
 2026-12-12 最新 0.1.18 同版本候选改为实体屏优先，原屏可用时沿用原连接方法，中途确认关屏或输出失效后使用虚拟屏；同时优化 Sunshine 规则查询／超时恢复及标注屏幕匹配。定向、模拟和本机只读检查通过，原 Win10 台式机实际切换与串流待复测。GitHub 附件保持原样。[最新验证及交付](docs/validation/0.1.18-adaptive-display.json)
 
 2026-12-12 0.1.18 Windows 10 兼容候选：为仍报 `monitor-not-ready` 的 Windows 10 被控端内置旧版签名驱动，按系统构建自动选择并处理原 LL 安装；Windows 11 保留现有输入，用户仍通过一个开关启用。代码／模拟及签名验证通过，Windows 10 原机虚拟屏创建和熄屏串流待复测。[最新验证及交付](docs/validation/0.1.18-win10-virtual-display.json)

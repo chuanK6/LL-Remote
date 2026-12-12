@@ -23,6 +23,7 @@ pub struct StreamPreferences {
     pub audio_device: String,
     pub capture_keys: String,
     pub gamepad: bool,
+    pub vsync: bool,
 }
 impl Default for StreamPreferences {
     fn default() -> Self {
@@ -42,6 +43,7 @@ impl Default for StreamPreferences {
             audio_device: String::new(),
             capture_keys: "fullscreen".into(),
             gamepad: true,
+            vsync: true,
         }
     }
 }
@@ -671,7 +673,7 @@ pub struct VirtualDisplayStatus {
     pub error: Option<String>,
     pub width: u32,
     pub height: u32,
-    pub refresh_rate: u32,
+    pub refresh_rate: f64,
 }
 impl Default for VirtualDisplayStatus {
     fn default() -> Self {
@@ -684,7 +686,7 @@ impl Default for VirtualDisplayStatus {
             error: None,
             width: 1920,
             height: 1080,
-            refresh_rate: 60,
+            refresh_rate: 60.0,
         }
     }
 }

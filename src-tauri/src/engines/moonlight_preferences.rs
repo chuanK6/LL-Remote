@@ -68,6 +68,9 @@ fn decode(
     if let Some(value) = get("backgroundgamepad") {
         preferences.gamepad = value != 0;
     }
+    if let Some(value) = get("vsync") {
+        preferences.vsync = value != 0;
+    }
     preferences.validate().ok().map(|_| preferences)
 }
 
@@ -120,6 +123,7 @@ fn encode(preferences: &StreamPreferences) -> BTreeMap<String, String> {
         ),
         ("hostaudio", preferences.host_audio.to_string()),
         ("backgroundgamepad", preferences.gamepad.to_string()),
+        ("vsync", preferences.vsync.to_string()),
     ];
     values
         .into_iter()
@@ -270,6 +274,7 @@ mod tests {
         assert_eq!(native.mouse_mode, "office");
         assert_eq!(native.volume, 33);
         assert_eq!(native.audio_device, "LL-only device");
+        assert!(!native.vsync);
         native.window_mode = "borderless".into();
         native.mouse_mode = "game".into();
         write(Some(&ini), &native).unwrap();
@@ -279,6 +284,10 @@ mod tests {
         );
         assert!(text.contains("vsync=false"));
         assert_eq!(read(Some(&ini), &base).unwrap().unwrap(), native);
+        native.vsync = true;
+        write(Some(&ini), &native).unwrap();
+        assert!(read(Some(&ini), &base).unwrap().unwrap().vsync);
+        assert!(fs::read_to_string(&ini).unwrap().contains("vsync=true"));
         assert_eq!(
             general_values(&text).get("videocfg").map(String::as_str),
             Some("4")

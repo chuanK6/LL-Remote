@@ -87,18 +87,17 @@ describe('内置虚拟显示器', () => {
     expect(page.text()).not.toContain('安装驱动')
   })
 
-  it('画质草稿只在应用后提交，关闭时也可保存下次使用的画质', async () => {
+  it('自动画质没有独立配置，活动时显示实际模式及兼容说明', async () => {
     const snapshot = fixture()
-    const { page } = render(snapshot)
-    await page.get('[aria-label="虚拟屏分辨率"]').setValue('2560x1440')
-    await page.get('[aria-label="虚拟屏刷新率"]').setValue('30')
-    expect(bridge.setVirtualDisplay).not.toHaveBeenCalled()
-    const confirmed = structuredClone(snapshot)
-    Object.assign(confirmed.preferences, { virtualDisplayWidth: 2560, virtualDisplayHeight: 1440, virtualDisplayRefreshRate: 30 })
-    vi.mocked(bridge.setVirtualDisplay).mockResolvedValueOnce(confirmed)
-    await page.findAll('button').find(button => button.text() === '应用设置')!.trigger('click')
+    snapshot.virtualDisplay!.active = true
+    Object.assign(snapshot.virtualDisplay!, { width: 2560, height: 1440, refreshRate: 59.94, status: '自动沿用实体屏配置' })
+    const { app, page } = render(snapshot)
+    expect(page.findAll('select')).toHaveLength(0)
+    expect(page.get('[aria-label="虚拟屏自动画质"]').text()).toContain('2560 × 1440 · 59.94 Hz')
+    expect(page.text()).toContain('自动沿用实体屏配置')
+    app.snapshot.virtualDisplay!.status = '实体屏刷新率较高，已使用兼容刷新率'
     await flushPromises()
-    expect(bridge.setVirtualDisplay).toHaveBeenCalledWith({ enabled: false, width: 2560, height: 1440, refreshRate: 30 })
+    expect(page.text()).toContain('已使用兼容刷新率')
   })
 
   it('停止接受控制后，即使保留待清理直连记录也能关闭开关', async () => {
@@ -111,7 +110,6 @@ describe('内置虚拟显示器', () => {
     const { page } = render(snapshot)
     const toggle = page.get('[role="switch"][aria-label="虚拟显示器"]')
     expect(toggle.attributes('disabled')).toBeUndefined()
-    expect(page.get('[aria-label="虚拟屏分辨率"]').attributes('disabled')).toBeDefined()
     const disabled = structuredClone(snapshot)
     disabled.preferences.virtualDisplay = false
     disabled.virtualDisplay!.active = false
@@ -130,7 +128,6 @@ describe('内置虚拟显示器', () => {
     snapshot.sunshine.running = true
     const { app, page } = render(snapshot)
     expect(page.get('[role="switch"][aria-label="虚拟显示器"]').attributes('disabled')).toBeDefined()
-    expect(page.get('[aria-label="虚拟屏分辨率"]').attributes('disabled')).toBeDefined()
     const external = fixture()
     external.virtualDisplay!.driverManaged = false
     app.apply(external)
@@ -143,7 +140,6 @@ describe('内置虚拟显示器', () => {
     environment.native = false
     const { page } = render(fixture(false))
     expect(page.get('[role="switch"][aria-label="虚拟显示器"]').attributes('disabled')).toBeDefined()
-    expect(page.get('[aria-label="虚拟屏分辨率"]').attributes('disabled')).toBeDefined()
     await page.get('[role="switch"][aria-label="虚拟显示器"]').trigger('click')
     expect(bridge.setVirtualDisplay).not.toHaveBeenCalled()
     expect(page.text()).toContain('Windows 桌面程序')

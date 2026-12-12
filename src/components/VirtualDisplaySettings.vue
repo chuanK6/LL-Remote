@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
 import type { AppSnapshot, VirtualDisplayStatus } from '../types'
@@ -10,8 +10,6 @@ import FeedbackMessage from './FeedbackMessage.vue'
 const app = useAppStore()
 const pending = ref<'enable' | 'settings' | null>(null)
 const lastError = ref<string | null>(null)
-const resolution = ref('1920x1080')
-const refreshRate = ref(60)
 const preferences = computed(() => app.snapshot.preferences)
 const status = computed<VirtualDisplayStatus>(() => app.snapshot.virtualDisplay ?? {
   driverInstalled: false, driverManaged: false, active: false, recoveryPending: false,
@@ -29,17 +27,9 @@ const canFinishDisable = computed(() => preferences.value.virtualDisplay && (sta
 const statusText = computed(() => pending.value === 'enable' ? '正在准备虚拟显示器…'
   : status.value.active ? '正在使用虚拟屏'
     : preferences.value.virtualDisplay ? '已开启 · 实体屏优先，虚拟屏备用' : '尚未开启')
-const dirty = computed(() => resolution.value !== `${preferences.value.virtualDisplayWidth}x${preferences.value.virtualDisplayHeight}`
-  || refreshRate.value !== preferences.value.virtualDisplayRefreshRate)
-const options = computed(() => {
-  const [width, height] = resolution.value.split('x').map(Number)
-  return { width: width!, height: height!, refreshRate: refreshRate.value }
-})
-
-watch(() => [preferences.value.virtualDisplayWidth, preferences.value.virtualDisplayHeight, preferences.value.virtualDisplayRefreshRate], () => {
-  resolution.value = `${preferences.value.virtualDisplayWidth}x${preferences.value.virtualDisplayHeight}`
-  refreshRate.value = preferences.value.virtualDisplayRefreshRate
-}, { immediate: true })
+const modeText = computed(() => status.value.active
+  ? `${status.value.width} × ${status.value.height} · ${status.value.refreshRate} Hz`
+  : '自动沿用实体屏的分辨率与刷新率')
 
 async function perform(action: NonNullable<typeof pending.value>, operation: () => Promise<AppSnapshot>) {
   if (working.value) return
@@ -53,11 +43,7 @@ async function perform(action: NonNullable<typeof pending.value>, operation: () 
 }
 
 function setEnabled(enabled: boolean) {
-  return perform('enable', () => bridge.setVirtualDisplay({ enabled, ...options.value }))
-}
-
-function applySettings() {
-  return perform('settings', () => bridge.setVirtualDisplay({ enabled: preferences.value.virtualDisplay, ...options.value }))
+  return perform('enable', () => bridge.setVirtualDisplay({ enabled, width: 1920, height: 1080, refreshRate: 60 }))
 }
 </script>
 
@@ -68,18 +54,11 @@ function applySettings() {
         :disabled="!native || working || (locked && !canFinishDisable) || (!preferences.virtualDisplay && foreignDisplay)"
         @update:model-value="setEnabled" />
     </SettingRow>
-    <SettingRow label="虚拟屏画质" detail="设置虚拟屏的分辨率与刷新率。">
-      <select v-model="resolution" aria-label="虚拟屏分辨率" class="narrow-select" :disabled="!native || working || locked">
-        <option value="1920x1080">1920 × 1080</option>
-        <option value="2560x1440">2560 × 1440</option>
-      </select>
-      <select v-model.number="refreshRate" aria-label="虚拟屏刷新率" class="refresh-select" :disabled="!native || working || locked">
-        <option :value="30">30 Hz</option>
-        <option :value="60">60 Hz</option>
-      </select>
-      <button type="button" class="tiny-button" :disabled="!native || working || locked || !dirty" @click="applySettings">应用设置</button>
+    <SettingRow label="虚拟屏画质" detail="无需单独配置。关屏后沿用最近的实体屏参数；超出支持范围或无法读取时使用兼容配置。">
+      <span class="value-text" aria-label="虚拟屏自动画质">{{ modeText }}</span>
     </SettingRow>
     <p class="setting-detail usage-hint" role="status" aria-label="虚拟显示器状态">{{ statusText }}</p>
+    <p v-if="status.active" class="setting-detail usage-hint">{{ status.status }}</p>
     <FeedbackMessage v-if="feedback" kind="error" :message="feedback" />
     <p v-if="locked" class="setting-detail usage-hint">请先停止本机接受控制并结束当前远控，再调整虚拟显示器。</p>
     <p v-else-if="foreignDisplay && !preferences.virtualDisplay" class="setting-detail usage-hint">检测到其他软件的虚拟显示组件，暂时无法开启。</p>

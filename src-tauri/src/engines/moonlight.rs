@@ -75,6 +75,7 @@ pub fn stream_args(
         }
         .into(),
         "--no-mute-on-focus-loss".into(),
+        if preferences.vsync { "--vsync" } else { "--no-vsync" }.into(),
     ])
 }
 
@@ -480,6 +481,18 @@ impl MoonlightAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vsync_defaults_for_old_data_and_is_explicit_on_every_launch() {
+        let mut preferences: StreamPreferences = serde_json::from_value(json!({"fps":60})).unwrap();
+        assert!(preferences.vsync);
+        let args=stream_args("192.0.2.1","Desktop",&preferences).unwrap();
+        assert!(args.iter().any(|arg|arg=="--vsync"));
+        assert!(!args.iter().any(|arg|arg=="--no-vsync"));
+        preferences.vsync=false;
+        let args=stream_args("192.0.2.1","Desktop",&preferences).unwrap();
+        assert!(args.iter().any(|arg|arg=="--no-vsync"));
+        assert!(!args.iter().any(|arg|arg=="--vsync"));
+    }
     use crate::model::SessionPatch;
 
     #[test]

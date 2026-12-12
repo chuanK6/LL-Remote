@@ -45,6 +45,7 @@ impl Runtime {
                     installed_now = !was_installed;
                 }
                 display.require_available()?;
+                display.configure_auto_mode().await?;
             } else {
                 display.disable().await?;
             }
@@ -67,7 +68,7 @@ impl Runtime {
                 }
                 return Err(error);
             }
-            display.set_options(&options);
+            if !options.enabled { display.set_options(&options); }
             display.retry();
             Ok(())
         }.await;
