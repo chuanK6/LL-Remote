@@ -1,4 +1,4 @@
-param()
+﻿param()
 $ErrorActionPreference = 'Stop'
 Add-Type -Path ([IO.Path]::Combine($PSScriptRoot, '..', 'component-tools', 'VirtualDisplayTopology.cs')) -ReferencedAssemblies 'System.Web.Extensions'
 
@@ -149,5 +149,79 @@ $taskChangedPhysicalGroups = New-FixtureLayout ([byte[]]((New-FixturePath) + (Ne
         "$taskSecond|1920|1080|0|0|4|1|1|60|1|1|$taskSecond",
         "$taskVirtual|1920|1080|0|0|4|1|1|60|1|1|$taskCloneGroup")
 Assert-Topology (-not (Test-AppliedRestore $taskOriginalCloned $taskChangedPhysicalGroups $taskVirtual)) 'installer still rejects changes to clone relationships among original physical targets'
+
+function Test-DeferredRestore([object]$Original,[object]$Current,[string]$Monitor,[string]$Code) {
+    return [LLRemote.VirtualDisplayTopology]::CanDeferRestore(
+        ($Original | ConvertTo-Json -Compress -Depth 5),($Current | ConvertTo-Json -Compress -Depth 5),$Monitor,$Code)
+}
+function Test-RestoreCandidates([object]$Original,[object]$Available,[object]$Current,[string]$Monitor) {
+    return [LLRemote.VirtualDisplayTopology]::CanRestoreFromCandidates(
+        ($Original | ConvertTo-Json -Compress -Depth 5),($Available | ConvertTo-Json -Compress -Depth 5),
+        ($Current | ConvertTo-Json -Compress -Depth 5),$Monitor)
+}
+$taskEmpty = New-FixtureLayout ([byte[]]@()) ([byte[]]@()) ([string[]]@()) ([string[]]@())
+Assert-Topology (-not (Test-Fixture $taskEmpty)) 'ordinary persisted snapshots remain nonempty'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot(($taskEmpty | ConvertTo-Json -Compress))) 'production original validator accepts explicit zero display history'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot(($taskOriginal | ConvertTo-Json -Compress))) 'production original validator retains ordinary physical snapshot validation'
+Assert-Topology (Test-DeferredRestore $taskOriginal $taskOnlyVirtual $taskVirtual 'original-monitor-unavailable') 'missing original with valid owned live screen can be deferred'
+Assert-Topology (Test-DeferredRestore $taskOriginal $taskOnlyVirtual $taskVirtual 'original-path-unavailable') 'missing original path can be deferred'
+Assert-Topology (-not (Test-DeferredRestore $taskOriginal $taskOnlyVirtual $taskVirtual 'display-query-failed')) 'display-query errors cannot become deferred success'
+Assert-Topology (-not (Test-DeferredRestore $taskOriginal $taskOnlyVirtual $taskVirtual 'display-validation-failed')) 'native validation failure cannot become deferred success'
+Assert-Topology (-not (Test-DeferredRestore $taskOriginal $taskOnlyVirtual '' 'original-monitor-unavailable')) 'missing owned monitor identity never proves a live owned output'
+Assert-Topology (-not (Test-DeferredRestore $taskOriginal $taskOnlyVirtual 'DISPLAY\FOREIGN\1' 'original-monitor-unavailable')) 'foreign monitor cannot impersonate the owned live output'
+Assert-Topology (-not (Test-DeferredRestore $taskOriginal $taskOriginal $taskVirtual 'original-monitor-unavailable')) 'current screen without owned target cannot be deferred'
+Assert-Topology (-not (Test-DeferredRestore $taskOnlyVirtual $taskOnlyVirtual $taskVirtual 'original-monitor-unavailable')) 'original already containing owned monitor is not a missing physical original'
+$taskBadCurrent = New-FixtureLayout (New-FixturePath -SourceId 8 -TargetId 12 -AdapterLow 2) (New-FixtureMode -SourceId 8 -AdapterLow 2 -Width 0) @($taskVirtual) @($taskOnlyVirtualSemantic)
+Assert-Topology (-not (Test-DeferredRestore $taskOriginal $taskBadCurrent $taskVirtual 'original-monitor-unavailable')) 'invalid owned geometry cannot support deferral'
+Assert-Topology (Test-DeferredRestore $taskEmpty $taskOnlyVirtual $taskVirtual 'original-monitor-unavailable') 'genuinely empty original with owned live screen can be deferred'
+$taskEmptyOriginalResult = [LLRemote.VirtualDisplayTopology]::ClassifyEmptyRestore(($taskEmpty | ConvertTo-Json -Compress),($taskOnlyVirtual | ConvertTo-Json -Compress),$taskVirtual) | ConvertFrom-Json
+Assert-Topology ($taskEmptyOriginalResult.deferred -and -not $taskEmptyOriginalResult.restored -and $taskEmptyOriginalResult.originalUnavailable) 'empty original retains the working virtual screen without apply'
+$taskEmptyCurrentResult = [LLRemote.VirtualDisplayTopology]::ClassifyEmptyRestore(($taskEmpty | ConvertTo-Json -Compress),($taskEmpty | ConvertTo-Json -Compress),'') | ConvertFrom-Json
+Assert-Topology ($taskEmptyCurrentResult.restored -and -not $taskEmptyCurrentResult.deferred) 'empty original and current need no topology change'
+$taskNewPhysicalResult = [LLRemote.VirtualDisplayTopology]::ClassifyEmptyRestore(($taskEmpty | ConvertTo-Json -Compress),($taskExtended | ConvertTo-Json -Compress),$taskVirtual) | ConvertFrom-Json
+Assert-Topology ($taskNewPhysicalResult.restored -and $taskNewPhysicalResult.preserveCurrent -and -not $taskNewPhysicalResult.deferred) 'a newly available non-owned output is preserved for empty original'
+$taskBadEmpty = New-FixtureLayout ([byte[]]@()) (New-FixtureMode) ([string[]]@()) ([string[]]@())
+Assert-Topology (-not (Test-DeferredRestore $taskBadEmpty $taskOnlyVirtual $taskVirtual 'original-monitor-unavailable')) 'zero original paths with unused nonempty modes are malformed'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot(($taskBadEmpty | ConvertTo-Json -Compress))) 'production original validator rejects malformed zero display snapshot'
+$taskFiltered = [LLRemote.VirtualDisplayTopology]::CaptureWithoutFixture(($taskExtended | ConvertTo-Json -Compress),$taskVirtual) | ConvertFrom-Json
+Assert-Topology ($taskFiltered.pathCount -eq 1 -and $taskFiltered.modeCount -eq 1 -and $taskFiltered.targetIdentities[0] -eq $taskIdentity -and (Test-Fixture $taskFiltered)) 'capture without owned target repacks retained source modes'
+$taskFilteredOnly = [LLRemote.VirtualDisplayTopology]::CaptureWithoutFixture(($taskOnlyVirtual | ConvertTo-Json -Compress),$taskVirtual) | ConvertFrom-Json
+Assert-Topology ($taskFilteredOnly.pathCount -eq 0 -and $taskFilteredOnly.modeCount -eq 0 -and $taskFilteredOnly.pathBytes -eq '' -and $taskFilteredOnly.modeBytes -eq '' -and $taskFilteredOnly.targetIdentities.Count -eq 0) 'capture only owned target produces explicit bounded zero original'
+$taskFilteredClones = [LLRemote.VirtualDisplayTopology]::CaptureWithoutFixture(($taskAllCloned | ConvertTo-Json -Compress),$taskVirtual) | ConvertFrom-Json
+Assert-Topology ($taskFilteredClones.pathCount -eq 2 -and $taskFilteredClones.modeCount -eq 1 -and (Test-Fixture $taskFilteredClones)) 'capture without owned clone preserves original physical clone source'
+$taskUnavailableBytes = New-FixturePath
+[BitConverter]::GetBytes([uint32]0).CopyTo($taskUnavailableBytes,60)
+$taskUnavailable = New-FixtureLayout $taskUnavailableBytes (New-FixtureMode) @($taskIdentity) @($taskSemantic)
+Assert-Topology (Test-RestoreCandidates $taskOriginal $taskUnavailable $taskOriginal $taskVirtual) 'exact active original path supplements stale all-path availability'
+$taskMissingMetadata = New-FixtureLayout (New-FixturePath) (New-FixtureMode) @($null) @()
+Assert-Topology (Test-RestoreCandidates $taskOriginal $taskMissingMetadata $taskOriginal $taskVirtual) 'exact active original identity supplements failed all-path name lookup'
+Assert-Topology (Test-RestoreCandidates $taskOriginal $taskEmpty $taskTransient $taskVirtual) 'active fallback rebinds exact identities after transient adapter and source IDs'
+Assert-Topology (-not (Test-RestoreCandidates $taskOriginal $taskUnavailable $taskOnlyVirtual $taskVirtual)) 'unavailable original with no exact active original cannot be guessed'
+Assert-Topology (-not (Test-RestoreCandidates $taskOriginal $taskEmpty $taskReplaced $taskVirtual)) 'active fallback never replaces an original with a foreign display'
+Assert-Topology (Test-RestoreCandidates $taskOriginalCloned $taskEmpty $taskCloneExtended $taskVirtual) 'active fallback preserves the original physical clone group'
+
+$taskHistoricalMismatch = [LLRemote.VirtualDisplayTopology]::CanDeferRestore(
+    ($taskOriginal | ConvertTo-Json -Compress),($taskReplaced | ConvertTo-Json -Compress),
+    ($taskOnlyVirtual | ConvertTo-Json -Compress),$taskVirtual,'original-monitor-unavailable')
+Assert-Topology $taskHistoricalMismatch 'missing original may defer before historical applied identity guard without changing current layout'
+$taskHistoricalCurrentChange = [LLRemote.VirtualDisplayTopology]::CanDeferRestore(
+    ($taskOriginal | ConvertTo-Json -Compress),($taskVirtualClone | ConvertTo-Json -Compress),
+    ($taskOnlyVirtual | ConvertTo-Json -Compress),$taskVirtual,'original-monitor-unavailable')
+Assert-Topology $taskHistoricalCurrentChange 'original disappearing after applied capture may defer before historical unchanged-layout guard'
+$taskMalformedApplied = [LLRemote.VirtualDisplayTopology]::CanDeferRestore(
+    ($taskOriginal | ConvertTo-Json -Compress),($taskBadCurrent | ConvertTo-Json -Compress),
+    ($taskOnlyVirtual | ConvertTo-Json -Compress),$taskVirtual,'original-monitor-unavailable')
+Assert-Topology (-not $taskMalformedApplied) 'malformed historical applied snapshot cannot be deferred'
+$taskEmptyApplied = [LLRemote.VirtualDisplayTopology]::CanDeferRestore(
+    ($taskOriginal | ConvertTo-Json -Compress),($taskEmpty | ConvertTo-Json -Compress),
+    ($taskOnlyVirtual | ConvertTo-Json -Compress),$taskVirtual,'original-monitor-unavailable')
+Assert-Topology (-not $taskEmptyApplied) 'only original snapshot gains zero-display parsing exception'
+
+$taskOwnMetadataLost = New-FixtureLayout (New-FixturePath -SourceId 8 -TargetId 12 -AdapterLow 2) (New-FixtureMode -SourceId 8 -AdapterLow 2) @($null) @()
+Assert-Topology (Test-RestoreCandidates $taskOnlyVirtual $taskOwnMetadataLost $taskOnlyVirtual '') 'shared candidate merge retains the exact active owned output when all-path metadata is lost'
+$taskOwnUnavailableBytes = New-FixturePath -SourceId 8 -TargetId 12 -AdapterLow 2
+[BitConverter]::GetBytes([uint32]0).CopyTo($taskOwnUnavailableBytes,60)
+$taskOwnUnavailable = New-FixtureLayout $taskOwnUnavailableBytes (New-FixtureMode -SourceId 8 -AdapterLow 2) @($taskVirtual) @($taskOnlyVirtualSemantic)
+Assert-Topology (Test-RestoreCandidates $taskOnlyVirtual $taskOwnUnavailable $taskOnlyVirtual '') 'shared candidate merge retains the exact active owned output when all-path availability is stale'
 
 @{passed=$taskPassed;liveDisplayCalls=$false} | ConvertTo-Json -Compress

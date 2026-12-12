@@ -1,14 +1,16 @@
 # LL远程 AI 接手指南
 
+2026-12-12 熄屏修正以 [最新记录](validation/0.1.18-monitor-off-fix.json) 为准。用户确认故障主机是实体显示器已熄屏／关闭的被控台式机。`VirtualDisplayTopology.Restore(..., explicitRestore, allowDeferred)` 仅新路径接受有效空原布局；缺失原输出且准确自有屏活动可用时返回 deferred，不应用空布局。查询错误、损坏记录、外来或不确定身份仍失败；活动路径可补足 ALL 查询的过时元数据。`CaptureWithout` 排除自有屏并重排源模式。安装等待稳定设备身份后完成绑定；无活动输出时建立 1080p60 虚拟屏，已绑定的未完成安装可继续。`originalRestoreDeferred` 保存全局原布局，正常会话结束删除本地会话记录、释放租约并保留可用虚拟屏，不设置重试阻断；用户明确关闭功能时，经运行时无串流检查，传 `disableDevice=true` 禁用精确自有设备。12 项 Rust、67 项结构、2 次生产记录写入和 10 项模拟熄屏状态验证及 Release 构建通过，本轮未更改实际驱动／屏幕布局，原台式机实际串流仍待验。
+
 2026-12-12 虚拟显示器实际安装失败已复现并修正：`ConfigureVirtualDisplay.ps1::WriteState` 的 File.Replace 备份路径必须用 `[System.Management.Automation.Language.NullString]::Value`，PowerShell `$null` 会变成空字符串并报 87。脚本保存安全阶段／错误码到 `Data/virtual-display-last-error.json`，Rust 保留负数 SetupAPI 数字与十六进制码。安装阶段可能自动镜像，新屏加入镜像组不能当作原屏幕关系冲突；QDC_ALL_PATHS 的候选数也不能沿用活动快照 64／256 限制。真实安装、四种模式、原布局恢复和测试设备移除已通过；记录见 [同版本修正](validation/0.1.18-virtual-display-operation-fix.json)，原台式机熄屏串流仍待验。
 
 2026-12-12 用户要求本轮版本改为 0.1.18，将内置虚拟显示器与 12-10 的悬浮菜单、标注工具栏／笔粗滑块、后台接入和启动升级提示一起纳入新版。「可回滚」指开发失败回退原实现；开发分支 `feature/virtual-display` 和 `main` 的回滚基线 `df1ef83073e38b3c6e30ab1e961e8869f46fbbe3` 保持不变。本轮源码尚未推送，公开 0.1.17 Release／标签保持原样。原 `release/LLRemote-Portable-x64-0.1.17` 完整保留；检查成功后交付 `release/LLRemote-Portable-x64-0.1.18` 和同名 ZIP／校验文件，本机新版复制原整份 Data／配置／配对，干净分发包 Data 为空。源码回退不使用 Git 覆盖忽略的个人数据。[本轮验证及交付](validation/0.1.18.json) · [驱动集成评估](虚拟显示器集成评估.md)
 
 设置页 `VirtualDisplaySettings.vue` 默认关闭，以专用 `setVirtualDisplay` 命令保存开关／1080p或1440p／30或60 Hz。首次开启由 LL 自动注册随包的已签名驱动，界面不提供独立安装、移除或手动恢复按钮；打开设置本身不执行驱动安装。准备前校验固定包哈希、签名和目录，仅管理 LL 自己创建的设备／配置，不接管其他软件的虚拟驱动。`virtual_display.rs` 在增加显示输出前持久化原布局，接受控制期间持有跨实例租约；内部恢复失败保留记录和最后可用输出。停止接受控制后通过同一开关关闭功能，即使仍有待清理直连记录，只要 Sunshine 已停止，关闭操作也可完成内部清理；画质修改和重新开启仍受会话限制。这些内部生命周期保护与开发失败回退源码／程序分别记录。
 
-`runtime/virtual_display.rs` 将准备／恢复接到主接受控制、IP 直连、角色切换和退出。接受控制时临时切成仅虚拟屏，实体显示器可能没有画面，电脑本身须保持运行。Sunshine 以命令行 `output_name`／`dd_configuration_option` 临时覆盖采集输出，原配置、账号和配对不改；标注使用同一有效输出。驱动包已通过签名／哈希校验，前端 7 项、Rust 6 项及拓扑 12 项定向验证通过；当前执行环境非管理员，未安装真实驱动或改变实际屏幕布局，首次开启的驱动准备、实体屏熄屏后连接和真实串流效果仍待管理员原生验证。完整构建／包校验结论以本轮 JSON 为准，不将这些定向验证写成黑屏已修复。
+`runtime/virtual_display.rs` 将准备／恢复接到主接受控制、IP 直连、角色切换和退出。接受控制时临时切成仅虚拟屏，实体显示器可能没有画面，电脑本身须保持运行。Sunshine 以命令行 `output_name`／`dd_configuration_option` 临时覆盖采集输出，原配置、账号和配对不改；标注使用同一有效输出。签名、前端定向检查及此前管理员安装／四种模式／恢复验证见对应记录；本次熄屏修正的代码与模拟验证见最新记录。原台式机熄屏连接和真实串流仍待复测，不能用结构／模拟验证代替。
 
-克隆后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-virtual-display.ps1`，按 `component-tools/virtual-display-package.json` 重建忽略的 `component-tools/VirtualDisplayDriver`。脚本复用 `.work/virtual-display-evaluation` 中已校验的固定 ZIP，只提取 INF／CAT／DLL，验证包大小／SHA-256、单文件哈希、签名和目录成员关系，不安装驱动。用户在 LL 设置打开集成开关时由运行时自动准备随包驱动；开发工具 `scripts/test-virtual-display-native.ps1` 默认输出只读计划，可选 `-Apply` 要求已管理员运行，只验证和移除本次新建的设备，不打入产品包。安装目录的 LOCAL SERVICE 只有读／执行权限，管理员和 SYSTEM 才可写；首次内部安装需要可恢复的实体显示布局。安装后缓存最近确认的原屏幕布局，后续熄屏导致活动输出为空时可用于准备会话，停止时若实体输出仍不可用则保留待恢复状态。开发回滚以修改前源码提交和程序为基线，正常交付继续使用标准 LLRemote 程序目录及 ZIP，保留个人 Data／配置／配对。
+克隆后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-virtual-display.ps1`，按 `component-tools/virtual-display-package.json` 重建忽略的 `component-tools/VirtualDisplayDriver`。脚本复用 `.work/virtual-display-evaluation` 中已校验的固定 ZIP，只提取 INF／CAT／DLL，验证包大小／SHA-256、单文件哈希、签名和目录成员关系，不安装驱动。用户在 LL 设置打开集成开关时由运行时自动准备随包驱动；开发工具 `scripts/test-virtual-display-native.ps1` 默认输出只读计划，可选 `-Apply` 要求已管理员运行，只验证和移除本次新建的设备，不打入产品包。安装目录的 LOCAL SERVICE 只有读／执行权限，管理员和 SYSTEM 才可写。首次内部安装允许有效空原布局；安装后缓存不含自有虚拟屏的最近原布局，停止时若实体输出仍不可用则记录延后恢复并保留可用虚拟屏，不阻断下次接受控制。开发回滚以修改前源码提交和程序为基线，正常交付继续使用标准 LLRemote 程序目录及 ZIP，保留个人 Data／配置／配对。
 
 2026-12-12 先前源码同步按用户要求将当时的候选源码、文档和验证摘要同步到 GitHub `main`，不重新构建或打包。版本保持 0.1.17，Release 附件、发布说明与 `v0.1.17` 标签保持 2026-12-02 公开版；候选功能不能按当前公开下载包的行为描述。
 

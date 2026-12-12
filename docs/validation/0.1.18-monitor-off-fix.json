@@ -1,0 +1,82 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "scope": "Same-version fix for preparing the integrated virtual display while the remote desktop's physical monitor is off; public release attachments unchanged.",
+  "userReport": {
+    "message": "Windows 未完成虚拟显示器操作，请关闭选项后重试。（步骤：恢复安装前屏幕；代码：original-monitor-unavailable；HRESULT 0x80131509）",
+    "confirmedHost": "被控台式机",
+    "confirmedPhysicalMonitorState": "显示器已熄屏或关闭"
+  },
+  "cause": "Installation required immediate restoration of the saved physical display even when that output was unavailable. This blocked completion despite a usable owned virtual display.",
+  "changes": [
+    "Permit a valid empty original layout for the new integrated restoration path and establish the first owned output on a desktop with no active display.",
+    "Defer restoration only for unavailable original targets with an exact usable owned output; preserve the original layout and finish installation without a recovery failure latch.",
+    "Resume an already bound incomplete owned installation instead of first removing it and demanding an unavailable original display.",
+    "Use validated ACTIVE paths to supplement stale or missing ALL candidate metadata; retain exact target identity and native validation before applying a layout.",
+    "Exclude the owned virtual display from cached original layouts and repack retained source modes.",
+    "Normal session end accepts deferred restoration, keeps the usable virtual output, removes the local session journal and releases the lease so another connection can start.",
+    "Explicit feature OFF, after runtime checks confirm there is no stream, disables only the exact owned device while retaining unavailable-original history.",
+    "Malformed snapshots, query failures, foreign devices and ambiguous identities remain errors. Never apply a zero-path layout over a newly working virtual screen."
+  ],
+  "validation": {
+    "rustVirtualDisplayTestsPassed": 12,
+    "rustProductionPowerShellProtocol": "Read-only production helper status/plan covered; session deferral and explicit OFF use mocked executor responses.",
+    "topologyStructuralTestsPassed": 67,
+    "topologyLiveDisplayCalls": false,
+    "realProductionJournalWritesPassed": 2,
+    "mockedMonitorOffStateTestsPassed": 10,
+    "mockedMonitorOffCases": [
+      "Empty original layout establishes the first owned output.",
+      "Unavailable original does not block installation or disable the sole usable output.",
+      "Owned output is not cached as the original display.",
+      "Ordinary cleanup preserves the usable virtual screen and permits reconnect.",
+      "Explicit feature OFF disables the exact owned screen.",
+      "An available original retains ordinary restoration behavior."
+    ],
+    "windowsReleaseBuild": "Passed: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+    "gitDiffCheck": "Passed before packaging.",
+    "bundle": {
+      "checkedNativeBinaries": 139,
+      "resourceFilesCompared": 1605,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanData": true,
+      "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data"
+    },
+    "thisFixChangedLiveDriverOrTopology": false,
+    "previousNativeValidation": "Prior installation, four advertised modes, restoration and temporary owned-device removal were validated on the development laptop with its physical panel available; see 0.1.18-virtual-display-operation-fix.json. These results do not validate this monitor-off change."
+  },
+  "remainingAcceptance": [
+    "Update the affected remote desktop and retest enabling the feature with its physical monitor off, Sunshine/Moonlight capture, stopping acceptance and reconnecting.",
+    "The original remote hardware and real two-machine monitor-off streaming have not been tested by this workspace."
+  ],
+  "developmentRollback": {
+    "branch": "feature/virtual-display",
+    "baselineBranch": "main",
+    "baselineCommit": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+    "previousProgramPreserved": "release/LLRemote-Portable-x64-0.1.17",
+    "meaning": "Revert unsuccessful feature development to the original source/program; do not restore ignored user Data through Git."
+  },
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.18",
+    "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+    "status": "Same-version local program and clean archive updated; temporary delivery cleaned.",
+    "mainExecutableSha256": "af4930ad4504efa84067a421b1c21ba9e58b9530ebac0327ff6b4d36823864a4",
+    "publicAssetsUpdated": false,
+    "archiveValidationRecord": "The archive contains checks completed before archive creation; the workspace receipt will record completed archive verification and local synchronization.",
+    "zipSha256": "3e02b5f15c3b99deac42c2c7776260c0d41009718646cd81fc6caa4e639eff7d",
+    "zipBytes": 182930767,
+    "archiveFilesVerifiedByCRCAndSHA256": 1642,
+    "localProgramFilesVerifiedAfterSync": 1642,
+    "preservedLocalFiles": 428,
+    "preservedLocalHashesUnchanged": true,
+    "original017FilesVerifiedUnchanged": 2052,
+    "dataAndPairingPreserved": true,
+    "cleanDataInArchive": true,
+    "temporaryDeliveryCleaned": true,
+    "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+    "baselineEvidence": ".work/virtual-display-evaluation/monitor-off-local-baseline.json"
+  }
+}

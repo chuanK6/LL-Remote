@@ -285,6 +285,7 @@ impl VirtualDisplayManager {
         Ok(())
     }
     pub fn retry(&mut self) { self.failure = None; self.status.error = None; }
+    pub fn has_session_journal(&self) -> bool { self.journal_path.exists() }
     pub async fn prepare(&mut self, options: &VirtualDisplayOptions) -> Result<String> {
         options.validate()?;
         self.set_options(options);
@@ -335,11 +336,19 @@ impl VirtualDisplayManager {
         result
     }
     pub async fn release(&mut self, explicit_restore: bool) -> Result<()> {
+        self.release_with_policy(explicit_restore, false).await
+    }
+    pub async fn disable(&mut self) -> Result<()> {
+        // A user explicitly switched the feature off while no stream is active.
+        self.release_with_policy(true, true).await
+    }
+    async fn release_with_policy(&mut self, explicit_restore: bool, disable_device: bool) -> Result<()> {
         let record = self.read_journal()?;
         if record.is_none() {
             if explicit_restore {
                 if self.lease.is_none() { self.lease = Some(Lease::acquire()?); }
-                self.executor.run(json!({"operation":"recover","explicitRestore":explicit_restore})).await?;
+                self.executor.run(json!({"operation":"recover","explicitRestore":explicit_restore,"disableDevice":disable_device})).await?;
+                self.status.active = false;
                 self.retry();
                 self.refresh_driver().await?;
             }
@@ -351,12 +360,17 @@ impl VirtualDisplayManager {
         let result = async {
             let restored = self.executor.run(json!({"operation":"restore", "deviceInstance":journal.device_instance,
                 "monitorInstance":journal.monitor_instance,"originalLayout":journal.original_layout,
-                "appliedLayout":journal.applied_layout,"explicitRestore":explicit_restore})).await?;
-            if restored["restored"] != true {
+                "appliedLayout":journal.applied_layout,"explicitRestore":explicit_restore,"disableDevice":disable_device})).await?;
+            if restored["restored"] != true && restored["deferred"] != true {
                 return Err(AppError::new(ErrorCode::SystemFailed, "原屏幕布局尚未恢复，恢复记录已保留。请检查实体屏并重新切换虚拟显示器选项。"));
             }
-            // Never remove the last working virtual output before original restoration succeeds.
-            self.executor.run(json!({"operation":"disable"})).await?;
+            // With the physical monitor off, normal session end keeps the usable
+            // virtual output. The global driver record retains the original layout.
+            if restored["restored"] == true && restored["disabled"] != true {
+                self.executor.run(json!({"operation":"disable"})).await?;
+            } else if disable_device && restored["disabled"] != true {
+                return Err(AppError::new(ErrorCode::SystemFailed, "虚拟显示器尚未关闭，请重试关闭选项。"));
+            }
             fs::remove_file(&self.journal_path)?;
             self.status.active = false;
             self.status.recovery_pending = false;
@@ -441,6 +455,36 @@ mod tests {
         assert!(manager.release(false).await.is_err());
         assert!(manager.journal_path.exists());
         assert!(manager.status.recovery_pending);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn unavailable_physical_monitor_defers_restore_without_failing_session_end() {
+        let (mut manager, root) = fixture(vec![
+            ("restore",Ok(json!({"restored":false,"deferred":true}))),
+            ("status",Ok(json!({"driverInstalled":true,"driverManaged":true,"deviceEnabled":true,"originalRestoreDeferred":true}))),
+        ]);
+        manager.save_journal(&Journal {schema:1,device_instance:INSTANCE.into(),monitor_instance:Some("DISPLAY\\LL_TEST\\0001".into()),
+            original_layout:"{\"schema\":1}".into(),applied_layout:Some("{\"schema\":1}".into())}).unwrap();
+        manager.status.active=true;
+        manager.release(false).await.unwrap();
+        assert!(!manager.journal_path.exists());
+        assert!(!manager.status.active);
+        assert!(!manager.status.recovery_pending);
+        assert!(manager.failure.is_none());
+        assert!(manager.lease.is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn explicit_feature_off_can_finish_a_deferred_session() {
+        let (mut manager, root) = fixture(vec![
+            ("restore",Ok(json!({"restored":false,"deferred":true,"disabled":true}))),
+            ("status",Ok(owned())),
+        ]);
+        manager.save_journal(&Journal {schema:1,device_instance:INSTANCE.into(),monitor_instance:Some("DISPLAY\\LL_TEST\\0001".into()),
+            original_layout:"{\"schema\":1}".into(),applied_layout:None}).unwrap();
+        manager.disable().await.unwrap();
+        assert!(!manager.journal_path.exists());
+        assert!(!manager.status.recovery_pending);
         fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]

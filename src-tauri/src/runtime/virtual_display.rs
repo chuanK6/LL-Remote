@@ -37,15 +37,16 @@ impl Runtime {
             let _ = display.initialize().await;
             let mut installed_now = false;
             if options.enabled {
+                if display.has_session_journal() { display.release(false).await?; }
                 display.refresh_driver().await?;
-                if display.status.recovery_pending { display.release(true).await?; }
-                if !display.status.driver_installed {
+                if !display.status.driver_installed || display.status.recovery_pending {
+                    let was_installed = display.status.driver_installed;
                     display.driver_action("install").await?;
-                    installed_now = true;
+                    installed_now = !was_installed;
                 }
                 display.require_available()?;
             } else {
-                display.release(true).await?;
+                display.disable().await?;
             }
             let saved = {
                 let mut store = self.store()?;

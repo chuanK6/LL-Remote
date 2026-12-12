@@ -51,6 +51,7 @@ function ReadState {
     NoReparse $script:stateFile
     $value = [IO.File]::ReadAllText($script:stateFile) | ConvertFrom-Json
     if ($value.schema -ne 1 -or $value.deviceInstance -ne $script:expectedInstance -or $value.installRoot -ne $script:installRoot) { Fail 'invalid-recovery-record' }
+    if($null -eq $value.PSObject.Properties['originalRestoreDeferred']) { Add-Member -InputObject $value -MemberType NoteProperty -Name originalRestoreDeferred -Value $false }
     return $value
 }
 function WriteState {
@@ -61,6 +62,48 @@ function WriteState {
     [IO.File]::WriteAllText($temporary, ($script:state | ConvertTo-Json -Depth 12), (New-Object Text.UTF8Encoding($false)))
     if ([IO.File]::Exists($script:stateFile)) { [IO.File]::Replace($temporary, $script:stateFile, [System.Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temporary, $script:stateFile) }
+}
+function SaveDeferredLayout([string]$Original, [string]$Applied) {
+    if($null -eq $script:state){ Fail 'driver-not-ready' }
+    $script:state.originalInstallLayout=$Original
+    $script:state.appliedInstallLayout=$Applied
+    $script:state.lastPhysicalLayout=$Original
+    if($null -eq $script:state.PSObject.Properties['originalRestoreDeferred']) {
+        Add-Member -InputObject $script:state -MemberType NoteProperty -Name originalRestoreDeferred -Value $true
+    } else { $script:state.originalRestoreDeferred=$true }
+    WriteState
+}
+function ClearDeferredLayout {
+    $script:state.originalInstallLayout=$null
+    $script:state.appliedInstallLayout=$null
+    $script:state.originalRestoreDeferred=$false
+    WriteState
+}
+function WaitOwnedMonitor([bool]$RebootRequired = $false) {
+    Phase 'identify-monitor'
+    $deadline=[DateTime]::UtcNow.AddSeconds(15)
+    $previous=$null
+    $lastError=$null
+    do {
+        try {
+            $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+            if(-not [string]::IsNullOrEmpty($monitor)) {
+                # Windows may enumerate a new screen as inactive. Activation
+                # follows this step, so require stable identity, not active output.
+                if($monitor -eq $previous){ return $monitor }
+                $previous=$monitor
+            } else { $previous=$null }
+        } catch {
+            $lastError=$_.Exception
+            $inner=$lastError.GetBaseException()
+            if($inner.Message -in @('monitor-identity-ambiguous','monitor-identity-unavailable')) { throw }
+            $previous=$null
+        }
+        Start-Sleep -Milliseconds 200
+    } while([DateTime]::UtcNow -lt $deadline)
+    if($RebootRequired){ Fail 'driver-reboot-required' }
+    if($null -ne $lastError){ throw $lastError }
+    Fail 'monitor-not-ready'
 }
 function OwnedDevice {
     $all = @([LLRemote.VirtualDisplayDevice]::Enumerate())
@@ -154,16 +197,28 @@ function RestoreRegistry {
 }
 function RestoreInstallLayout([bool]$Explicit = $false) {
     Phase 'restore-install-layout'
-    if ([string]::IsNullOrEmpty($script:state.originalInstallLayout)) { return }
-    if ([string]::IsNullOrEmpty($script:state.monitorInstance)) {
-        $script:state.monitorInstance=[LLRemote.VirtualDisplayDevice]::FindMonitor()
-        WriteState
-    }
+    if([string]::IsNullOrEmpty($script:state.originalInstallLayout)){ return $true }
+    $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+    if(-not [string]::IsNullOrEmpty($monitor)){ $script:state.monitorInstance=$monitor }
+    else { $monitor=$script:state.monitorInstance }
     Phase 'restore-install-layout'
-    $result = [LLRemote.VirtualDisplayTopology]::Restore($script:state.originalInstallLayout, $script:state.appliedInstallLayout, $script:state.monitorInstance, $Explicit) | ConvertFrom-Json
+    $result = [LLRemote.VirtualDisplayTopology]::Restore($script:state.originalInstallLayout, $script:state.appliedInstallLayout, $monitor, $Explicit, $true) | ConvertFrom-Json
+    if($result.deferred) {
+        SaveDeferredLayout $script:state.originalInstallLayout $script:state.appliedInstallLayout
+        return $false
+    }
+    if($result.error -in @('original-monitor-unavailable','original-path-unavailable') -and -not [string]::IsNullOrEmpty($monitor)) {
+        $other=[LLRemote.VirtualDisplayTopology]::CaptureWithout($monitor)
+        if(([LLRemote.VirtualDisplayTopology]::ValidateSnapshot($other))) {
+            # The old output vanished, but a different desktop is working and
+            # our exact monitor is enumerated. Preserve it; streaming activates ours.
+            SaveDeferredLayout $script:state.originalInstallLayout $script:state.appliedInstallLayout
+            return $false
+        }
+    }
     if (-not $result.restored) { FailNativeResult $result 'display-restore-pending' }
-    $script:state.originalInstallLayout = $null
-    WriteState
+    ClearDeferredLayout
+    return $true
 }
 function RequireSafeDisable {
     $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
@@ -176,17 +231,23 @@ function RemoveManaged([bool]$RecoverInstall, [bool]$Explicit = $false) {
     Phase 'cleanup-driver'
     if ($null -eq $script:state) { return }
     $device = OwnedDevice
+    # Before binding, LL had no display output that could have changed the layout.
+    if([string]::IsNullOrEmpty($script:state.appliedInstallLayout) -and ($null -eq $device -or [string]::IsNullOrEmpty($device.driverInf))) {
+        $script:state.originalInstallLayout=$null
+        $script:state.originalRestoreDeferred=$false
+        WriteState
+    }
     if ($null -ne $device -and $device.enabled) {
         if (-not $RecoverInstall) { Fail 'device-in-use' }
         # Recover a failed installation only after the original physical layout can be restored.
-        RestoreInstallLayout $Explicit
+        if(-not (RestoreInstallLayout $Explicit)){ Fail 'display-restore-pending' }
         RequireSafeDisable
         [LLRemote.VirtualDisplayDevice]::Disable()
     }
     if ($null -ne $device) { [LLRemote.VirtualDisplayDevice]::Remove() }
     $script:state.deviceRegistered = $false
     WriteState
-    RestoreInstallLayout $Explicit
+    if(-not (RestoreInstallLayout $Explicit)){ Fail 'display-restore-pending' }
     if ($script:state.createdInf -and -not [string]::IsNullOrEmpty($script:state.publishedInf)) {
         $published = [IO.Path]::Combine($env:windir,'INF',$script:state.publishedInf)
         if ([IO.File]::Exists($published)) {
@@ -215,10 +276,49 @@ function RemoveManaged([bool]$RecoverInstall, [bool]$Explicit = $false) {
     $script:state = $null
     if(@([IO.Directory]::EnumerateFileSystemEntries($script:installRoot)).Count -eq 0) { [IO.Directory]::Delete($script:installRoot,$false) }
 }
+function CompleteInstallation([bool]$RebootRequired = $false) {
+    $device=OwnedDevice
+    if($null -eq $device -or [string]::IsNullOrEmpty($script:state.publishedInf) -or $device.driverInf -ne $script:state.publishedInf){ Fail 'driver-bind-mismatch' }
+    if(-not $device.enabled){ Phase 'enable-device'; [LLRemote.VirtualDisplayDevice]::Enable() }
+    $monitor=WaitOwnedMonitor $RebootRequired
+    $ready=OwnedDevice
+    if($null -eq $ready -or -not $ready.enabled) {
+        if($RebootRequired){ Fail 'driver-reboot-required' }
+        Fail 'driver-not-ready'
+    }
+    $script:state.monitorInstance=$monitor
+    $current=[LLRemote.VirtualDisplayTopology]::Capture()
+    if(($current | ConvertFrom-Json).pathCount -eq 0) {
+        Phase 'activate-display'
+        $activated=[LLRemote.VirtualDisplayTopology]::Activate($monitor,1920,1080,60) | ConvertFrom-Json
+        if(-not $activated.ok){ FailNativeResult $activated 'display-activation-failed' }
+        $current=$activated.layout
+    }
+    $script:state.appliedInstallLayout=$current
+    WriteState
+    $restored=RestoreInstallLayout
+    if($restored) {
+        RequireSafeDisable
+        Phase 'disable-device'
+        [LLRemote.VirtualDisplayDevice]::Disable()
+    }
+    # An unavailable physical display does not invalidate a usable owned output.
+    $script:state.phase='installed'
+    $script:state.originalRestoreDeferred=-not $restored
+    WriteState
+}
 function InstallManaged {
     Phase 'inspect-environment'
     if ($null -ne $script:state) {
         if ($script:state.phase -eq 'installed') { RequireInstalled | Out-Null; return }
+        $existing=OwnedDevice
+        if($null -ne $existing -and -not [string]::IsNullOrEmpty($script:state.publishedInf)) {
+            VerifyPackage ([IO.Path]::Combine($script:installRoot,'package'))
+            $reboot=$false
+            if([string]::IsNullOrEmpty($existing.driverInf)){ Phase 'bind-driver'; $reboot=[LLRemote.VirtualDisplayDevice]::Install() }
+            CompleteInstallation $reboot
+            return
+        }
         RemoveManaged $true ([bool]$request.explicitRestore)
     }
     if (@([LLRemote.VirtualDisplayDevice]::Enumerate()).Count -ne 0) { Fail 'foreign-driver-present' }
@@ -227,7 +327,7 @@ function InstallManaged {
     VerifyPackage $script:sourcePackage
     Phase 'capture-layout'
     $originalLayout=[LLRemote.VirtualDisplayTopology]::Capture()
-    if (($originalLayout | ConvertFrom-Json).pathCount -lt 1) { Fail 'physical-display-required-for-install' }
+    if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($originalLayout)){ Fail 'layout-invalid' }
     ProtectDirectory
     $configRoot = [IO.Path]::Combine($script:installRoot,'config')
     $packageRoot = [IO.Path]::Combine($script:installRoot,'package')
@@ -237,7 +337,7 @@ function InstallManaged {
         schema=1; version=$script:manifest.version; installRoot=$script:installRoot; configRoot=$configRoot;
         deviceInstance=$script:expectedInstance; monitorInstance=$null; phase='preparing'; deviceRegistered=$false;
         publishedInf=$null; createdInf=$false; registryApplied=$false; originalRegistry=$originalRegistry;
-        originalInstallLayout=$originalLayout; appliedInstallLayout=$null; configHash=(ConfigHash); lastPhysicalLayout=$originalLayout
+        originalInstallLayout=$originalLayout; appliedInstallLayout=$null; configHash=(ConfigHash); lastPhysicalLayout=$originalLayout; originalRestoreDeferred=$false
     }
     WriteState
     [IO.Directory]::CreateDirectory($packageRoot) | Out-Null
@@ -268,20 +368,7 @@ function InstallManaged {
     WriteState
     Phase 'bind-driver'
     $reboot = [LLRemote.VirtualDisplayDevice]::Install()
-    $script:state.appliedInstallLayout=[LLRemote.VirtualDisplayTopology]::Capture()
-    WriteState
-    $device = OwnedDevice
-    if ($null -eq $device -or $device.driverInf -ne $script:state.publishedInf) { Fail 'driver-bind-mismatch' }
-    Phase 'identify-monitor'
-    $script:state.monitorInstance = [LLRemote.VirtualDisplayDevice]::FindMonitor()
-    WriteState
-    RestoreInstallLayout
-    RequireSafeDisable
-    Phase 'disable-device'
-    [LLRemote.VirtualDisplayDevice]::Disable()
-    if ($reboot) { Fail 'driver-reboot-required' }
-    $script:state.phase='installed'
-    WriteState
+    CompleteInstallation $reboot
 }
 function CurrentStatus {
     $all = @([LLRemote.VirtualDisplayDevice]::Enumerate())
@@ -289,31 +376,68 @@ function CurrentStatus {
     $managed = $null -ne $script:state -and $owned.Count -eq 1 -and ($owned[0].driverInf -eq $script:state.publishedInf -or [string]::IsNullOrEmpty($owned[0].driverInf))
     $monitor = $null
     if ($managed -and $owned[0].enabled) { $monitor = [LLRemote.VirtualDisplayDevice]::FindMonitor() }
-    return @{ driverInstalled=($all.Count -gt 0); driverManaged=$managed; deviceInstance=$(if($managed){$script:expectedInstance}else{$null}); monitorInstance=$monitor; recoveryPending=($null -ne $script:state -and $script:state.phase -ne 'installed'); deviceEnabled=($managed -and $owned[0].enabled) }
+    return @{ driverInstalled=($all.Count -gt 0); driverManaged=$managed; deviceInstance=$(if($managed){$script:expectedInstance}else{$null}); monitorInstance=$monitor; recoveryPending=($null -ne $script:state -and $script:state.phase -ne 'installed'); deviceEnabled=($managed -and $owned[0].enabled); originalRestoreDeferred=($null -ne $script:state -and [bool]$script:state.originalRestoreDeferred) }
 }
 function CapturePhysicalLayout {
-    # Only an actual successful empty QueryDisplayConfig result allows the cache
-    # fallback. Other native query errors remain visible to the caller.
-    $layout=[LLRemote.VirtualDisplayTopology]::Capture()
-    $parsed=$layout | ConvertFrom-Json
-    if($parsed.pathCount -eq 0) {
-        if($null -ne $script:state -and $script:state.phase -eq 'installed' -and -not [string]::IsNullOrEmpty($script:state.lastPhysicalLayout)) {
-            $saved=$script:state.lastPhysicalLayout | ConvertFrom-Json
-            if($saved.schema -eq 1 -and $saved.pathCount -gt 0) { return @{ layout=$script:state.lastPhysicalLayout; fallback=$true } }
-        }
-        Fail 'physical-display-history-unavailable'
-    }
+    Phase 'capture-layout'
+    $monitor=$null
     if($null -ne $script:state -and $script:state.phase -eq 'installed') {
         $device=OwnedDevice
-        $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
-        if($null -ne $device -and $device.enabled -and [string]::IsNullOrEmpty($monitor)){ Fail 'monitor-identity-unavailable' }
-        $includesVirtual=$false
-        foreach($target in @($parsed.targetIdentities)) {
-            if(-not [string]::IsNullOrEmpty($monitor) -and ([string]$target).Replace('\\','\') -eq $monitor) { $includesVirtual=$true }
+        if($null -ne $device -and $device.enabled) {
+            $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+            if([string]::IsNullOrEmpty($monitor)){ Fail 'monitor-identity-unavailable' }
         }
-        if($null -ne $device -and -not $includesVirtual) { $script:state.lastPhysicalLayout=$layout; WriteState }
     }
-    return @{ layout=$layout; fallback=$false }
+    $layout=[LLRemote.VirtualDisplayTopology]::CaptureWithout($monitor)
+    $parsed=$layout | ConvertFrom-Json
+    if($parsed.pathCount -eq 0 -and $null -ne $script:state -and -not [string]::IsNullOrEmpty($script:state.lastPhysicalLayout)) {
+        if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($script:state.lastPhysicalLayout)){ Fail 'layout-invalid' }
+        return @{layout=$script:state.lastPhysicalLayout;fallback=$true}
+    }
+    if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($layout)){ Fail 'layout-invalid' }
+    if($null -ne $script:state -and $script:state.phase -eq 'installed') {
+        $script:state.lastPhysicalLayout=$layout
+        WriteState
+    }
+    return @{layout=$layout;fallback=$false}
+}
+function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
+    if($null -eq $script:state){ return }
+    if($script:state.phase -ne 'installed') {
+        $device=OwnedDevice
+        if($DisableDevice -and $null -ne $device -and -not [string]::IsNullOrEmpty($script:state.publishedInf) -and $device.driverInf -eq $script:state.publishedInf) {
+            # Only Root's explicit feature-OFF path sets DisableDevice.
+            if($device.enabled){ Phase 'disable-device'; [LLRemote.VirtualDisplayDevice]::Disable() }
+            $script:state.phase='installed'
+            $script:state.originalRestoreDeferred=-not [string]::IsNullOrEmpty($script:state.originalInstallLayout)
+            WriteState
+            return
+        }
+        RemoveManaged $true $Explicit
+        return
+    }
+    $device=RequireInstalled
+    if($DisableDevice) {
+        if(-not $device.enabled){ return }
+        $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+        if([string]::IsNullOrEmpty($monitor)){ Fail 'monitor-identity-unavailable' }
+        $nonOwned=[LLRemote.VirtualDisplayTopology]::CaptureWithout($monitor)
+        if(($nonOwned | ConvertFrom-Json).pathCount -gt 0) {
+            # Leave a currently working desktop and later manual changes alone.
+            $script:state.lastPhysicalLayout=$nonOwned
+            ClearDeferredLayout
+        } elseif([bool]$script:state.originalRestoreDeferred) {
+            $restored=RestoreInstallLayout $Explicit
+        }
+        Phase 'disable-device'
+        # Root rejects live streams before requesting explicit feature OFF.
+        [LLRemote.VirtualDisplayDevice]::Disable()
+        return
+    }
+    if([bool]$script:state.originalRestoreDeferred -and $device.enabled) {
+        $restored=RestoreInstallLayout $Explicit
+        if($restored){ RequireSafeDisable; Phase 'disable-device'; [LLRemote.VirtualDisplayDevice]::Disable() }
+    }
 }
 
 try {
@@ -333,7 +457,7 @@ try {
     if (-not $script:lease) { Fail 'busy' }
     Phase 'read-state'
     $script:state=ReadState
-    if($request.operation -in @('install','remove','enable','disable','activate','restore') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and $script:state.phase -ne 'installed')) {
+    if($request.operation -in @('install','remove','enable','disable','activate','restore') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and ($script:state.phase -ne 'installed' -or [bool]$script:state.originalRestoreDeferred -or [bool]$request.disableDevice))) {
         Phase 'admin-check'
         if(-not (IsAdministrator)) { Fail 'administrator-required' }
     }
@@ -360,22 +484,17 @@ try {
             $data=CurrentStatus
         }
         'remove' { $recover=$null -ne $script:state -and $script:state.phase -ne 'installed'; RemoveManaged $recover ([bool]$request.explicitRestore); $data=CurrentStatus }
-        'recover' { if($null -ne $script:state -and $script:state.phase -ne 'installed'){ RemoveManaged $true ([bool]$request.explicitRestore) }; $data=CurrentStatus }
+        'recover' { RecoverDisplay ([bool]$request.explicitRestore) ([bool]$request.disableDevice); $data=CurrentStatus; $data.deferred=[bool]$data.originalRestoreDeferred }
         'enable' {
             Phase 'enable-device'
-            RequireInstalled | Out-Null
-            [LLRemote.VirtualDisplayDevice]::Enable()
-            $monitor=$null
-            $deadline=[DateTime]::UtcNow.AddSeconds(15)
-            do {
-                $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
-                if (-not [string]::IsNullOrEmpty($monitor)) { break }
-                Start-Sleep -Milliseconds 200
-            } while ([DateTime]::UtcNow -lt $deadline)
-            if ([string]::IsNullOrEmpty($monitor)) { Fail 'monitor-not-ready' }
+            $device=RequireInstalled
+            if(-not $device.enabled){ [LLRemote.VirtualDisplayDevice]::Enable() }
+            $monitor=WaitOwnedMonitor
+            $ready=OwnedDevice
+            if($null -eq $ready -or -not $ready.enabled){ Fail 'driver-not-ready' }
             $script:state.monitorInstance=$monitor
             WriteState
-            $data=@{ deviceInstance=$script:expectedInstance; monitorInstance=$monitor }
+            $data=@{deviceInstance=$script:expectedInstance;monitorInstance=$monitor}
         }
         'disable' {
             Phase 'disable-device'
@@ -397,10 +516,19 @@ try {
         }
         'restore' {
             Phase 'restore-display'
-            $monitor=$(if($null -ne $script:state){$script:state.monitorInstance}else{$null})
-            if ([string]::IsNullOrEmpty($monitor) -and $null -ne $script:state) { $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor() }
-            $result=[LLRemote.VirtualDisplayTopology]::Restore([string]$request.originalLayout,[string]$request.appliedLayout,$monitor,[bool]$request.explicitRestore) | ConvertFrom-Json
-            $data=@{ restored=[bool]$result.restored; conflict=[bool]$result.conflict }
+            RequireInstalled | Out-Null
+            $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+            if([string]::IsNullOrEmpty($monitor)){ $monitor=$script:state.monitorInstance }
+            $result=[LLRemote.VirtualDisplayTopology]::Restore([string]$request.originalLayout,[string]$request.appliedLayout,$monitor,[bool]$request.explicitRestore,$true) | ConvertFrom-Json
+            if($result.deferred) { SaveDeferredLayout ([string]$request.originalLayout) ([string]$request.appliedLayout) }
+            elseif($result.restored) { $script:state.lastPhysicalLayout=[string]$request.originalLayout; ClearDeferredLayout }
+            $disabled=$false
+            if([bool]$request.disableDevice -and ($result.restored -or $result.deferred)) {
+                $device=OwnedDevice
+                if($null -ne $device -and $device.enabled){ Phase 'disable-device'; [LLRemote.VirtualDisplayDevice]::Disable() }
+                $disabled=$true
+            }
+            $data=@{restored=[bool]$result.restored;deferred=[bool]$result.deferred;conflict=[bool]$result.conflict;error=$result.error;disabled=$disabled}
         }
     }
     [Console]::WriteLine((@{ok=$true;data=$data} | ConvertTo-Json -Depth 16 -Compress))
