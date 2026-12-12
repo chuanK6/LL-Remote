@@ -8,12 +8,22 @@ $script:lease = $false
 $script:state = $null
 $script:stateFile = $null
 $script:phase = 'read-input'
+$script:preserveFailedInstall = $false
+$script:windowsBuild = $null
 $script:configXml = "<?xml version='1.0' encoding='utf-8'?><vdd_settings><monitors><count>1</count></monitors><gpu><friendlyname>default</friendlyname></gpu><resolutions><resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution><resolution><width>1920</width><height>1080</height><refresh_rate>30</refresh_rate></resolution><resolution><width>2560</width><height>1440</height><refresh_rate>60</refresh_rate></resolution><resolution><width>2560</width><height>1440</height><refresh_rate>30</refresh_rate></resolution></resolutions><logging><SendLogsThroughPipe>false</SendLogsThroughPipe><logging>false</logging><debuglogging>false</debuglogging></logging><colour><SDR10bit>false</SDR10bit><HDRPlus>false</HDRPlus><ColourFormat>RGB</ColourFormat></colour><cursor><HardwareCursor>false</HardwareCursor></cursor></vdd_settings>"
 $script:registryPath = 'SOFTWARE\MikeTheTech\VirtualDisplayDriver'
 $script:expectedInstance = 'ROOT\LLREMOTE_VIRTUALDISPLAY\0000'
 
 function Phase([string]$Value) { $script:phase = $Value }
 function Fail([string]$Code) { throw [InvalidOperationException]::new($Code) }
+function SelectDisplayPackage([int]$Build) {
+    if($Build -lt 17134){ Fail 'windows-version-unsupported' }
+    if($Build -lt 22000){ return @{manifest='virtual-display-win10-package.json';directory='Windows10';version='24.12.24'} }
+    return @{manifest='virtual-display-package.json';directory='';version='26.12.3'}
+}
+function PackagePending {
+    return $null -ne $script:state -and ($script:state.version -ne $script:manifest.version -or -not [string]::IsNullOrEmpty($script:state.bindingFromInf))
+}
 function ConfigHash {
     $sha=[Security.Cryptography.SHA256]::Create()
     try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:configXml))).Replace('-','') }
@@ -85,6 +95,10 @@ function WaitOwnedMonitor([bool]$RebootRequired = $false) {
     $previous=$null
     $lastError=$null
     do {
+        $device=OwnedDevice
+        if($null -eq $device){ Fail 'device-missing' }
+        if($null -ne $device.PSObject.Properties['configurationResult'] -and $device.configurationResult -ne 0){ Fail 'device-status-query-failed' }
+        if($null -ne $device.PSObject.Properties['problemCode'] -and $device.problemCode -notin @(0,22)){ Fail 'driver-start-failed' }
         try {
             $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
             if(-not [string]::IsNullOrEmpty($monitor)) {
@@ -113,7 +127,8 @@ function OwnedDevice {
     if ($owned.Count -gt 1) { Fail 'device-identity-ambiguous' }
     if ($owned.Count -eq 0) { return $null }
     if ($null -eq $script:state) { Fail 'unmanaged-device' }
-    if (-not [string]::IsNullOrEmpty($owned[0].driverInf) -and -not [string]::IsNullOrEmpty($script:state.publishedInf) -and $owned[0].driverInf -ne $script:state.publishedInf) { Fail 'device-driver-mismatch' }
+    if (-not [string]::IsNullOrEmpty($owned[0].driverInf) -and -not [string]::IsNullOrEmpty($script:state.publishedInf) -and $owned[0].driverInf -ne $script:state.publishedInf -and
+        ([string]::IsNullOrEmpty($script:state.bindingFromInf) -or $owned[0].driverInf -ne $script:state.bindingFromInf)) { Fail 'device-driver-mismatch' }
     return $owned[0]
 }
 function RequireInstalled {
@@ -258,6 +273,17 @@ function RemoveManaged([bool]$RecoverInstall, [bool]$Explicit = $false) {
         WriteState
     }
     if ($script:state.phase -eq 'staging' -and [string]::IsNullOrEmpty($script:state.publishedInf)) { RestoreRegistry; Fail 'driver-stage-recovery-pending' }
+    foreach($retired in @($script:state.retiredInf)) {
+        if($null -eq $retired){continue}
+        if($retired.name -notmatch '^oem[0-9]+\.inf$' -or $retired.hash -notmatch '^[a-fA-F0-9]{64}$'){Fail 'invalid-recovery-record'}
+        $retiredPath=[IO.Path]::Combine($env:windir,'INF',$retired.name)
+        if([IO.File]::Exists($retiredPath)) {
+            if((Get-FileHash -LiteralPath $retiredPath -Algorithm SHA256).Hash -ne $retired.hash){Fail 'published-inf-changed'}
+            [LLRemote.VirtualDisplayDevice]::Unstage($retired.name)
+        }
+        $script:state.retiredInf=@($script:state.retiredInf | Where-Object { $_.name -ne $retired.name })
+        WriteState
+    }
     RestoreRegistry
     $packageRoot=[IO.Path]::Combine($script:installRoot,'package')
     NoReparse $packageRoot
@@ -305,17 +331,75 @@ function CompleteInstallation([bool]$RebootRequired = $false) {
     # An unavailable physical display does not invalidate a usable owned output.
     $script:state.phase='installed'
     $script:state.originalRestoreDeferred=-not $restored
+    if($null -ne $script:state.PSObject.Properties['bindingFromInf']){ $script:state.bindingFromInf=$null }
     WriteState
+}
+function SwitchManagedPackage {
+    # The caller has rejected live streams. Rebind only LL's exact device,
+    # without removing it or requiring an unavailable original physical screen.
+    $existing=OwnedDevice
+    VerifyPackage $script:sourcePackage
+    $configured=RegistryValue
+    if(-not $script:state.registryApplied -or -not $configured.present -or $configured.kind -ne 'String' -or $configured.value -ne $script:state.configRoot){Fail 'foreign-driver-config'}
+    $configFile=[IO.Path]::Combine($script:state.configRoot,'vdd_settings.xml')
+    NoReparse $configFile
+    if(-not [IO.File]::Exists($configFile) -or (Get-FileHash -LiteralPath $configFile -Algorithm SHA256).Hash -ne $script:state.configHash){Fail 'foreign-driver-config'}
+    $script:preserveFailedInstall=$true
+    if([string]::IsNullOrEmpty($script:state.originalInstallLayout)) {
+        $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+        $script:state.originalInstallLayout=[LLRemote.VirtualDisplayTopology]::CaptureWithout($monitor)
+        if(-not [LLRemote.VirtualDisplayTopology]::ValidateOriginalSnapshot($script:state.originalInstallLayout)){ Fail 'layout-invalid' }
+        $script:state.lastPhysicalLayout=$script:state.originalInstallLayout
+    }
+    if($null -eq $script:state.PSObject.Properties['bindingFromInf']){ Add-Member -InputObject $script:state -MemberType NoteProperty -Name bindingFromInf -Value $existing.driverInf }
+    elseif([string]::IsNullOrEmpty($script:state.bindingFromInf)){ $script:state.bindingFromInf=$existing.driverInf }
+    if($null -eq $script:state.PSObject.Properties['retiredInf']){ Add-Member -InputObject $script:state -MemberType NoteProperty -Name retiredInf -Value @() }
+    $script:state.phase='switching-package'
+    WriteState
+    $packageRoot=[IO.Path]::Combine($script:installRoot,'package')
+    NoReparse $packageRoot
+    [IO.Directory]::CreateDirectory($packageRoot) | Out-Null
+    foreach($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')){
+        $destination=[IO.Path]::Combine($packageRoot,$name)
+        NoReparse $destination
+        [IO.File]::Copy([IO.Path]::Combine($script:sourcePackage,$name),$destination,$true)
+    }
+    VerifyPackage $packageRoot
+    Phase 'stage-driver'
+    $staged=[LLRemote.VirtualDisplayDevice]::Stage([IO.Path]::Combine($packageRoot,'MttVDD.inf'))
+    $previousInf=$script:state.publishedInf
+    $previousCreated=$script:state.createdInf
+    if($staged.publishedInf -ne $script:state.publishedInf -and $script:state.createdInf -and -not [string]::IsNullOrEmpty($script:state.publishedInf)) {
+        $oldInf=[IO.Path]::Combine($env:windir,'INF',$script:state.publishedInf)
+        if($script:state.publishedInf -notmatch '^oem[0-9]+\.inf$'){ Fail 'invalid-published-inf' }
+        if([IO.File]::Exists($oldInf) -and -not @($script:state.retiredInf | Where-Object { $_.name -eq $script:state.publishedInf }).Count){
+            $script:state.retiredInf=@($script:state.retiredInf)+@(@{name=$script:state.publishedInf;hash=(Get-FileHash -LiteralPath $oldInf -Algorithm SHA256).Hash})
+        }
+    }
+    $script:state.publishedInf=$staged.publishedInf
+    $script:state.createdInf=($previousCreated -and $staged.publishedInf -eq $previousInf) -or $staged.created
+    $script:state.version=$script:manifest.version
+    WriteState
+    if($null -eq $existing){
+        Phase 'register-device'
+        [LLRemote.VirtualDisplayDevice]::Register()
+        $script:state.deviceRegistered=$true
+        WriteState
+    }
+    Phase 'bind-driver'
+    $reboot=[LLRemote.VirtualDisplayDevice]::Install($script:state.publishedInf)
+    CompleteInstallation $reboot
 }
 function InstallManaged {
     Phase 'inspect-environment'
     if ($null -ne $script:state) {
+        if(PackagePending){ SwitchManagedPackage; return }
         if ($script:state.phase -eq 'installed') { RequireInstalled | Out-Null; return }
         $existing=OwnedDevice
         if($null -ne $existing -and -not [string]::IsNullOrEmpty($script:state.publishedInf)) {
             VerifyPackage ([IO.Path]::Combine($script:installRoot,'package'))
             $reboot=$false
-            if([string]::IsNullOrEmpty($existing.driverInf)){ Phase 'bind-driver'; $reboot=[LLRemote.VirtualDisplayDevice]::Install() }
+            if([string]::IsNullOrEmpty($existing.driverInf)){ Phase 'bind-driver'; $reboot=[LLRemote.VirtualDisplayDevice]::Install($script:state.publishedInf) }
             CompleteInstallation $reboot
             return
         }
@@ -367,16 +451,17 @@ function InstallManaged {
     $script:state.phase='installing'
     WriteState
     Phase 'bind-driver'
-    $reboot = [LLRemote.VirtualDisplayDevice]::Install()
+    $reboot = [LLRemote.VirtualDisplayDevice]::Install($script:state.publishedInf)
     CompleteInstallation $reboot
 }
 function CurrentStatus {
     $all = @([LLRemote.VirtualDisplayDevice]::Enumerate())
     $owned = @($all | Where-Object { $_.instanceId -eq $script:expectedInstance })
-    $managed = $null -ne $script:state -and $owned.Count -eq 1 -and ($owned[0].driverInf -eq $script:state.publishedInf -or [string]::IsNullOrEmpty($owned[0].driverInf))
+    $managed = $null -ne $script:state -and $owned.Count -eq 1 -and ($owned[0].driverInf -eq $script:state.publishedInf -or [string]::IsNullOrEmpty($owned[0].driverInf) -or
+        (-not [string]::IsNullOrEmpty($script:state.bindingFromInf) -and $owned[0].driverInf -eq $script:state.bindingFromInf))
     $monitor = $null
     if ($managed -and $owned[0].enabled) { $monitor = [LLRemote.VirtualDisplayDevice]::FindMonitor() }
-    return @{ driverInstalled=($all.Count -gt 0); driverManaged=$managed; deviceInstance=$(if($managed){$script:expectedInstance}else{$null}); monitorInstance=$monitor; recoveryPending=($null -ne $script:state -and $script:state.phase -ne 'installed'); deviceEnabled=($managed -and $owned[0].enabled); originalRestoreDeferred=($null -ne $script:state -and [bool]$script:state.originalRestoreDeferred) }
+    return @{ driverInstalled=($all.Count -gt 0); driverManaged=$managed; deviceInstance=$(if($managed){$script:expectedInstance}else{$null}); monitorInstance=$monitor; recoveryPending=($null -ne $script:state -and ($script:state.phase -ne 'installed' -or (PackagePending))); deviceEnabled=($managed -and $owned[0].enabled); originalRestoreDeferred=($null -ne $script:state -and [bool]$script:state.originalRestoreDeferred); driverRelease=$script:manifest.version; windowsBuild=$script:windowsBuild }
 }
 function CapturePhysicalLayout {
     Phase 'capture-layout'
@@ -405,7 +490,7 @@ function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
     if($null -eq $script:state){ return }
     if($script:state.phase -ne 'installed') {
         $device=OwnedDevice
-        if($DisableDevice -and $null -ne $device -and -not [string]::IsNullOrEmpty($script:state.publishedInf) -and $device.driverInf -eq $script:state.publishedInf) {
+        if($DisableDevice -and $null -ne $device -and -not [string]::IsNullOrEmpty($script:state.publishedInf) -and ($device.driverInf -eq $script:state.publishedInf -or $device.driverInf -eq $script:state.bindingFromInf)) {
             # Only Root's explicit feature-OFF path sets DisableDevice.
             if($device.enabled){ Phase 'disable-device'; [LLRemote.VirtualDisplayDevice]::Disable() }
             $script:state.phase='installed'
@@ -420,7 +505,10 @@ function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
     if($DisableDevice) {
         if(-not $device.enabled){ return }
         $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
-        if([string]::IsNullOrEmpty($monitor)){ Fail 'monitor-identity-unavailable' }
+        if([string]::IsNullOrEmpty($monitor)) {
+            # Explicit OFF may disable an owned adapter which never reported a screen.
+            Phase 'disable-device'; [LLRemote.VirtualDisplayDevice]::Disable(); return
+        }
         $nonOwned=[LLRemote.VirtualDisplayTopology]::CaptureWithout($monitor)
         if(($nonOwned | ConvertFrom-Json).pathCount -gt 0) {
             # Leave a currently working desktop and later manual changes alone.
@@ -447,8 +535,11 @@ try {
     $scriptDirectory = NormalPath $PSScriptRoot
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayDevice.cs')))
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayTopology.cs'))) -ReferencedAssemblies 'System.Web.Extensions','System.Core'
-    $script:manifest = [IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'virtual-display-package.json')) | ConvertFrom-Json
-    if ($script:manifest.version -ne '26.12.3') { Fail 'invalid-package-manifest' }
+    $buildKey=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+    try { $script:windowsBuild=[int]$buildKey.GetValue('CurrentBuildNumber') } finally { if($null -ne $buildKey){$buildKey.Close()} }
+    $script:packageSelection=SelectDisplayPackage $script:windowsBuild
+    $script:manifest = [IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,$script:packageSelection.manifest)) | ConvertFrom-Json
+    if ($script:manifest.schema -ne 1 -or $script:manifest.version -ne $script:packageSelection.version) { Fail 'invalid-package-manifest' }
     $script:installRoot = [IO.Path]::Combine((NormalPath $env:ProgramData),'LLRemote','VirtualDisplayDriver')
     $script:stateFile = [IO.Path]::Combine($script:installRoot,'state.json')
     NoReparse $script:installRoot
@@ -467,6 +558,7 @@ try {
         'plan' {
             $resourceRoot=NormalPath $request.resourceRoot
             $script:sourcePackage=[IO.Path]::Combine($resourceRoot,'component-tools','VirtualDisplayDriver')
+            if($script:packageSelection.directory){ $script:sourcePackage=[IO.Path]::Combine($script:sourcePackage,$script:packageSelection.directory) }
             if([IO.File]::Exists([IO.Path]::Combine($resourceRoot,'MttVDD.inf'))) { $script:sourcePackage=$resourceRoot }
             VerifyPackage $script:sourcePackage
             $all=@([LLRemote.VirtualDisplayDevice]::Enumerate())
@@ -479,6 +571,7 @@ try {
         'install' {
             $resourceRoot=NormalPath $request.resourceRoot
             $script:sourcePackage=[IO.Path]::Combine($resourceRoot,'component-tools','VirtualDisplayDriver')
+            if($script:packageSelection.directory){ $script:sourcePackage=[IO.Path]::Combine($script:sourcePackage,$script:packageSelection.directory) }
             if ([IO.File]::Exists([IO.Path]::Combine($resourceRoot,'MttVDD.inf'))) { $script:sourcePackage=$resourceRoot }
             InstallManaged
             $data=CurrentStatus
@@ -547,10 +640,18 @@ catch {
     elseif (($hresult -band 4294901760) -eq 2147942400) { $win32=$hresult -band 65535 }
     if($exceptionType -eq 'PrivilegeNotHeldException'){ $code='privilege-not-held' }
     elseif($exceptionType -eq 'UnauthorizedAccessException'){ $code='access-denied' }
-    if ($null -ne $request -and $request.operation -eq 'install' -and $null -ne $script:state) {
+    $driverDiagnostic=$null
+    try {
+        $ownedDiagnostic=@([LLRemote.VirtualDisplayDevice]::Enumerate() | Where-Object { $_.instanceId -eq $script:expectedInstance })
+        if($ownedDiagnostic.Count -eq 1){ $driverDiagnostic=@{problemCode=$ownedDiagnostic[0].problemCode;problemStatus=$ownedDiagnostic[0].problemStatus;statusCode=$ownedDiagnostic[0].statusCode;configurationResult=$ownedDiagnostic[0].configurationResult} }
+    } catch { }
+    if ($null -ne $request -and $request.operation -eq 'install' -and $null -ne $script:state -and -not $script:preserveFailedInstall) {
         try { RemoveManaged $true } catch { }
     }
     $response=@{ ok=$false;code=$code;phase=$failedPhase;exceptionType=$exceptionType;hresult=$hresult;recoveryPending=($null -ne $script:state) }
+    if($null -ne $driverDiagnostic){$response.device=$driverDiagnostic}
+    if($null -ne $script:windowsBuild){$response.windowsBuild=$script:windowsBuild}
+    if($null -ne $script:manifest){$response.driverRelease=$script:manifest.version}
     if ($null -ne $win32) { $response.win32Code=$win32 }
     # Persist bounded diagnostic identifiers only; never raw exception text or paths.
     if($null -ne $request -and -not [string]::IsNullOrWhiteSpace($request.dataRoot)) {

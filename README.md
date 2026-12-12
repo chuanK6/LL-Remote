@@ -1,5 +1,7 @@
 # LL远程
 
+2026-12-12 0.1.18 Windows 10 兼容候选：为仍报 `monitor-not-ready` 的 Windows 10 被控端内置旧版签名驱动，按系统构建自动选择并处理原 LL 安装；Windows 11 保留现有输入，用户仍通过一个开关启用。代码／模拟及签名验证通过，Windows 10 原机虚拟屏创建和熄屏串流待复测。[最新验证及交付](docs/validation/0.1.18-win10-virtual-display.json)
+
 2026-12-12 本机 0.1.18 同版本修正：实体显示器关闭时，虚拟屏准备不再卡在 `original-monitor-unavailable`；安装可延后原屏恢复，停止接受控制后保留可用虚拟屏并允许重连。代码与模拟验证通过，原台式机熄屏串流待复测，公开附件保持原样。[最新验证](docs/validation/0.1.18-monitor-off-fix.json)
 
 2026-12-12 本机 0.1.18 已修正虚拟显示器首次安装记录写入、自动镜像和混合显卡候选路径问题；实际安装、四种画质、恢复及移除通过，原台式机熄屏串流仍待复测。[修正验证](docs/validation/0.1.18-virtual-display-operation-fix.json)

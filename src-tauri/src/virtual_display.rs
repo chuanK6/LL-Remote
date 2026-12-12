@@ -139,6 +139,9 @@ fn report_error(report: &Value) -> AppError {
         "driver-stage-recovery-pending" => "Windows 驱动暂存记录尚未完成，已保留清理记录。请关闭虚拟显示器后重试。",
         "driver-reboot-required" => "Windows 要求重新启动电脑以完成驱动准备。请保存工作并重启后再开启虚拟显示器。",
         "driver-bind-mismatch" => "Windows 未将已校验的驱动绑定到 LL 显示设备，已停止准备。请关闭虚拟显示器后重试。",
+        "driver-start-failed" => "Windows 未能启动虚拟显示驱动，请查看设备问题码后重试。",
+        "driver-candidate-unavailable" => "Windows 未找到内置兼容驱动的匹配项，已停止准备。请使用完整便携包。",
+        "windows-version-unsupported" => "虚拟显示器需要 Windows 10 1803 或更新系统。",
         "monitor-not-ready" | "monitor-identity-unavailable" | "monitor-identity-ambiguous" => "驱动启动后未能确认唯一的虚拟屏。请关闭虚拟显示器后重试。",
         "topology-conflict" => "显示布局已改变或原屏幕暂不可用。请检查实体屏后重新切换虚拟显示器选项。",
         "device-busy" | "device-in-use" => "虚拟显示设备正在使用，请先关闭接受控制。",
@@ -161,6 +164,10 @@ fn report_error(report: &Value) -> AppError {
     if let Some(hresult) = native_u32(&report["hresult"]).filter(|code| *code != 0) {
         details.push(format!("HRESULT 0x{hresult:08X}"));
     }
+    if let Some(problem) = native_u32(&report["device"]["problemCode"]) { details.push(format!("设备问题码：{problem}")); }
+    if let Some(status) = native_u32(&report["device"]["problemStatus"]).filter(|code| *code != 0) { details.push(format!("设备状态：0x{status:08X}")); }
+    if let Some(build) = report["windowsBuild"].as_u64().filter(|build| (17134..=99999).contains(build)) { details.push(format!("Windows 构建：{build}")); }
+    if let Some(release @ ("24.12.24" | "26.12.3")) = report["driverRelease"].as_str() { details.push(format!("驱动：{release}")); }
     AppError::new(ErrorCode::SystemFailed, format!("{text}（{}）", details.join("；")))
 }
 
@@ -551,6 +558,18 @@ mod tests {
         for invalid in [json!(u32::MAX as u64 + 1),json!(i32::MIN as i64 - 1),json!("5")] {
             assert_eq!(native_u32(&invalid),None);
         }
+    }
+    #[test]
+    fn driver_start_diagnostics_show_only_bounded_device_status_and_known_package() {
+        let error=report_error(&json!({"code":"driver-start-failed","phase":"identify-monitor","device":{"problemCode":43,"problemStatus":-1073741823_i32},"windowsBuild":19045,"driverRelease":"24.12.24"}));
+        assert!(error.message.contains("设备问题码：43"));
+        assert!(error.message.contains("设备状态：0xC0000001"));
+        assert!(error.message.contains("Windows 构建：19045"));
+        assert!(error.message.contains("驱动：24.12.24"));
+        let invalid=report_error(&json!({"code":"monitor-not-ready","device":{"problemCode":"fixture-secret","problemStatus":u32::MAX as u64+1},"windowsBuild":100000,"driverRelease":"fixture-secret"}));
+        assert!(!invalid.message.contains("fixture-secret"));
+        assert!(!invalid.message.contains("设备问题码："));
+        assert!(!invalid.message.contains("Windows 构建："));
     }
     #[test]
     fn native_error_text_rejects_unbounded_identifiers_and_arbitrary_fields() {

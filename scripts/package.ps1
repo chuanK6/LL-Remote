@@ -15,6 +15,11 @@ foreach ($taskVirtualDisplayFile in $taskVirtualDisplayManifest.files.PSObject.P
     $taskVirtualDisplayPath = Join-Path (Join-Path $taskWorkspace 'component-tools\VirtualDisplayDriver') $taskVirtualDisplayFile.Name
     if ((Get-FileHash -LiteralPath $taskVirtualDisplayPath -Algorithm SHA256).Hash -ne $taskVirtualDisplayFile.Value) { throw 'Virtual display driver package differs from the pinned input.' }
 }
+$taskWin10Manifest = Get-Content -Encoding UTF8 -Raw -LiteralPath (Join-Path $taskWorkspace 'component-tools\virtual-display-win10-package.json') | ConvertFrom-Json
+foreach ($taskVirtualDisplayFile in $taskWin10Manifest.files.PSObject.Properties) {
+    $taskVirtualDisplayPath = Join-Path (Join-Path $taskWorkspace 'component-tools\VirtualDisplayDriver\Windows10') $taskVirtualDisplayFile.Name
+    if ((Get-FileHash -LiteralPath $taskVirtualDisplayPath -Algorithm SHA256).Hash -ne $taskVirtualDisplayFile.Value) { throw 'Windows 10 virtual display package differs from the pinned input.' }
+}
 $taskManifest = Get-Content -LiteralPath (Join-Path $taskWorkspace 'engines\manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($taskManifest.moonlight.extensionProtocol -ne 1) { throw 'The portable package requires the built and verified Moonlight extension.' }
 if ($taskManifest.sunshine.runtimeManifest -ne 'utf8') { throw 'Prepare the Sunshine UTF-8 process manifest before packaging.' }

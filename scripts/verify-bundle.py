@@ -98,6 +98,15 @@ if virtual_manifest.exists():
                      'component-tools/VirtualDisplayTopology.cs', 'notices/VirtualDisplayDriver-LICENSE.txt']:
         if not (root / relative).is_file():
             missing.append({'resource': relative, 'error': 'Virtual display integration resource missing'})
+    legacy_manifest = root / 'component-tools/virtual-display-win10-package.json'
+    if not legacy_manifest.is_file():
+        missing.append({'resource': 'component-tools/virtual-display-win10-package.json', 'error': 'Windows 10 virtual display manifest missing'})
+    else:
+        legacy_pin = json.loads(legacy_manifest.read_text(encoding='utf-8-sig'))
+        for name, expected_hash in legacy_pin['files'].items():
+            packaged = virtual_driver / 'Windows10' / name
+            if not packaged.is_file() or hashlib.sha256(packaged.read_bytes()).hexdigest().lower() != expected_hash.lower():
+                missing.append({'resource': 'component-tools/VirtualDisplayDriver/Windows10/' + name, 'error': 'Windows 10 virtual display package mismatch'})
 nsis_marker_accepted = False
 if args.reference:
     reference = Path(args.reference).resolve()
@@ -110,6 +119,10 @@ if args.reference:
             'notices/VirtualDisplayDriver-LICENSE.txt'])
         pairs.extend((reference / 'component-tools/VirtualDisplayDriver' / name, virtual_driver / name)
                      for name in virtual_pin['files'])
+        pairs.append((reference / 'component-tools/virtual-display-win10-package.json', legacy_manifest))
+        if legacy_manifest.is_file():
+            pairs.extend((reference / 'component-tools/VirtualDisplayDriver/Windows10' / name, virtual_driver / 'Windows10' / name)
+                         for name in legacy_pin['files'])
     for source, target in [(reference / 'engines', engines),
                            (reference / 'runtimes/VC/x64', root)]:
         pairs.extend((path, target / path.relative_to(source)) for path in source.rglob('*') if path.is_file() and not (source == reference / 'engines' and private_engine_file(path, source)))

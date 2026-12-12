@@ -14,6 +14,10 @@ namespace LLRemote
         public string driverInf;
         public bool enabled;
         public bool present;
+        public uint statusCode;
+        public uint problemCode;
+        public uint configurationResult;
+        public uint? problemStatus;
     }
 
     public sealed class VirtualDisplayStageResult
@@ -39,6 +43,26 @@ namespace LLRemote
         struct RemoveParameters { public ClassHeader header; public uint scope; public uint profile; }
         [StructLayout(LayoutKind.Sequential)]
         struct PropertyKey { public Guid format; public uint id; }
+        [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+        struct InstallParameters
+        {
+            public uint size, flags, flagsEx;
+            public IntPtr parent, messageHandler, messageContext, fileQueue;
+            public UIntPtr classReserved;
+            public uint reserved;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string driverPath;
+        }
+        [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+        struct DriverInfo
+        {
+            public uint size, type;
+            public UIntPtr reserved;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string description;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string manufacturer;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string provider;
+            public System.Runtime.InteropServices.ComTypes.FILETIME date;
+            public ulong version;
+        }
 
         [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, string enumerator, IntPtr parent, uint flags);
@@ -72,6 +96,18 @@ namespace LLRemote
         static extern bool SetupUninstallOEMInfW(string publishedInf, uint flags, IntPtr reserved);
         [DllImport("newdev.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern bool DiInstallDevice(IntPtr parent, IntPtr devices, ref DeviceInfo info, IntPtr driver, uint flags, out bool reboot);
+        [DllImport("newdev.dll", CharSet=CharSet.Unicode, SetLastError=true, EntryPoint="DiInstallDevice")]
+        static extern bool InstallSelectedDevice(IntPtr parent, IntPtr devices, ref DeviceInfo info, ref DriverInfo driver, uint flags, out bool reboot);
+        [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool SetupDiGetDeviceInstallParamsW(IntPtr devices, ref DeviceInfo info, ref InstallParameters parameters);
+        [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool SetupDiSetDeviceInstallParamsW(IntPtr devices, ref DeviceInfo info, ref InstallParameters parameters);
+        [DllImport("setupapi.dll", SetLastError=true)]
+        static extern bool SetupDiBuildDriverInfoList(IntPtr devices, ref DeviceInfo info, uint type);
+        [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool SetupDiEnumDriverInfoW(IntPtr devices, ref DeviceInfo info, uint type, uint index, ref DriverInfo driver);
+        [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool SetupDiSetSelectedDriverW(IntPtr devices, ref DeviceInfo info, ref DriverInfo driver);
         [DllImport("cfgmgr32.dll")]
         static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint device, uint flags);
         [DllImport("cfgmgr32.dll")]
@@ -121,6 +157,13 @@ namespace LLRemote
             if (!SetupDiGetDevicePropertyW(devices,ref info,ref key,out type,bytes,(uint)bytes.Length,out required,0)) return null;
             return Encoding.Unicode.GetString(bytes,0,(int)required).TrimEnd('\0');
         }
+        static uint? ProblemStatus(IntPtr devices, ref DeviceInfo info)
+        {
+            PropertyKey key=new PropertyKey(); key.format=new Guid("4340a6c5-93fa-4706-972c-7b648008a5a7"); key.id=12;
+            byte[] bytes=new byte[4]; uint type,required;
+            if(!SetupDiGetDevicePropertyW(devices,ref info,ref key,out type,bytes,4,out required,0) || required!=4) return null;
+            return BitConverter.ToUInt32(bytes,0);
+        }
         public static VirtualDisplayNativeDevice[] Enumerate()
         {
             Guid guid=DisplayClass; IntPtr devices=SetupDiGetClassDevsW(ref guid,null,IntPtr.Zero,0);
@@ -139,7 +182,9 @@ namespace LLRemote
                     uint status,problem; uint code=CM_Get_DevNode_Status(out status,out problem,info.devInst,0);
                     VirtualDisplayNativeDevice device=new VirtualDisplayNativeDevice();
                     device.instanceId=Instance(devices,ref info); device.driverInf=DriverInf(devices,ref info);
-                    device.present=(code==0); device.enabled=(code==0 && problem!=22 && (status&8)!=0);
+                    device.present=(code==0); device.enabled=(code==0 && problem==0 && (status&8)!=0);
+                    device.statusCode=status; device.problemCode=problem; device.configurationResult=code;
+                    device.problemStatus=ProblemStatus(devices,ref info);
                     result.Add(device);
                 }
                 return result.ToArray();
@@ -192,6 +237,45 @@ namespace LLRemote
         {
             DeviceInfo info; IntPtr devices=OpenOwned(out info);
             try { bool reboot; Check(DiInstallDevice(IntPtr.Zero,devices,ref info,IntPtr.Zero,2,out reboot)); return reboot; }
+            finally { SetupDiDestroyDeviceInfoList(devices); }
+        }
+        static DriverInfo SelectPublishedDriver(IntPtr devices, ref DeviceInfo info, string publishedInf)
+        {
+            if(!System.Text.RegularExpressions.Regex.IsMatch(publishedInf ?? "", @"^oem[0-9]+\.inf$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                throw new InvalidOperationException("invalid-published-inf");
+            string inf=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"INF",publishedInf);
+            InstallParameters parameters=new InstallParameters(); parameters.size=(uint)Marshal.SizeOf(typeof(InstallParameters));
+            Check(SetupDiGetDeviceInstallParamsW(devices,ref info,ref parameters));
+            parameters.flags|=0x00010000; // DI_ENUMSINGLEINF: enumerate only the verified published INF.
+            parameters.driverPath=inf;
+            Check(SetupDiSetDeviceInstallParamsW(devices,ref info,ref parameters));
+            Check(SetupDiBuildDriverInfoList(devices,ref info,2)); // SPDIT_COMPATDRIVER for this exact owned device.
+            DriverInfo selected=new DriverInfo(); bool found=false;
+            for(uint index=0;;index++)
+            {
+                DriverInfo candidate=new DriverInfo(); candidate.size=(uint)Marshal.SizeOf(typeof(DriverInfo));
+                if(!SetupDiEnumDriverInfoW(devices,ref info,2,index,ref candidate))
+                { int error=Marshal.GetLastWin32Error(); if(error==259) break; throw new Win32Exception(error); }
+                if(!found || candidate.version>selected.version) { selected=candidate; found=true; }
+            }
+            if(!found) throw new InvalidOperationException("driver-candidate-unavailable");
+            return selected;
+        }
+        public static string InspectPublishedDriver(string publishedInf)
+        {
+            DeviceInfo info; IntPtr devices=OpenOwned(out info);
+            try { DriverInfo selected=SelectPublishedDriver(devices,ref info,publishedInf);
+                return String.Format("{0}.{1}.{2}.{3}",selected.version>>48,(selected.version>>32)&65535,(selected.version>>16)&65535,selected.version&65535); }
+            finally { SetupDiDestroyDeviceInfoList(devices); }
+        }
+        public static bool Install(string publishedInf)
+        {
+            DeviceInfo info; IntPtr devices=OpenOwned(out info);
+            try {
+                DriverInfo selected=SelectPublishedDriver(devices,ref info,publishedInf);
+                Check(SetupDiSetSelectedDriverW(devices,ref info,ref selected));
+                bool reboot; Check(InstallSelectedDevice(IntPtr.Zero,devices,ref info,ref selected,2,out reboot)); return reboot;
+            }
             finally { SetupDiDestroyDeviceInfoList(devices); }
         }
         static void Change(uint change)

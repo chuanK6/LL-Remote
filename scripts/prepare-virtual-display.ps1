@@ -73,3 +73,52 @@ foreach($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')){
     VerifyHash $file $manifest.files.PSObject.Properties[$name].Value
 }
 @{version=$manifest.version;preparedFiles=3;archiveCacheReused=$cacheReused;archiveHashVerified=$true;fileHashesVerified=$true;signatureAndCatalogMembershipVerified=$true;driverInstalled=$false;systemChanged=$false} | ConvertTo-Json -Depth 4
+
+# Windows 10 uses the separately pinned signed compatibility input. Only driver
+# files are included; the upstream companion application is never distributed.
+$legacyManifest=[IO.File]::ReadAllText([IO.Path]::Combine($componentRoot,'virtual-display-win10-package.json')) | ConvertFrom-Json
+$legacyOfficial='https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip'
+if($legacyManifest.schema -ne 1 -or $legacyManifest.version -ne '24.12.24' -or $legacyManifest.asset -ne $legacyOfficial -or
+    $legacyManifest.assetBytes -ne 134079 -or $legacyManifest.assetSha256 -ne 'f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4'){throw 'virtual-display-manifest-invalid'}
+$legacyArchive=[IO.Path]::Combine($cache,'Signed-Driver-v24.12.24-x64.zip')
+$legacyExtracted=[IO.Path]::Combine($cache,'verified-package-24.12.24')
+$legacyDestination=[IO.Path]::Combine($destination,'Windows10')
+foreach($directory in @($legacyExtracted,$legacyDestination)){NoReparse $directory}
+$legacyCacheReused=[IO.File]::Exists($legacyArchive)
+if(-not $legacyCacheReused){
+    $temporary=$legacyArchive+'.download'
+    NoReparse $temporary
+    Invoke-WebRequest -UseBasicParsing -Uri $legacyOfficial -OutFile $temporary
+    VerifyHash $temporary $legacyManifest.assetSha256
+    if((Get-Item -LiteralPath $temporary).Length -ne $legacyManifest.assetBytes){throw 'virtual-display-archive-size-mismatch'}
+    [IO.File]::Move($temporary,$legacyArchive)
+}
+VerifyHash $legacyArchive $legacyManifest.assetSha256
+if((Get-Item -LiteralPath $legacyArchive).Length -ne $legacyManifest.assetBytes){throw 'virtual-display-archive-size-mismatch'}
+[IO.Directory]::CreateDirectory($legacyExtracted) | Out-Null
+$legacyZip=[IO.Compression.ZipFile]::OpenRead($legacyArchive)
+try{
+    foreach($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')){
+        $entries=@($legacyZip.Entries | Where-Object {$_.FullName -ieq $name})
+        if($entries.Count -ne 1){throw 'virtual-display-archive-layout-invalid'}
+        $file=[IO.Path]::Combine($legacyExtracted,$name)
+        NoReparse $file
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],$file,$true)
+        VerifyHash $file $legacyManifest.files.PSObject.Properties[$name].Value
+    }
+}finally{$legacyZip.Dispose()}
+foreach($name in @('MttVDD.cat','MttVDD.dll')){
+    $signature=Get-AuthenticodeSignature -LiteralPath ([IO.Path]::Combine($legacyExtracted,$name))
+    if($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $legacyManifest.signerThumbprint){throw 'virtual-display-input-signature-invalid'}
+}
+$catalog=[IO.Path]::Combine($legacyExtracted,'MttVDD.cat')
+[LLRemote.VirtualDisplayDevice]::VerifyCatalogMember($catalog,[IO.Path]::Combine($legacyExtracted,'MttVDD.inf'))
+[LLRemote.VirtualDisplayDevice]::VerifyCatalogMember($catalog,[IO.Path]::Combine($legacyExtracted,'MttVDD.dll'))
+[IO.Directory]::CreateDirectory($legacyDestination) | Out-Null
+foreach($name in @('MttVDD.inf','MttVDD.cat','MttVDD.dll')){
+    $file=[IO.Path]::Combine($legacyDestination,$name)
+    NoReparse $file
+    [IO.File]::Copy([IO.Path]::Combine($legacyExtracted,$name),$file,$true)
+    VerifyHash $file $legacyManifest.files.PSObject.Properties[$name].Value
+}
+@{version=$legacyManifest.version;preparedFiles=3;archiveCacheReused=$legacyCacheReused;archiveHashVerified=$true;fileHashesVerified=$true;signatureAndCatalogMembershipVerified=$true;driverInstalled=$false;systemChanged=$false} | ConvertTo-Json -Depth 4

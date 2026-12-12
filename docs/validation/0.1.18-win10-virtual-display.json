@@ -1,0 +1,100 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "scope": "Integrated Windows 10 signed-driver compatibility candidate; public GitHub attachments unchanged.",
+  "userReport": {
+    "code": "monitor-not-ready",
+    "phase": "identify-monitor",
+    "hresult": "0x80131509",
+    "host": "Remote desktop",
+    "windows": "Windows 10; exact build not supplied",
+    "gpu": "NVIDIA RTX 4060 Ti",
+    "restarted": true,
+    "alsoFailsWithPhysicalMonitorOn": true
+  },
+  "upstreamEvidence": {
+    "repository": "https://github.com/VirtualDrivers/Virtual-Display-Driver",
+    "license": "MIT",
+    "release26123": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/26.12.3",
+    "relatedIssue": "https://github.com/VirtualDrivers/Virtual-Display-Driver/issues/355",
+    "observedReports": "December 3 and December 9, 2026 comments report Windows 10 with the IddCx 1.11 update installed but no virtual display after restart; prior signed releases work for those reporters.",
+    "limits": "Matching upstream symptoms do not establish the affected host's root cause. The maintainer's separate excessive-mode reproduction does not by itself explain LL's four configured modes."
+  },
+  "integration": {
+    "windows10": "Build17134 through21999 selects official signed24.12.24, driver11.30.4.434, from VirtualDisplayDriver/Windows10.",
+    "windows11": "Build22000 and newer retains26.12.3.",
+    "userInterface": "One default-off LLRemote option; no separate installer application or driver management UI.",
+    "driverBinary": "Use upstream signed INF/CAT/DLL without recompiling or modifying them.",
+    "hostManagement": "Rust invokes LL's PowerShell/C# helper; SetupAPI manages only ROOT\\LLREMOTE_VIRTUALDISPLAY\\0000; Windows IDD provides the screen; Sunshine captures the exact validated output.",
+    "existingInstallation": "Preserve original layout and LL's registry/configuration, then explicitly bind the chosen published INF to the exact owned device with DI_ENUMSINGLEINF and a selected driver record. Do not let Windows choose a newer driver by rank.",
+    "failure": "Keep failed compatibility-switch state and exact previous binding, permit explicit OFF and retry, retain old owned-INF hashes/ownership, and reject later user configuration changes.",
+    "diagnostics": "Persist numeric PnP status/problem/NTSTATUS, actual Windows build and selected known release alongside the existing bounded phase/code; human-readable error includes actionable numeric device state."
+  },
+  "compatibilityInput": {
+    "manifest": "component-tools/virtual-display-win10-package.json",
+    "officialAsset": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip",
+    "archiveBytes": 134079,
+    "archiveSha256": "f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4",
+    "upstreamAssetDigest": null,
+    "signer": "SignPath Foundation",
+    "signerThumbprint": "3cf8cf26d8ba266c3a483ab7d26d4a818e317d76",
+    "individualHashesAndCatalogMembershipVerified": true,
+    "driverFilesPrepared": 3
+  },
+  "validation": {
+    "rustVirtualDisplayTestsPassed": 13,
+    "mockedCompatibilityStateTestsPassed": 20,
+    "mockedMonitorOffStateTestsPassed": 10,
+    "bothPinnedPackagesHashSignatureAndCatalogMembership": "Passed using scripts/prepare-virtual-display.ps1; no driver installed.",
+    "nativeReadOnlySelectedInfCheck": {
+      "passed": true,
+      "version": "26.12.3.103",
+      "deviceProblemCode": 22,
+      "meaning": "Existing local owned device is intentionally disabled; the new single-INF compatibility enumeration resolves its exact published driver.",
+      "systemChanged": false
+    },
+    "topologyStructuralBaseline": "67 passed in the preceding monitor-off change; VirtualDisplayTopology.cs is unchanged in this candidate.",
+    "windowsReleaseBuild": "Passed: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json; finished in3m12s.",
+    "thisTaskChangedInstalledDriverOrLiveTopology": false,
+    "bundle": {
+      "checkedNativeBinaries": 140,
+      "resourceFilesCompared": 1609,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "cleanData": true,
+      "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data"
+    }
+  },
+  "remainingAcceptance": [
+    "The affected Windows 10/RTX4060Ti host must create its virtual monitor with the compatibility candidate, then validate Sunshine/Moonlight capture while the physical monitor is off.",
+    "Mocked migration tests and local read-only checks do not validate real older-driver installation, rebind, Windows10 compatibility or two-machine streaming."
+  ],
+  "developmentRollback": {
+    "branch": "feature/virtual-display",
+    "baselineCommit": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+    "previousProgramPreserved": "release/LLRemote-Portable-x64-0.1.17",
+    "ignoredUserDataPreserved": true
+  },
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.18",
+    "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+    "status": "Windows 10 compatibility candidate delivered locally; temporary delivery cleaned.",
+    "mainExecutableSha256": "4eec70e3165e3d36ff31166a6b72dac638e3bd4970e75c954d7ecd4f3d0cca1f",
+    "publicAssetsUpdated": false,
+    "archiveValidationRecord": "The archive contains checks completed before archive creation; the workspace receipt records final archive verification and local synchronization.",
+    "zipSha256": "b1020a262a37154011040e11f1e0e88687007fcc49e60536f94f132208850985",
+    "zipBytes": 183070623,
+    "archiveFilesVerifiedByCRCAndSHA256": 1647,
+    "localProgramFilesVerifiedAfterSync": 1647,
+    "preservedLocalFiles": 428,
+    "preservedLocalHashesUnchanged": true,
+    "original017FilesVerifiedUnchanged": 2052,
+    "dataAndPairingPreserved": true,
+    "cleanDataInArchive": true,
+    "temporaryDeliveryCleaned": true,
+    "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+    "baselineEvidence": ".work/virtual-display-evaluation/win10-local-baseline.json"
+  }
+}

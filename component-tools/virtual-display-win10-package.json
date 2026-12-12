@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "version": "24.12.24",
+  "driverVersion": "11.30.4.434",
+  "purpose": "Signed Windows 10 compatibility input; selected internally by LLRemote.",
+  "release": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/24.12.24",
+  "asset": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip",
+  "assetBytes": 134079,
+  "assetSha256": "f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4",
+  "signerThumbprint": "3cf8cf26d8ba266c3a483ab7d26d4a818e317d76",
+  "files": {
+    "MttVDD.inf": "550d211fe481e74dfe3f9d724ed78be48b3a9113405965d683d9373e8d672f5d",
+    "MttVDD.cat": "08a0093fc9b2e32b287a6f8a77ca4de0a31830d29fc33d2b13a918dc859468f6",
+    "MttVDD.dll": "c9ca837f57a98fbd43bc416a7f535a95843626e7759eaf85cf0cd7ce334dbb05"
+  }
+}
