@@ -8,6 +8,7 @@ import PageHeading from '../components/PageHeading.vue'
 import SettingRow from '../components/SettingRow.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 import ShortcutSettings from '../components/ShortcutSettings.vue'
+import VirtualDisplaySettings from '../components/VirtualDisplaySettings.vue'
 
 const app = useAppStore()
 const router = useRouter()
@@ -37,6 +38,7 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow label="保持显示器常亮" detail="临时关闭 Windows 的空闲和锁屏显示超时。关闭此项或完全退出时恢复。远控时请在被控电脑开启。">
       <ToggleSwitch :model-value="app.snapshot.preferences.keepDisplayAwake" label="保持显示器常亮" :disabled="!native || app.loading" @update:model-value="save('keepDisplayAwake', $event)"/>
     </SettingRow>
+    <VirtualDisplaySettings />
   </section>
   <ShortcutSettings />
   <section class="page-section">

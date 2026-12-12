@@ -1,0 +1,112 @@
+use super::*;
+
+impl Runtime {
+    async fn require_virtual_display_idle(&self, recovering: bool) -> Result<()> {
+        if self.exiting.load(Ordering::SeqCst) || self.gate.available_permits() == 0
+            || self.store()?.preferences.accept_control
+            || self.nat.cached_account().await.server_running
+            || (!recovering && self.direct_acceptance.lock().await.is_some())
+            || self.sunshine.running().await
+            || self.sunshine.incoming_control().await.count > 0
+        {
+            return Err(AppError::new(ErrorCode::Busy, "请先断开远控、关闭本机接受控制并停止 Sunshine，再调整虚拟显示器。"));
+        }
+        self.require_no_role_pause().await
+    }
+    async fn emit_virtual_display_snapshot(&self) {
+        if let Ok(snapshot) = self.snapshot().await {
+            let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
+        }
+    }
+    pub async fn set_virtual_display(&self, options: VirtualDisplayOptions) -> Result<AppSnapshot> {
+        options.validate()?;
+        let _guard = self.administrative_lock.lock().await;
+        self.require_virtual_display_idle(!options.enabled).await?;
+        if options.enabled && self.sunshine.external {
+            return Err(AppError::new(ErrorCode::Busy, "虚拟显示器需要 LL 管理的 Sunshine。请关闭“复用已有环境”并重新启动 LL。"));
+        }
+        if options.enabled && !self.store()?.preferences.prevent_sleep {
+            return Err(AppError::new(ErrorCode::InvalidInput, "请先开启“防止电脑自动休眠”，让虚拟显示器在实体屏熄屏后继续工作。"));
+        }
+        if !options.enabled {
+            self.stop_annotation_host().await?;
+            self.sunshine.restore_direct_firewall().await?;
+        }
+        let result = async {
+            let mut display = self.virtual_display.lock().await;
+            let _ = display.initialize().await;
+            let mut installed_now = false;
+            if options.enabled {
+                display.refresh_driver().await?;
+                if display.status.recovery_pending { display.release(true).await?; }
+                if !display.status.driver_installed {
+                    display.driver_action("install").await?;
+                    installed_now = true;
+                }
+                display.require_available()?;
+            } else {
+                display.release(true).await?;
+            }
+            let saved = {
+                let mut store = self.store()?;
+                let previous = store.preferences.clone();
+                store.preferences.virtual_display = options.enabled;
+                store.preferences.virtual_display_width = options.width;
+                store.preferences.virtual_display_height = options.height;
+                store.preferences.virtual_display_refresh_rate = options.refresh_rate;
+                let saved = store.save_preferences();
+                if saved.is_err() { store.preferences = previous; }
+                saved
+            };
+            if let Err(error) = saved {
+                if installed_now {
+                    if let Err(cleanup) = display.driver_action("remove").await {
+                        return Err(AppError::new(ErrorCode::SystemFailed, format!("{} {}", error.message, cleanup.message)));
+                    }
+                }
+                return Err(error);
+            }
+            display.set_options(&options);
+            display.retry();
+            Ok(())
+        }.await;
+        if let Err(error) = result {
+            self.virtual_display.lock().await.note_error(&error);
+            self.emit_virtual_display_snapshot().await;
+            return Err(error);
+        }
+        if !options.enabled { *self.direct_acceptance.lock().await = None; }
+        self.snapshot().await
+    }
+    pub(super) async fn prepare_host_virtual_display(&self) -> Result<bool> {
+        let options = VirtualDisplayOptions::from_preferences(&self.store()?.preferences);
+        if !options.enabled { return Ok(false); }
+        let mut display = self.virtual_display.lock().await;
+        display.initialize().await?;
+        if display.status.active {
+            if display.status.error.is_none() && self.sunshine.running().await { return Ok(false); }
+            return Err(AppError::new(ErrorCode::Busy, "上次虚拟显示器使用尚未结束，请先关闭虚拟显示器再重新开启。"));
+        }
+        if self.sunshine.external || self.sunshine.running().await {
+            return Err(AppError::new(ErrorCode::Busy, "请先停止 Sunshine；虚拟显示器仅由 LL 启动的 Sunshine 使用。"));
+        }
+        let output = match display.prepare(&options).await {
+            Ok(output) => output,
+            Err(error) => { display.note_error(&error); return Err(error); }
+        };
+        if let Err(error) = self.sunshine.set_stream_output(Some(output)) {
+            display.release(true).await?;
+            return Err(error);
+        }
+        Ok(true)
+    }
+    pub(super) async fn restore_host_virtual_display(&self, explicit_restore: bool) -> Result<()> {
+        let mut display = self.virtual_display.lock().await;
+        if !explicit_restore && !display.status.active && !display.status.recovery_pending { return Ok(()); }
+        if self.sunshine.running().await {
+            return Err(AppError::new(ErrorCode::Busy, "Sunshine 仍在运行，已保留虚拟屏。请先停止服务再恢复原屏幕。"));
+        }
+        display.release(explicit_restore).await?;
+        self.sunshine.set_stream_output(None)
+    }
+}

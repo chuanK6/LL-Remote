@@ -11,6 +11,9 @@ root = Path(args.root).resolve()
 engines = root / 'engines'
 windows = Path(os.environ.get('WINDIR', 'C:/Windows'))
 directories = [root, engines / 'Moonlight', engines / 'Sunshine', engines / 'Jiaoyuelian']
+virtual_driver = root / 'component-tools/VirtualDisplayDriver'
+if virtual_driver.exists():
+    directories.append(virtual_driver)
 runtime = root / 'runtimes' / 'WebView2'
 missing = []
 private_extensions = {'.pem','.key','.p12','.pfx','.log','.ini'}
@@ -84,11 +87,29 @@ for component in ['moonlight', 'sunshine', 'jiaoyuelian']:
     if not executable.is_file() or hashlib.sha256(executable.read_bytes()).hexdigest().lower() != entry['sha256'].lower():
         missing.append({'component': component, 'error': 'Pinned executable hash mismatch'})
 compared = 0
+virtual_manifest = root / 'component-tools/virtual-display-package.json'
+if virtual_manifest.exists():
+    virtual_pin = json.loads(virtual_manifest.read_text(encoding='utf-8-sig'))
+    for name, expected_hash in virtual_pin['files'].items():
+        packaged = virtual_driver / name
+        if not packaged.is_file() or hashlib.sha256(packaged.read_bytes()).hexdigest().lower() != expected_hash.lower():
+            missing.append({'resource': 'component-tools/VirtualDisplayDriver/' + name, 'error': 'Pinned virtual display package mismatch'})
+    for relative in ['component-tools/ConfigureVirtualDisplay.ps1', 'component-tools/VirtualDisplayDevice.cs',
+                     'component-tools/VirtualDisplayTopology.cs', 'notices/VirtualDisplayDriver-LICENSE.txt']:
+        if not (root / relative).is_file():
+            missing.append({'resource': relative, 'error': 'Virtual display integration resource missing'})
 nsis_marker_accepted = False
 if args.reference:
     reference = Path(args.reference).resolve()
     pairs = [(reference / 'src-tauri/target/release/LLRemote.exe', root / 'LLRemote.exe'),
              (reference / 'LLRemote.EngineHost.exe', root / 'LLRemote.EngineHost.exe')]
+    if virtual_manifest.exists():
+        pairs.extend((reference / relative, root / relative) for relative in [
+            'component-tools/ConfigureVirtualDisplay.ps1', 'component-tools/VirtualDisplayDevice.cs',
+            'component-tools/VirtualDisplayTopology.cs', 'component-tools/virtual-display-package.json',
+            'notices/VirtualDisplayDriver-LICENSE.txt'])
+        pairs.extend((reference / 'component-tools/VirtualDisplayDriver' / name, virtual_driver / name)
+                     for name in virtual_pin['files'])
     for source, target in [(reference / 'engines', engines),
                            (reference / 'runtimes/VC/x64', root)]:
         pairs.extend((path, target / path.relative_to(source)) for path in source.rglob('*') if path.is_file() and not (source == reference / 'engines' and private_engine_file(path, source)))

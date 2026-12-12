@@ -227,6 +227,10 @@ pub enum SessionPatch {
 pub struct Preferences {
     pub prevent_sleep: bool,
     pub keep_display_awake: bool,
+    pub virtual_display: bool,
+    pub virtual_display_width: u32,
+    pub virtual_display_height: u32,
+    pub virtual_display_refresh_rate: u32,
     pub shortcuts: crate::shortcuts::Shortcuts,
     pub autostart: bool,
     // Existing explicit choices remain persisted; fresh installs close to tray.
@@ -252,6 +256,10 @@ impl Default for Preferences {
         Self {
             prevent_sleep: true,
             keep_display_awake: false,
+            virtual_display: false,
+            virtual_display_width: 1920,
+            virtual_display_height: 1080,
+            virtual_display_refresh_rate: 60,
             shortcuts: crate::shortcuts::Shortcuts::default(),
             autostart: false,
             keep_running_in_tray_on_close: true,
@@ -612,6 +620,7 @@ pub struct AppSnapshot {
     pub sunshine: SunshineStatus,
     pub direct_acceptance: Option<DirectAcceptanceStatus>,
     pub annotation_host: AnnotationHostStatus,
+    pub virtual_display: VirtualDisplayStatus,
     pub session: SessionSnapshot,
     pub components: Vec<ComponentStatus>,
     pub power_status: String,
@@ -623,6 +632,61 @@ pub struct AppSnapshot {
 pub enum DirectAccess {
     Lan,
     Internet,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualDisplayOptions {
+    pub enabled: bool,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_rate: u32,
+}
+impl VirtualDisplayOptions {
+    pub fn validate(&self) -> Result<()> {
+        if ![(1920, 1080), (2560, 1440)].contains(&(self.width, self.height))
+            || ![30, 60].contains(&self.refresh_rate)
+        {
+            return Err(AppError::new(ErrorCode::InvalidInput, "虚拟显示器支持 1080p / 1440p 和 30 / 60 Hz。"));
+        }
+        Ok(())
+    }
+    pub fn from_preferences(preferences: &Preferences) -> Self {
+        Self {
+            enabled: preferences.virtual_display,
+            width: preferences.virtual_display_width,
+            height: preferences.virtual_display_height,
+            refresh_rate: preferences.virtual_display_refresh_rate,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualDisplayStatus {
+    pub driver_installed: bool,
+    pub driver_managed: bool,
+    pub active: bool,
+    pub recovery_pending: bool,
+    pub status: String,
+    pub error: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_rate: u32,
+}
+impl Default for VirtualDisplayStatus {
+    fn default() -> Self {
+        Self {
+            driver_installed: false,
+            driver_managed: false,
+            active: false,
+            recovery_pending: false,
+            status: "尚未检查".into(),
+            error: None,
+            width: 1920,
+            height: 1080,
+            refresh_rate: 60,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

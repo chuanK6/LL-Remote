@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Moonlight | v6.2.0 + LL 管理扩展 | GPLv3；`Moonlight-GPLv3.txt`，随包 `sources/Moonlight-v6.2.0-LLRemote.zip` |
 | Sunshine | v2026.914.233613 | GPLv3；`Sunshine-GPLv3.txt`，随包 `sources/Sunshine-v2026.914.233613.zip` |
+| Virtual Display Driver（可选） | 26.12.3 x64 | MIT；`VirtualDisplayDriver-LICENSE.txt`；源码 https://github.com/VirtualDrivers/Virtual-Display-Driver/tree/26.12.3 。随包签名驱动由用户明确安装，输入及哈希见 `component-tools/virtual-display-package.json` |
 | 皎月连 | natpierce-win-v1.06 | 专有软件；官网 https://www.natpierce.cn/ ，本机开发产物不得被视为供应商的公开再分发授权 |
 | Qt | 6.12.0 | Moonlight 原 Qt 内核，GPL/LGPL；保留 SDK 随附许可，源码 https://download.qt.io/archive/qt/6.12/6.12.0/ |
 | Microsoft WebView2 | Fixed Runtime 157.0.4341.60 x64 | 微软 WebView2 分发条款；下载来源 https://developer.microsoft.com/en-us/microsoft-edge/webview2 |

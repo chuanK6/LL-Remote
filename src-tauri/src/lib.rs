@@ -15,6 +15,7 @@ mod signin_status;
 mod storage;
 mod sunshine_service;
 mod updates;
+mod virtual_display;
 #[cfg(test)]
 mod tests;
 
@@ -107,6 +108,7 @@ pub fn run() {
             commands::confirm_sunshine_pin,
             commands::save_sunshine_settings,
             commands::save_preferences,
+            commands::set_virtual_display,
             commands::save_shortcuts,
             commands::trigger_shortcut,
             commands::edit_device,

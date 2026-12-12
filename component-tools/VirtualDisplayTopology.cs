@@ -1,0 +1,523 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace LLRemote
+{
+    // No persisted Windows display database is changed. The Rust journal owns
+    // the original/applied snapshots; this helper only changes a live topology.
+    public static class VirtualDisplayTopology
+    {
+        private const uint QdcAllPaths = 1, QdcActivePaths = 2;
+        private const uint PathActive = 1, InvalidMode = 0xffffffff;
+        private const uint SdcUseSupplied = 0x20, SdcValidate = 0x40,
+            SdcApply = 0x80, SdcAllowChanges = 0x400;
+        private const int MaxPaths = 64, MaxModes = 256, MaxSnapshot = 131072;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Luid { public uint Low; public int High; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rational { public uint Numerator, Denominator; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Point { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Size { public uint Width, Height; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SourceMode { public uint Width, Height, PixelFormat; public Point Position; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct VideoSignal
+        {
+            public ulong PixelRate;
+            public Rational HSync, VSync;
+            public Size Active, Total;
+            public uint Additional, ScanLine;
+        }
+        [StructLayout(LayoutKind.Explicit, Size = 48)]
+        private struct ModeUnion
+        {
+            [FieldOffset(0)] public SourceMode Source;
+            [FieldOffset(0)] public VideoSignal Target;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Mode { public uint Type, Id; public Luid Adapter; public ModeUnion Info; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PathSource { public Luid Adapter; public uint Id, ModeIndex, Status; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PathTarget
+        {
+            public Luid Adapter;
+            public uint Id, ModeIndex, Technology, Rotation, Scaling;
+            public Rational Refresh;
+            public uint ScanLine;
+            [MarshalAs(UnmanagedType.Bool)] public bool Available;
+            public uint Status;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DisplayPath { public PathSource Source; public PathTarget Target; public uint Flags; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DeviceHeader { public uint Type, Size; public Luid Adapter; public uint Id; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct TargetName
+        {
+            public DeviceHeader Header;
+            public uint Flags, Technology;
+            public ushort EdidManufacturer, EdidProduct;
+            public uint Connector;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string FriendlyName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DevicePath;
+        }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SourceName
+        {
+            public DeviceHeader Header;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string GdiName;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+        [DllImport("user32.dll")]
+        private static extern int QueryDisplayConfig(uint flags, ref uint pathCount,
+            [Out] DisplayPath[] paths, ref uint modeCount, [Out] Mode[] modes, IntPtr topology);
+        [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+        private static extern int GetTargetName(ref TargetName request);
+        [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+        private static extern int GetSourceName(ref SourceName request);
+        [DllImport("user32.dll")]
+        private static extern int SetDisplayConfig(uint pathCount, [In] DisplayPath[] paths,
+            uint modeCount, [In] Mode[] modes, uint flags);
+
+        public sealed class Layout
+        {
+            public int schema, pathCount, modeCount;
+            public string pathBytes, modeBytes;
+            public string[] targetIdentities, semantic;
+        }
+
+        private sealed class NativeLayout
+        {
+            public DisplayPath[] Paths;
+            public Mode[] Modes;
+            public string[] Identities;
+        }
+        private sealed class DisplayFailure : Exception
+        {
+            public readonly string Code;
+            public readonly int Native;
+            public DisplayFailure(string code, int native) { Code = code; Native = native; }
+        }
+
+        private static JavaScriptSerializer Serializer()
+        {
+            return new JavaScriptSerializer { MaxJsonLength = MaxSnapshot, RecursionLimit = 16 };
+        }
+        private static string Json(object value) { return Serializer().Serialize(value); }
+        private static void Check(int result, string code)
+        {
+            if (result != 0) throw new DisplayFailure(code, result);
+        }
+        private static string AdapterKey(Luid adapter)
+        {
+            return adapter.High.ToString("X8", CultureInfo.InvariantCulture) +
+                adapter.Low.ToString("X8", CultureInfo.InvariantCulture);
+        }
+        private static string SourceKey(PathSource source)
+        {
+            return AdapterKey(source.Adapter) + ":" + source.Id.ToString(CultureInfo.InvariantCulture);
+        }
+        private static string CanonicalInstance(string value)
+        {
+            if (String.IsNullOrEmpty(value) || value.Length > 512 || value.IndexOf('\0') >= 0)
+                throw new DisplayFailure("monitor-identity-invalid", 0);
+            string normalized = value.Trim();
+            if (normalized.StartsWith(@"\\?\", StringComparison.Ordinal)) normalized = normalized.Substring(4);
+            int interfaceSuffix = normalized.LastIndexOf("#{", StringComparison.Ordinal);
+            if (interfaceSuffix >= 0) normalized = normalized.Substring(0, interfaceSuffix);
+            normalized = normalized.Replace('#', '\\').ToUpperInvariant();
+            if (!normalized.StartsWith(@"DISPLAY\", StringComparison.Ordinal) ||
+                normalized.Split('\\').Length != 3 || normalized.IndexOfAny(new char[] { '\r', '\n', '"' }) >= 0)
+                throw new DisplayFailure("monitor-identity-invalid", 0);
+            return normalized;
+        }
+        private static string TargetIdentity(DisplayPath path)
+        {
+            TargetName request = new TargetName();
+            request.Header.Type = 2;
+            request.Header.Size = (uint)Marshal.SizeOf(typeof(TargetName));
+            request.Header.Adapter = path.Target.Adapter;
+            request.Header.Id = path.Target.Id;
+            Check(GetTargetName(ref request), "monitor-query-failed");
+            return CanonicalInstance(request.DevicePath);
+        }
+        private static string OutputName(DisplayPath path)
+        {
+            SourceName request = new SourceName();
+            request.Header.Type = 1;
+            request.Header.Size = (uint)Marshal.SizeOf(typeof(SourceName));
+            request.Header.Adapter = path.Source.Adapter;
+            request.Header.Id = path.Source.Id;
+            Check(GetSourceName(ref request), "output-query-failed");
+            if (String.IsNullOrEmpty(request.GdiName) || !request.GdiName.StartsWith(@"\\.\DISPLAY", StringComparison.OrdinalIgnoreCase))
+                throw new DisplayFailure("output-name-invalid", 0);
+            return request.GdiName;
+        }
+        private static NativeLayout Query(uint flags)
+        {
+            // A hotplug can grow the arrays between the size query and read.
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                uint pathCount, modeCount;
+                Check(GetDisplayConfigBufferSizes(flags, out pathCount, out modeCount), "display-query-failed");
+                if (pathCount > MaxPaths || modeCount > MaxModes) throw new DisplayFailure("display-count-invalid", 0);
+                DisplayPath[] paths = new DisplayPath[pathCount];
+                Mode[] modes = new Mode[modeCount];
+                int result = QueryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+                if (result == 122) continue;
+                Check(result, "display-query-failed");
+                Array.Resize(ref paths, (int)pathCount);
+                Array.Resize(ref modes, (int)modeCount);
+                string[] identities = new string[pathCount];
+                for (int i = 0; i < paths.Length; i++)
+                {
+                    try { identities[i] = TargetIdentity(paths[i]); }
+                    catch (DisplayFailure) { if (flags == QdcActivePaths) throw; identities[i] = null; }
+                }
+                return new NativeLayout { Paths = paths, Modes = modes, Identities = identities };
+            }
+            throw new DisplayFailure("display-query-changed", 122);
+        }
+        private static byte[] Bytes<T>(T[] values) where T : struct
+        {
+            int size = Marshal.SizeOf(typeof(T));
+            byte[] bytes = new byte[checked(size * values.Length)];
+            IntPtr memory = Marshal.AllocHGlobal(size);
+            try
+            {
+                for (int i = 0; i < values.Length; i++)
+                {
+                    Marshal.StructureToPtr(values[i], memory, false);
+                    Marshal.Copy(memory, bytes, i * size, size);
+                }
+            }
+            finally { Marshal.FreeHGlobal(memory); }
+            return bytes;
+        }
+        private static T[] Structures<T>(string encoded, int count) where T : struct
+        {
+            byte[] bytes = Convert.FromBase64String(encoded ?? "");
+            int size = Marshal.SizeOf(typeof(T));
+            if (bytes.Length != checked(count * size)) throw new DisplayFailure("layout-size-invalid", 0);
+            T[] values = new T[count];
+            IntPtr memory = Marshal.AllocHGlobal(size);
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Marshal.Copy(bytes, i * size, memory, size);
+                    values[i] = (T)Marshal.PtrToStructure(memory, typeof(T));
+                }
+            }
+            finally { Marshal.FreeHGlobal(memory); }
+            return values;
+        }
+        private static SourceMode SourceFor(NativeLayout layout, DisplayPath path)
+        {
+            if (path.Source.ModeIndex == InvalidMode || path.Source.ModeIndex >= layout.Modes.Length)
+                throw new DisplayFailure("layout-mode-invalid", 0);
+            Mode mode = layout.Modes[path.Source.ModeIndex];
+            SourceMode source = mode.Info.Source;
+            if (mode.Type != 1 || mode.Id != path.Source.Id || AdapterKey(mode.Adapter) != AdapterKey(path.Source.Adapter) ||
+                source.Width == 0 || source.Width > 16384 || source.Height == 0 || source.Height > 16384 ||
+                source.PixelFormat < 1 || source.PixelFormat > 5 ||
+                Math.Abs((long)source.Position.X) > 131072 || Math.Abs((long)source.Position.Y) > 131072)
+                throw new DisplayFailure("layout-mode-invalid", 0);
+            return source;
+        }
+        private static uint Gcd(uint a, uint b)
+        {
+            while (b != 0) { uint next = a % b; a = b; b = next; }
+            return a == 0 ? 1 : a;
+        }
+        private static string[] Semantics(NativeLayout layout)
+        {
+            string[] values = new string[layout.Paths.Length];
+            HashSet<string> targets = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < values.Length; i++)
+            {
+                DisplayPath path = layout.Paths[i];
+                if ((path.Flags & PathActive) == 0 || path.Target.Refresh.Denominator == 0 ||
+                    path.Target.Rotation < 1 || path.Target.Rotation > 4 || path.Target.Scaling < 1 || path.Target.Scaling > 128)
+                    throw new DisplayFailure("layout-path-invalid", 0);
+                SourceMode source = SourceFor(layout, path);
+                uint gcd = Gcd(path.Target.Refresh.Numerator, path.Target.Refresh.Denominator);
+                string identity = CanonicalInstance(layout.Identities[i]);
+                if (!targets.Add(identity)) throw new DisplayFailure("layout-target-duplicate", 0);
+                List<string> cloneTargets = new List<string>();
+                for (int j = 0; j < layout.Paths.Length; j++)
+                    if (SourceKey(layout.Paths[j].Source) == SourceKey(path.Source))
+                        cloneTargets.Add(CanonicalInstance(layout.Identities[j]));
+                cloneTargets.Sort(StringComparer.Ordinal);
+                values[i] = String.Join("|", new string[] {
+                    identity, source.Width.ToString(CultureInfo.InvariantCulture),
+                    source.Height.ToString(CultureInfo.InvariantCulture), source.Position.X.ToString(CultureInfo.InvariantCulture),
+                    source.Position.Y.ToString(CultureInfo.InvariantCulture), source.PixelFormat.ToString(CultureInfo.InvariantCulture),
+                    path.Target.Rotation.ToString(CultureInfo.InvariantCulture), path.Target.Scaling.ToString(CultureInfo.InvariantCulture),
+                    (path.Target.Refresh.Numerator / gcd).ToString(CultureInfo.InvariantCulture),
+                    (path.Target.Refresh.Denominator / gcd).ToString(CultureInfo.InvariantCulture),
+                    path.Target.ScanLine.ToString(CultureInfo.InvariantCulture), String.Join(">", cloneTargets.ToArray()) });
+            }
+            Array.Sort(values, StringComparer.Ordinal);
+            return values;
+        }
+        private static bool Same(string[] first, string[] second)
+        {
+            if (first == null || second == null || first.Length != second.Length) return false;
+            for (int i = 0; i < first.Length; i++) if (!String.Equals(first[i], second[i], StringComparison.Ordinal)) return false;
+            return true;
+        }
+        private static string Serialize(NativeLayout native)
+        {
+            return Json(new Layout { schema = 1, pathCount = native.Paths.Length, modeCount = native.Modes.Length,
+                pathBytes = Convert.ToBase64String(Bytes(native.Paths)), modeBytes = Convert.ToBase64String(Bytes(native.Modes)),
+                targetIdentities = native.Identities, semantic = Semantics(native) });
+        }
+        private static NativeLayout Parse(string json)
+        {
+            if (String.IsNullOrEmpty(json) || json.Length > MaxSnapshot) throw new DisplayFailure("layout-invalid", 0);
+            Layout saved = Serializer().Deserialize<Layout>(json);
+            if (saved == null || saved.schema != 1 || saved.pathCount < 1 || saved.pathCount > MaxPaths ||
+                saved.modeCount < 1 || saved.modeCount > MaxModes || saved.targetIdentities == null ||
+                saved.targetIdentities.Length != saved.pathCount || saved.semantic == null || saved.semantic.Length != saved.pathCount)
+                throw new DisplayFailure("layout-invalid", 0);
+            NativeLayout native = new NativeLayout { Paths = Structures<DisplayPath>(saved.pathBytes, saved.pathCount),
+                Modes = Structures<Mode>(saved.modeBytes, saved.modeCount), Identities = saved.targetIdentities };
+            if (!Same(Semantics(native), saved.semantic)) throw new DisplayFailure("layout-semantic-invalid", 0);
+            return native;
+        }
+        private static void Apply(NativeLayout layout) { Apply(layout, null); }
+        private static void Apply(NativeLayout layout, Action beforeApply)
+        {
+            uint supplied = SdcUseSupplied | SdcAllowChanges;
+            Check(SetDisplayConfig((uint)layout.Paths.Length, layout.Paths, (uint)layout.Modes.Length, layout.Modes,
+                supplied | SdcValidate), "display-validation-failed");
+            if (beforeApply != null) beforeApply();
+            Check(SetDisplayConfig((uint)layout.Paths.Length, layout.Paths, (uint)layout.Modes.Length, layout.Modes,
+                supplied | SdcApply), "display-apply-failed");
+        }
+        private static List<int> Candidates(NativeLayout available, string identity)
+        {
+            List<int> result = new List<int>();
+            for (int i = 0; i < available.Paths.Length; i++)
+                if (available.Paths[i].Target.Available && String.Equals(available.Identities[i], identity, StringComparison.Ordinal))
+                    result.Add(i);
+            return result;
+        }
+        private static NativeLayout Rebind(NativeLayout original, NativeLayout available, string ownIdentity)
+        {
+            // Match monitor identities first. Current LUID/source IDs are chosen
+            // from supported paths, so an adapter restart cannot target a stranger.
+            Dictionary<string, List<int>> groups = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            for (int i = 0; i < original.Paths.Length; i++)
+            {
+                if (String.Equals(original.Identities[i], ownIdentity, StringComparison.Ordinal))
+                    throw new DisplayFailure("original-includes-virtual", 0);
+                string group = SourceKey(original.Paths[i].Source);
+                if (!groups.ContainsKey(group)) groups[group] = new List<int>();
+                groups[group].Add(i);
+            }
+            DisplayPath[] paths = new DisplayPath[original.Paths.Length];
+            List<Mode> modes = new List<Mode>();
+            HashSet<string> usedSources = new HashSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, List<int>> group in groups)
+            {
+                HashSet<string> common = null;
+                Dictionary<int, List<int>> candidates = new Dictionary<int, List<int>>();
+                foreach (int index in group.Value)
+                {
+                    List<int> choices = Candidates(available, original.Identities[index]);
+                    if (choices.Count == 0) throw new DisplayFailure("original-monitor-unavailable", 0);
+                    candidates[index] = choices;
+                    HashSet<string> sourceKeys = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (int choice in choices) sourceKeys.Add(SourceKey(available.Paths[choice].Source));
+                    if (common == null) common = sourceKeys; else common.IntersectWith(sourceKeys);
+                }
+                if (common == null) throw new DisplayFailure("original-path-unavailable", 0);
+                common.ExceptWith(usedSources);
+                string selected = common.Contains(group.Key) ? group.Key : null;
+                if (selected == null)
+                {
+                    List<string> ordered = new List<string>(common); ordered.Sort(StringComparer.Ordinal);
+                    if (ordered.Count > 0) selected = ordered[0];
+                }
+                if (selected == null) throw new DisplayFailure("original-path-unavailable", 0);
+                usedSources.Add(selected);
+                uint modeIndex = (uint)modes.Count;
+                bool addedMode = false;
+                foreach (int index in group.Value)
+                {
+                    int chosen = -1;
+                    foreach (int choice in candidates[index])
+                        if (SourceKey(available.Paths[choice].Source) == selected) { chosen = choice; break; }
+                    if (chosen < 0) throw new DisplayFailure("original-path-unavailable", 0);
+                    DisplayPath path = available.Paths[chosen];
+                    path.Flags = PathActive;
+                    path.Source.ModeIndex = modeIndex;
+                    path.Source.Status = 1;
+                    path.Target.ModeIndex = InvalidMode;
+                    path.Target.Rotation = original.Paths[index].Target.Rotation;
+                    path.Target.Scaling = original.Paths[index].Target.Scaling;
+                    path.Target.Refresh = original.Paths[index].Target.Refresh;
+                    path.Target.ScanLine = original.Paths[index].Target.ScanLine;
+                    paths[index] = path;
+                    if (!addedMode)
+                    {
+                        Mode mode = new Mode { Type = 1, Id = path.Source.Id, Adapter = path.Source.Adapter };
+                        mode.Info.Source = SourceFor(original, original.Paths[index]);
+                        modes.Add(mode); addedMode = true;
+                    }
+                }
+            }
+            return new NativeLayout { Paths = paths, Modes = modes.ToArray(), Identities = original.Identities };
+        }
+
+        public static string Capture() { return Serialize(Query(QdcActivePaths)); }
+
+        public static string GetOutput(string monitorInstance)
+        {
+            string identity = CanonicalInstance(monitorInstance);
+            NativeLayout active = Query(QdcActivePaths);
+            string found = null;
+            for (int i = 0; i < active.Paths.Length; i++)
+            {
+                if (!String.Equals(active.Identities[i], identity, StringComparison.Ordinal)) continue;
+                string output = OutputName(active.Paths[i]);
+                if (found != null && found != output) throw new DisplayFailure("monitor-output-ambiguous", 0);
+                found = output;
+            }
+            return found;
+        }
+
+        public static string Activate(string monitorInstance, int width, int height, int refreshRate)
+        {
+            NativeLayout original = null;
+            bool changed = false;
+            string layout = null;
+            string identity = null;
+            try
+            {
+                identity = CanonicalInstance(monitorInstance);
+                if (width < 640 || width > 7680 || height < 480 || height > 4320 || refreshRate < 24 || refreshRate > 240)
+                    throw new DisplayFailure("virtual-mode-invalid", 0);
+                original = Query(QdcActivePaths);
+                // There must be a known prior physical topology to return to.
+                if (original.Paths.Length == 0) throw new DisplayFailure("original-layout-empty", 0);
+                NativeLayout available = Query(QdcAllPaths);
+                List<int> choices = Candidates(available, identity);
+                if (choices.Count == 0) throw new DisplayFailure("virtual-monitor-unavailable", 0);
+                // Multiple source choices for the same target are normal; prefer
+                // its active path, otherwise use the first supported source path.
+                int chosen = choices[0];
+                foreach (int choice in choices) if ((available.Paths[choice].Flags & PathActive) != 0) { chosen = choice; break; }
+                DisplayPath path = available.Paths[chosen];
+                path.Flags = PathActive;
+                path.Source.ModeIndex = 0;
+                path.Source.Status = 1;
+                path.Target.ModeIndex = InvalidMode;
+                path.Target.Rotation = 1;
+                path.Target.Scaling = 1;
+                path.Target.Refresh = new Rational { Numerator = (uint)refreshRate, Denominator = 1 };
+                path.Target.ScanLine = 1;
+                Mode mode = new Mode { Type = 1, Id = path.Source.Id, Adapter = path.Source.Adapter };
+                mode.Info.Source = new SourceMode { Width = (uint)width, Height = (uint)height, PixelFormat = 4,
+                    Position = new Point { X = 0, Y = 0 } };
+                NativeLayout desired = new NativeLayout { Paths = new DisplayPath[] { path }, Modes = new Mode[] { mode },
+                    Identities = new string[] { identity } };
+                Apply(desired, delegate { changed = true; });
+                NativeLayout applied = Query(QdcActivePaths);
+                layout = Serialize(applied);
+                if (applied.Paths.Length != 1 || applied.Identities[0] != identity)
+                    throw new DisplayFailure("virtual-topology-not-applied", 0);
+                SourceMode actual = SourceFor(applied, applied.Paths[0]);
+                Rational actualRefresh = applied.Paths[0].Target.Refresh;
+                if (actual.Width != width || actual.Height != height || actual.Position.X != 0 || actual.Position.Y != 0 ||
+                    actualRefresh.Denominator == 0 || Math.Abs((double)actualRefresh.Numerator / actualRefresh.Denominator - refreshRate) > 0.1)
+                    throw new DisplayFailure("virtual-mode-not-applied", 0);
+                return Json(new { ok = true, outputName = OutputName(applied.Paths[0]), layout = layout });
+            }
+            catch (Exception error)
+            {
+                bool rollback = !changed;
+                if (changed && original != null)
+                {
+                    // Enabling the driver may already have extended this
+                    // topology. This restores just the Activate step; the
+                    // caller must still restore its pre-enable journal layout.
+                    try { Apply(original); rollback = Same(Semantics(Query(QdcActivePaths)), Semantics(original)); }
+                    catch (Exception) { rollback = false; }
+                }
+                if (!rollback) { try { layout = Capture(); } catch (Exception) { } }
+                DisplayFailure failure = error as DisplayFailure;
+                return Json(new { ok = false, error = failure == null ? "display-operation-failed" : failure.Code,
+                    nativeErrorCode = failure == null ? 0 : failure.Native, rollbackComplete = rollback, layout = layout });
+            }
+        }
+
+        public static string Restore(string originalSnapshot, string appliedSnapshot, string monitorInstance)
+        {
+            return Restore(originalSnapshot, appliedSnapshot, monitorInstance, false);
+        }
+
+        public static string Restore(string originalSnapshot, string appliedSnapshot, string monitorInstance, bool explicitRestore)
+        {
+            try
+            {
+                NativeLayout original = Parse(originalSnapshot);
+                NativeLayout current = Query(QdcActivePaths);
+                if (Same(Semantics(current), Semantics(original))) return Json(new { restored = true, conflict = false });
+                // A process may die before the monitor identity is journalled.
+                // An already original layout needs no virtual identity at all;
+                // explicit rollback can also rebind only the saved original
+                // targets without guessing which new target was our monitor.
+                string identity = String.IsNullOrEmpty(monitorInstance) ? null : CanonicalInstance(monitorInstance);
+                if (!explicitRestore)
+                {
+                    if (String.IsNullOrEmpty(appliedSnapshot))
+                        return Json(new { restored = false, conflict = true, error = "applied-layout-unknown" });
+                    NativeLayout applied = Parse(appliedSnapshot);
+                    if (identity == null)
+                        return Json(new { restored = false, conflict = true, error = "monitor-identity-unknown" });
+                    if (applied.Paths.Length != 1 || applied.Identities[0] != identity)
+                        throw new DisplayFailure("applied-layout-invalid", 0);
+                    if (!Same(Semantics(current), Semantics(applied)))
+                        return Json(new { restored = false, conflict = true, error = "display-layout-changed" });
+                }
+                // No virtual output is disabled until validation and readback
+                // confirm that every original monitor has been restored.
+                Apply(Rebind(original, Query(QdcAllPaths), identity));
+                bool restored = Same(Semantics(Query(QdcActivePaths)), Semantics(original));
+                return Json(new { restored = restored, conflict = false, error = restored ? null : "original-layout-not-applied" });
+            }
+            catch (Exception error)
+            {
+                DisplayFailure failure = error as DisplayFailure;
+                return Json(new { restored = false, conflict = false,
+                    error = failure == null ? "display-operation-failed" : failure.Code,
+                    nativeErrorCode = failure == null ? 0 : failure.Native });
+            }
+        }
+
+        // Structural fixture entry point: validates snapshots without invoking
+        // any Windows display API. Useful for malformed/crash-journal checks.
+        public static bool ValidateSnapshot(string snapshot)
+        {
+            try { Parse(snapshot); return true; } catch (Exception) { return false; }
+        }
+        public static string NativeSizes()
+        {
+            return Json(new { path = Marshal.SizeOf(typeof(DisplayPath)), mode = Marshal.SizeOf(typeof(Mode)),
+                targetName = Marshal.SizeOf(typeof(TargetName)), sourceName = Marshal.SizeOf(typeof(SourceName)) });
+        }
+    }
+}

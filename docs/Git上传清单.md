@@ -4,6 +4,8 @@
 
 本轮整理时，Git 范围包含 **288 个文件，约 3.29 MiB**，最大单文件约 790 KiB。逐文件路径见 [Git 上传文件列表](Git上传文件列表.txt)。该列表是本次快照，新增发布回执后以 Git 实际候选为准。
 
+2026-12-12 虚拟显示器候选新增的 C#／PowerShell 源码、固定包清单、MIT 许可证和评估文档可以上传。`component-tools/VirtualDisplayDriver/` 的签名 INF／CAT／DLL 是本机准备的驱动输入，整个目录由 `.gitignore` 明确排除；克隆后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-virtual-display.ps1` 重建。该脚本只下载／校验固定版本和准备资源，不安装驱动，也不修改显示器或注册表。
+
 ## 1. 应上传到 Git 的内容
 
 | 路径 | 内容与理由 |
@@ -42,6 +44,7 @@ DOCX、截图及源码内的图片有实际设计用途，保留在仓库中。�
 | `.work/` | 临时构建、测试副本、诊断数据和下载缓存 | 脚本重新生成；原始证据留在本机备份 |
 | `engines/` 中实际程序和资源 | 完整第三方内核、DLL、Qt/Web 资源 | 从内核样本准备，再构建 LL 扩展并更新清单 |
 | `runtimes/` 中 DLL、`src-tauri/runtimes/` | 本机准备的 MSVC/历史 WebView2 运行资源 | `prepare-runtime.ps1`；当前应用使用系统 WebView2 |
+| `component-tools/VirtualDisplayDriver/` | 固定版本签名驱动 INF／CAT／DLL，本机安装输入 | `scripts/prepare-virtual-display.ps1` 校验固定 GitHub 包、单文件哈希、签名及目录成员关系 |
 | `third-party/sources/` | 大份上游源码及预编译依赖 | 取得固定 Moonlight 上游与对应依赖，按扩展说明准备 |
 | `release/` | 最终运行目录、ZIP、可能存在用户 Data | 从源码完整构建和打包；交付包单独分发 |
 | 根目录 `LLRemote.EngineHost.exe` | C++ 编译输出 | `node scripts/build-engine-host.mjs` |
@@ -75,6 +78,7 @@ Git 仓库用于保存工程和交接资料，完整桌面打包还需要本机�
 3. 按脚本固定目录准备 Qt 6.12.0 MSVC x64、jom 等本机工具，并创建 `.work` 临时根目录，供内核构建日志使用。
 4. 准备 Moonlight v6.2.0 固定上游及其依赖到 `third-party/sources/moonlight`，以及 Sunshine、皎月连运行资源。`prepare-engines.ps1` 的 `-NativeRoot` 默认是 `E:\kongping`，新环境可以提供自己的资源目录。
 5. 按接手指南依次准备内核、应用 Sunshine UTF-8 清单、构建 x86 宿主和 Moonlight 扩展、准备 MSVC 运行库与对应源码归档。
+   虚拟显示器候选另运行 `scripts/prepare-virtual-display.ps1`；固定输入来自 `component-tools/virtual-display-package.json`，下载缓存只写 `.work/virtual-display-evaluation`。用户通过 LL 设置中的集成开关启用，内部准备随包驱动；`scripts/test-virtual-display-native.ps1` 仅用于源码开发验证，默认输出只读计划，`-Apply` 要求已管理员运行，并在 finally 中恢复／移除本次自己的测试设备，不打入产品包。
 6. 构建 Tauri 主程序、生成便携目录、运行资源校验，再在隔离环境验证运行。当前前端单测已有记录的问题见接手指南，不引用旧版全绿数量。
 
 `prepare-engines.ps1` 不负责下载完整 Moonlight 上游源码；`prepare-sources.py` 主要生成对应源码归档，也不负责补齐 Moonlight 上游。不要在只克隆源码后直接运行打包脚本，并把缺少内核资源误认为项目源码不完整。

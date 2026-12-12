@@ -16,6 +16,7 @@ export interface GeneralPreferences {
   rememberLogin: boolean; autoRetry: boolean; alwaysAcceptControl: boolean; automaticRoleSwitch: boolean; showFloatBall: boolean; reuseExisting: boolean
 }
 export interface Preferences extends GeneralPreferences {
+  virtualDisplay: boolean; virtualDisplayWidth: number; virtualDisplayHeight: number; virtualDisplayRefreshRate: number
   shortcuts: Shortcuts
   acceptControl: boolean
   showPerformanceMonitor: boolean
@@ -81,6 +82,7 @@ export interface AppSnapshot {
   devices: Device[]; history: HistoryEntry[]; sunshine: SunshineStatus; session: SessionSnapshot
   directAcceptance?: DirectAcceptance | null
   annotationHost?: AnnotationHostStatus
+  virtualDisplay?: VirtualDisplayStatus
   components: ComponentStatus[]; powerStatus: string; storageWarning: string | null
 }
 export interface DeviceEdit { deviceId: string; displayName: string; favorite: boolean; note: string; wallpaperPath: string | null; resetWallpaper: boolean }
@@ -99,8 +101,14 @@ export type SessionPatch =
   | { kind: 'audio'; volume: number; muted: boolean; device: string; hostAudio: boolean }
 export interface Diagnostic { name: string; status: string; detail: string }
 
+export interface VirtualDisplayOptions { enabled: boolean; width: number; height: number; refreshRate: number }
+export interface VirtualDisplayStatus {
+  driverInstalled: boolean; driverManaged: boolean; active: boolean; recoveryPending: boolean
+  status: string; error: string | null; width: number; height: number; refreshRate: number
+}
+
 export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', windowAspect: 'stream', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true })
-export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
+export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, virtualDisplay: false, virtualDisplayWidth: 1920, virtualDisplayHeight: 1080, virtualDisplayRefreshRate: 60, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
 export const defaultAnnotation = (): AnnotationState => ({ available: false, toolbarOpen: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
 export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation() })

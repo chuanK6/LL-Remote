@@ -1,0 +1,90 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "scope": "Integrated LLRemote 0.1.18 local candidate. GitHub v0.1.17 assets and tag remain the 2026-12-02 public release.",
+  "userClarification": "Rollback means reverting this feature development if integration is unsuccessful, not a separate feature enable-failure rollback UI. The feature must be inside LLRemote with no independent installer workflow.",
+  "development": {
+    "branch": "feature/virtual-display",
+    "rollbackBaseline": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+    "mainBaselineRetained": true,
+    "sourcePushed": false,
+    "publicAssetsUpdated": false
+  },
+  "changes": [
+    "Settings > Power and screen has one default-off virtual-display switch. First enable internally registers the bundled signed driver; no separate installation/removal/recovery buttons.",
+    "One virtual screen supports 1920x1080 or 2560x1440 at 30/60 Hz. Existing foreign MttVDD devices and global configuration are not adopted or overwritten.",
+    "Host acceptance prepares and selects the exact virtual output before managed Sunshine starts. Main/direct acceptance, role switching and exit release the display after streaming and annotation stop.",
+    "Sunshine capture uses per-process CLI overrides; original Sunshine configuration, account and pairing data are untouched. Annotation uses the same effective output.",
+    "Driver input is pinned 26.12.3. Only the exact LLRemote root device is managed; durable native recovery information and normal screen restoration are internal implementation details.",
+    "The computer must stay awake. During host acceptance the physical displays can temporarily have no picture; the session uses the virtual desktop."
+  ],
+  "validation": {
+    "frontendProductionBuild": "passed for the final0.1.18 integrated-switch source",
+    "targetedVitestCasesPassed": 20,
+    "rustVirtualDisplayCasesPassed": 6,
+    "topologyStructuralCasesPassed": 12,
+    "nativeReadOnlyRustProtocol": "passed using the real PowerShell -File entry and UTF-8 stdin/stdout, without creating session data",
+    "driverPackage": {
+      "version": "26.12.3",
+      "zipBytes": 189381,
+      "zipSha256": "9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066",
+      "catAndDllAuthenticode": "Valid",
+      "catalogMembershipInfAndDll": "verified",
+      "binaryInputPreparation": "passed"
+    },
+    "powerShellProductionEntryChecksPassed": 5,
+    "emptyOutputMockChecksPassed": 2,
+    "nativePlan": {
+      "packageVerified": true,
+      "signatureVerified": true,
+      "conflictingMttVdd": false,
+      "registryConflict": false,
+      "physicalLayoutAvailable": true,
+      "administrator": false,
+      "systemChanged": false
+    },
+    "realDriverInstalled": false,
+    "realDisplayTopologyChanged": false,
+    "desktopBlackScreenAcceptanceTested": false,
+    "windowsReleaseBuild": "passed using node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+    "bundle": {
+      "checkedNativeBinaries": 139,
+      "bundledWebView2Binaries": 0,
+      "webview2Delivery": "system-evergreen",
+      "nestedQtPluginsChecked": true,
+      "pinnedComponentHashesMatch": true,
+      "resourceFilesCompared": 1605,
+      "nsisBundleMarkerAccepted": false,
+      "missingDependencies": 0,
+      "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+    }
+  },
+  "remainingAcceptance": [
+    "Administrator first-enable registration and activation on the affected Windows desktop",
+    "First stream after physical monitor sleep/off, continuous streaming, managed Sunshine capture/encoding, all advertised virtual modes",
+    "Actual multi-monitor/DPI layout restoration and native device removal; structural and simulated tests do not establish those outcomes"
+  ],
+  "delivery": {
+    "directory": "release/LLRemote-Portable-x64-0.1.18",
+    "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+    "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+    "status": "Local0.1.18 delivery completed; public release unchanged",
+    "personalDataPreserved": true,
+    "temporaryPackagingRoot": ".work/package-current",
+    "previousVersionPreserved": "release/LLRemote-Portable-x64-0.1.17",
+    "windowsProductVersion": "0.1.18",
+    "mainExecutableSha256": "42615dee5517f3063ee0dad483e78e245d8e34d4b44bd33fb4736d380469a0d5",
+    "zipSha256": "5422423a84a5de746f0384453162651d0f473f1de3785ff020ea480dc46dc603",
+    "zipBytes": 184400949,
+    "archiveFilesVerifiedByCRCAndSHA256": 1640,
+    "localProgramFilesVerifiedAfterSync": 1640,
+    "preservedLocalFiles": 423,
+    "preservedLocalHashesUnchanged": true,
+    "oldVersionFilesVerifiedUnchanged": 2052,
+    "cleanDataInArchive": true,
+    "temporaryDeliveryCleaned": true,
+    "archiveValidationRecord": "The ZIP contains the pre-archive build checks; this workspace record contains the completed archive and local synchronization receipt."
+  },
+  "userVersionInstruction": "User requested version0.1.18; npm, Tauri, Rust and both lockfiles are synchronized. Existing engine and dependency versions are retained."
+}

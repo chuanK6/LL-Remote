@@ -8,6 +8,8 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 
 2026-12-10 候选源码包含七项悬浮球菜单、单行标注工具栏、后台接受控制和启动升级提示。2026-12-12 仅同步 `main` 源码和文档，上方下载附件及 `v0.1.17` 标签仍为 2026-12-02 公开版。[菜单验证](docs/validation/0.1.17-session-menu.json) · [接入及升级验证](docs/validation/0.1.17-annotation-toolbar-update-check.json) · [收起及笔粗滑块验证](docs/validation/0.1.17-floating-dismiss-width-slider.json)
 
+本机候选版本 **0.1.18**（2026-12-12），包含 12-10 的悬浮菜单、单行标注工具栏／笔粗滑块、后台接入和启动升级提示，以及新集成的虚拟显示器。在 `feature/virtual-display` 开发，尚未推送源码或更新公开下载。检查通过后交付 `release/LLRemote-Portable-x64-0.1.18` 及同名 ZIP／校验文件，本机新版复制原整份 Data／配置／配对，干净分发包 Data 为空；原 0.1.17 完整保留，开发失败可回退现有代码和程序。[候选验证](docs/validation/0.1.18.json) · [驱动集成评估](docs/虚拟显示器集成评估.md)
+
 ## 功能
 
 - 通过皎月连访问同账号设备、识别码或已有连接；支持局域网和公网 IP 直连。
@@ -18,6 +20,8 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 - 收藏、按次连接记录和设备壁纸；同设备的在线详情、历史和收藏共用资料，单张壁纸上限 5 MB。
 - 应用内皎月连签到、服务时长显示、自定义快捷键、关闭到托盘及可选自动切换角色。
 - 防止休眠和保持显示器常亮；关闭常亮或退出时恢复临时调整的 Windows 显示超时。
+
+本机候选在「设置 → 电源与屏幕」增加默认关闭的「虚拟显示器」。首次开启自动准备内置虚拟屏，支持 1080p／1440p、30／60 Hz。接受控制时使用虚拟屏，实体显示器可能暂时没有画面，电脑本身需保持运行；停止接受控制后处理显示恢复。原 Sunshine 配置和配对保留。当前只有定向验证和签名检查，未安装真实驱动、未确认台式机熄屏黑屏已经解决。
 
 ## 使用与升级
 
@@ -49,7 +53,7 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.17 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data
 ```
 
 用户确认、隔离协议/原生测试、构建和包校验分别记录。0.1.17 使用已验收功能代码更新版本后重建，不能宣称与验收的 0.1.16 EXE 字节相同；逐项网络、硬件及多屏测试矩阵仍未提供。

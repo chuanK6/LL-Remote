@@ -68,6 +68,12 @@ pub async fn refresh_state(window: WebviewWindow, runtime: Backend<'_>) -> Resul
     main_only(&window)?;
     runtime.refresh().await
 }
+
+#[tauri::command]
+pub async fn set_virtual_display(window: WebviewWindow, runtime: Backend<'_>, options: VirtualDisplayOptions) -> Result<AppSnapshot> {
+    main_only(&window)?;
+    runtime.set_virtual_display(options).await
+}
 #[tauri::command]
 pub async fn login_jiaoyue(
     window: WebviewWindow,
@@ -387,6 +393,9 @@ pub async fn save_preferences(
         let mut store = runtime.store()?;
         let mut desired = store.preferences.clone();
         preferences.apply(&mut desired);
+        if desired.virtual_display && !desired.prevent_sleep {
+            return Err(AppError::new(ErrorCode::InvalidInput, "请先关闭“虚拟显示器”，再关闭防止电脑自动休眠。"));
+        }
         let previous = &store.preferences;
         let power_changed = previous.prevent_sleep != desired.prevent_sleep
             || previous.keep_display_awake != desired.keep_display_awake;

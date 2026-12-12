@@ -8,8 +8,13 @@ $taskWorkRoot = Join-Path $taskWorkspace '.work'
 if ($taskReleaseRoot -ne (Join-Path $taskWorkspace 'release') -and $taskReleaseRoot -ne (Join-Path $taskWorkRoot 'package-current')) { throw 'Use release for final output or .work/package-current for temporary packaging. Retired task directories must not receive new output.' }
 if ((Test-Path -LiteralPath $taskReleaseRoot) -and ((Get-Item -LiteralPath $taskReleaseRoot).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Package output must be a real directory.' }
 $taskStage = Join-Path $taskReleaseRoot ('LLRemote-Portable-x64-' + $taskVersion)
-$taskRequired = @('src-tauri\target\release\LLRemote.exe','LLRemote.EngineHost.exe','engines\Moonlight\Moonlight.exe','engines\Sunshine\sunshine.exe','engines\Jiaoyuelian\natpierce.dll')
+$taskRequired = @('src-tauri\target\release\LLRemote.exe','LLRemote.EngineHost.exe','engines\Moonlight\Moonlight.exe','engines\Sunshine\sunshine.exe','engines\Jiaoyuelian\natpierce.dll','component-tools\VirtualDisplayDriver\MttVDD.inf','component-tools\VirtualDisplayDriver\MttVDD.cat','component-tools\VirtualDisplayDriver\MttVDD.dll')
 foreach ($taskRequiredPath in $taskRequired) { if (-not (Test-Path -LiteralPath (Join-Path $taskWorkspace $taskRequiredPath))) { throw "Required complete-package resource missing: $taskRequiredPath" } }
+$taskVirtualDisplayManifest = Get-Content -Encoding UTF8 -Raw -LiteralPath (Join-Path $taskWorkspace 'component-tools\virtual-display-package.json') | ConvertFrom-Json
+foreach ($taskVirtualDisplayFile in $taskVirtualDisplayManifest.files.PSObject.Properties) {
+    $taskVirtualDisplayPath = Join-Path (Join-Path $taskWorkspace 'component-tools\VirtualDisplayDriver') $taskVirtualDisplayFile.Name
+    if ((Get-FileHash -LiteralPath $taskVirtualDisplayPath -Algorithm SHA256).Hash -ne $taskVirtualDisplayFile.Value) { throw 'Virtual display driver package differs from the pinned input.' }
+}
 $taskManifest = Get-Content -LiteralPath (Join-Path $taskWorkspace 'engines\manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($taskManifest.moonlight.extensionProtocol -ne 1) { throw 'The portable package requires the built and verified Moonlight extension.' }
 if ($taskManifest.sunshine.runtimeManifest -ne 'utf8') { throw 'Prepare the Sunshine UTF-8 process manifest before packaging.' }
@@ -43,7 +48,7 @@ foreach ($taskDirectory in @('engines','notices','component-tools')) {
 }
 $taskPackageDocs = Join-Path $taskStage 'docs'
 New-Item -ItemType Directory -Path $taskPackageDocs -Force | Out-Null
-foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
+foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','虚拟显示器集成评估.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
     Copy-Item -LiteralPath (Join-Path (Join-Path $taskWorkspace 'docs') $taskDocName) -Destination $taskPackageDocs -Force
 }
 $taskReleaseNotes = Join-Path $taskWorkspace ('docs\releases\' + $taskVersion + '.md')

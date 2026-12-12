@@ -90,6 +90,7 @@ use zeroize::Zeroizing;
 mod direct;
 mod role_switch;
 mod shortcuts;
+mod virtual_display;
 
 #[derive(Clone)]
 struct RoleResume {
@@ -130,6 +131,7 @@ pub struct Runtime {
     pub session: Mutex<SessionData>,
     pub overlay: Mutex<controls::Overlay>,
     pub annotation_host: Mutex<crate::annotation::HostService>,
+    pub virtual_display: Mutex<crate::virtual_display::VirtualDisplayManager>,
     stream_stop: Mutex<()>,
     session_update: Mutex<()>,
     pub gate: Arc<Semaphore>,
@@ -232,6 +234,8 @@ impl Runtime {
             store.preferences.autostart = registered;
         }
         let host_audio = HostAudio::new(data_root.clone());
+        let mut virtual_display = crate::virtual_display::VirtualDisplayManager::new(data_root.clone(), paths.root.clone());
+        virtual_display.set_options(&VirtualDisplayOptions::from_preferences(&store.preferences));
         Ok(Arc::new(Self {
             app,
             store: StdMutex::new(store),
@@ -268,6 +272,7 @@ impl Runtime {
             administrative_lock: Mutex::new(()),
             overlay: Mutex::default(),
             annotation_host: Mutex::default(),
+            virtual_display: Mutex::new(virtual_display),
             stream_stop: Mutex::new(()),
             session_update: Mutex::new(()),
             acceptance_firewall_pending: AtomicBool::new(false),
@@ -430,6 +435,7 @@ impl Runtime {
         if self.exiting.load(Ordering::SeqCst) {
             return Err(AppError::new(ErrorCode::Canceled, "接受控制启动已取消。"));
         }
+        let virtual_prepared = self.prepare_host_virtual_display().await?;
         let start_network = async {
             let mut result = self
                 .nat
@@ -485,6 +491,9 @@ impl Runtime {
                     tracing::warn!(code = ?stop_error.code, "Could not roll back network server startup");
                 }
             }
+            if virtual_prepared && !self.sunshine.running().await {
+                self.restore_host_virtual_display(false).await?;
+            }
             return Err(error);
         }
         Ok(())
@@ -509,6 +518,7 @@ impl Runtime {
         }
         self.store()?.preferences.accept_control = false;
         self.stop_annotation_host().await?;
+        self.restore_host_virtual_display(false).await?;
         let warning = self.sunshine.restore_vpn_firewall().await.err().map(|error| {
             tracing::warn!(code = ?error.code, "Local acceptance stopped but VPN firewall restoration did not complete");
             format!("本机接受控制已停止，Sunshine 防火墙规则恢复尚未完成。{}", error.message)
@@ -604,6 +614,7 @@ impl Runtime {
         let session = self.session.lock().await.snapshot.clone();
         let direct_acceptance = self.direct_acceptance.lock().await.as_ref().map(|acceptance| acceptance.status.clone());
         let annotation_host = self.annotation_host.lock().await.status.clone();
+        let virtual_display = self.virtual_display.lock().await.status.clone();
         let show_pairing = {
             let mut previous = self
                 .pending_pairing_ids
@@ -723,6 +734,7 @@ impl Runtime {
             sunshine,
             direct_acceptance,
             annotation_host,
+            virtual_display,
             session,
             components,
             power_status,
@@ -2432,6 +2444,13 @@ impl Runtime {
     }
 
     pub async fn prepare_background(self: &Arc<Self>) {
+        {
+            let _guard = self.administrative_lock.lock().await;
+            let result = self.virtual_display.lock().await.initialize().await;
+            if let Err(error) = result {
+                tracing::warn!(code = ?error.code, "Virtual display startup recovery requires attention");
+            }
+        }
         self.recover_annotation_firewall().await;
         {
             let _guard = self.administrative_lock.lock().await;
@@ -2555,7 +2574,8 @@ impl Runtime {
         );
         let firewall = self.sunshine.restore_vpn_firewall().await;
         let direct_firewall = self.sunshine.restore_direct_firewall().await;
-        let result = sunshine.and(network).and(firewall).and(direct_firewall).and_then(|()| {
+        let display = if sunshine.is_ok() { self.restore_host_virtual_display(false).await } else { Ok(()) };
+        let result = sunshine.and(network).and(firewall).and(direct_firewall).and(display).and_then(|()| {
             if stop_accepting {
                 let mut store = self.store()?;
                 store.preferences.accept_control = false;

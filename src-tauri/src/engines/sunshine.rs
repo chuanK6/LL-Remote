@@ -12,6 +12,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::Mutex as StdMutex,
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -202,6 +203,7 @@ pub struct SunshineAdapter {
     api_lock: Mutex<()>,
     pending_pairings: Mutex<Vec<PendingPairing>>,
     incoming_log: Mutex<IncomingLog>,
+    stream_output: StdMutex<Option<String>>,
 }
 impl SunshineAdapter {
     pub fn new(paths: EnginePaths, data_root: PathBuf, reuse_existing: bool) -> Result<Self> {
@@ -244,6 +246,7 @@ impl SunshineAdapter {
             api_lock: Mutex::new(()),
             pending_pairings: Mutex::new(Vec::new()),
             incoming_log: Mutex::default(),
+            stream_output: StdMutex::new(None),
         })
     }
     fn ensure_managed_config(&self) -> Result<()> {
@@ -302,7 +305,18 @@ impl SunshineAdapter {
         let port = self.port()?.checked_add(30)
             .ok_or_else(|| AppError::new(ErrorCode::InvalidInput, "Sunshine 端口无法用于标注。"))?;
         Ok((self.state_path.clone(), self.certificate_path.clone(), key,
-            config_value(&self.config_path, "output_name").unwrap_or_default(), port))
+            self.effective_output(), port))
+    }
+    pub fn effective_output(&self) -> String {
+        self.stream_output.lock().ok().and_then(|value| value.clone())
+            .unwrap_or_else(|| config_value(&self.config_path, "output_name").unwrap_or_default())
+    }
+    pub fn set_stream_output(&self, output: Option<String>) -> Result<()> {
+        if self.external && output.is_some() {
+            return Err(AppError::new(ErrorCode::Busy, "虚拟显示器需要 LL 管理的 Sunshine。请关闭接受控制，关闭“复用已有环境”并重启 LL。"));
+        }
+        *self.stream_output.lock().map_err(|_| AppError::new(ErrorCode::SystemFailed, "采集输出管理不可用。"))? = output;
+        Ok(())
     }
     async fn client(&self, refresh_pin: bool) -> Result<Client> {
         let port = self.port()?;
@@ -495,9 +509,16 @@ impl SunshineAdapter {
             self.ensure_managed_config()?;
             let executable = self.paths.executable(&self.paths.manifest.sunshine)?;
             let mut child = self.child.lock().await;
+            let mut process = command(&executable, executable.parent().unwrap());
+            process.arg(&self.config_path);
+            if let Some(output) = self.stream_output.lock().ok().and_then(|value| value.clone()) {
+                // Pinned Sunshine accepts key=value command line overrides. Original
+                // configuration and credentials stay untouched, including after a crash.
+                process.arg(format!("output_name={output}"));
+                process.arg("dd_configuration_option=disabled");
+            }
             *child = Some(
-                command(&executable, executable.parent().unwrap())
-                    .arg(&self.config_path)
+                process
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .kill_on_drop(true)

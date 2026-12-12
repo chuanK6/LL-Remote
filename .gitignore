@@ -20,6 +20,7 @@ __pycache__/
 !/runtimes/README.md
 /src-tauri/runtimes/
 /release/
+/component-tools/VirtualDisplayDriver/
 
 # User data, local environment and credentials
 Data/

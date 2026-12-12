@@ -230,6 +230,7 @@ impl Runtime {
             self.store()?.preferences.accept_control = false;
             self.sunshine.stop().await?;
             self.stop_annotation_host().await?;
+            self.restore_host_virtual_display(false).await?;
             let warning = self
                 .sunshine
                 .restore_vpn_firewall()

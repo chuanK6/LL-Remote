@@ -76,7 +76,9 @@ impl Runtime {
             self.sunshine
                 .prepare_direct_firewall(&address, port, access == DirectAccess::Internet)
                 .await?;
+            let mut virtual_prepared = false;
             let result = async {
+                virtual_prepared = self.prepare_host_virtual_display().await?;
                 self.sunshine.start().await?;
                 let endpoint = SocketAddr::new(ip, port).to_string();
                 probe_host(&endpoint, None, &CancellationToken::new()).await.map_err(|_| {
@@ -91,7 +93,12 @@ impl Runtime {
                 } else {
                     self.sunshine.stop().await
                 };
-                firewall.and(stop)?;
+                let display = if virtual_prepared && stop.is_ok() {
+                    self.restore_host_virtual_display(false).await
+                } else {
+                    Ok(())
+                };
+                firewall.and(stop).and(display)?;
                 return Err(error);
             }
             *self.direct_acceptance.lock().await = Some(Acceptance {
@@ -113,16 +120,26 @@ impl Runtime {
 
     pub async fn stop_direct_acceptance(&self) -> Result<()> {
         self.sunshine.restore_direct_firewall().await?;
-        let mut acceptance = self.direct_acceptance.lock().await;
-        if acceptance
-            .as_ref()
-            .is_some_and(|acceptance| acceptance.started_sunshine)
-        {
+        let direct = self.direct_acceptance.lock().await;
+        // Main acceptance also calls this cleanup. A no-op direct stop must
+        // not tear down its active annotation helper or virtual display.
+        let Some(acceptance) = direct.as_ref() else {
+            return Ok(());
+        };
+        let owned_sunshine = acceptance.started_sunshine;
+        if owned_sunshine {
             self.sunshine.stop().await?;
         }
-        *acceptance = None;
-        drop(acceptance);
+        // Release the direct mutex before annotation cleanup, which can
+        // inspect this acceptance while stopping its own helper.
+        drop(direct);
         self.stop_annotation_host().await?;
+        if owned_sunshine {
+            self.restore_host_virtual_display(false).await?;
+        }
+        // Keep the acceptance record on any earlier cleanup failure so a
+        // retry still owns the Sunshine/display lease it needs to release.
+        *self.direct_acceptance.lock().await = None;
         Ok(())
     }
 
