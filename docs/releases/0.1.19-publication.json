@@ -1,0 +1,38 @@
+{
+  "version": "0.1.19",
+  "tag": "v0.1.19",
+  "published": true,
+  "releaseId": 480286379,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.19",
+  "sourceCommit": "e2b5bec541bc7048949dbd74eb70420101054a2c",
+  "assets": [
+    {
+      "id": 874069820,
+      "name": "LLRemote-Portable-x64-0.1.19.zip",
+      "label": "",
+      "bytes": 203457525,
+      "sha256": "3002168266340d8dfba290e5a8b2a04220444de29f3ce194885fd963819295b8",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip",
+      "githubDigestVerified": true
+    },
+    {
+      "id": 874075028,
+      "name": "LLRemote-Portable-x64-0.1.19.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "7bb1037dd30588726811f9fa037cbb1e064a2d8cebfba32394a8049c58f85fe0",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip.sha256.txt",
+      "githubDigestVerified": true
+    },
+    {
+      "id": 874077571,
+      "name": "LLRemote-0.1.19-release-notes.md",
+      "label": "",
+      "bytes": 2113,
+      "sha256": "92cc8e31db921e53de73726ef3ea98a277d3812fed8e0157736929016987bd80",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-0.1.19-release-notes.md",
+      "githubDigestVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-13T10:12:56Z"
+}
