@@ -80,8 +80,18 @@ function Test-AnnotationPromptBlock($Rule, $Application, $PortFilter, $Address, 
         (Test-AnnotationSameSet $Address.LocalAddress @('Any')) -and (Test-AnnotationSameSet $Address.RemoteAddress @('Any')) -and
         (Test-AnnotationSameSet $Interface.InterfaceAlias @('Any')) -and $Service.Service -eq 'Any'
 }
-function Get-AnnotationRule([string]$Name) {
-    return Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Name -eq $Name | Select-Object -First 1
+function Get-AnnotationRule([string]$Name, [string]$Store='PersistentStore') {
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $null }
+    $taskQuery = @{PolicyStore=$Store;ErrorAction='Stop'}
+    if ($Name.IndexOfAny([char[]]'[]*?') -lt 0) { $taskQuery.Name = $Name }
+    try {
+        return Get-NetFirewallRule @taskQuery | Where-Object Name -eq $Name | Select-Object -First 1
+    } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } }
+}
+function Get-AnnotationInboundBlocks {
+    try {
+        Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -Action Block -Enabled True -ErrorAction Stop
+    } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw } }
 }
 function Write-AnnotationState([string]$Path, $State) {
     $taskParent = [IO.Path]::GetDirectoryName($Path)

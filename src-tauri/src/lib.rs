@@ -170,6 +170,7 @@ pub fn run() {
                 None::<&str>,
             )?;
             let menu = Menu::with_items(app, &[&open, &disconnect, &stop_accepting, &exit])?;
+            app.manage(exit);
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("LL远程")
@@ -199,6 +200,10 @@ pub fn run() {
                             });
                         }
                         "exit" => {
+                            if runtime.exiting.load(std::sync::atomic::Ordering::SeqCst) {
+                                runtime.force_exit.cancel();
+                                return;
+                            }
                             tauri::async_runtime::spawn(async move {
                                 runtime.quit(false).await;
                             });

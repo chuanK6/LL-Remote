@@ -46,6 +46,7 @@ void respond(QLocalSocket* socket, bool ok) {
         response["viewingSupported"] = true;
         response["viewing"] = LLRemoteInput::watching.load();
         response["annotation"] = LLAnnotation::status();
+        response["privacyScreen"] = LLAnnotation::privacyStatus();
         std::lock_guard<std::mutex> guard(metricsLock);
         response["metrics"] = metrics;
     }

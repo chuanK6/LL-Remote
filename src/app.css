@@ -78,6 +78,8 @@ body { -webkit-font-smoothing: antialiased; }
 .toggle span { transform: translateX(0); }
 .toggle.on span { transform: translateX(20px); }
 .inline-message { border-radius: 0 8px 8px 0; }
+html, body, #app, #app * { scrollbar-width: none !important; }
+.workspace { scrollbar-gutter: auto; }
 .settings-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

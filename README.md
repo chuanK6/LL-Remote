@@ -1,14 +1,14 @@
 # LL远程
 
-0.1.18 下载包已纳入自动画质修正。高刷新率不可用时优先保留原分辨率，并沿用实体屏的 Windows 显示缩放倍率。[验证及交付](docs/validation/0.1.18-display-profile-fix.json)
-
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-当前公开版 **0.1.18**（2026-12-12）内置虚拟显示器，支持实体屏优先与自动画质，包含设置分类分页、Moonlight 垂直同步、悬浮菜单、单行标注工具栏、后台接入和启动升级提示。[发布说明](docs/releases/0.1.18.md)
+**0.1.19**（2026-12-13）新增隐私屏，改进辅助通道、实体屏恢复和退出流程。使用隐私屏请完整更新两端。[发布说明](docs/releases/0.1.19.md)
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.18/LLRemote-Portable-x64-0.1.18.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.18)
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.19)
 
 ## 功能
+
+- 悬浮球「安全」可选择显示壁纸或请求支持 DDC/CI 的显示器待机。壁纸模式下被控端仍可能看到鼠标、开始菜单和任务栏。本机按 `Ctrl+Alt+Shift+F12` 可紧急解除。
 
 - 通过皎月连访问同账号设备、识别码或已有连接；支持局域网和公网 IP 直连。
 - 在设备详情「输入与声音」右侧进入观看模式；悬浮球切换正常/观看。观看保留实时画面和声音，禁止向被控端发送键盘、鼠标、触摸、手柄和粘贴输入。
@@ -19,7 +19,7 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 - 应用内皎月连签到、服务时长显示、自定义快捷键、关闭到托盘及可选自动切换角色。
 - 防止休眠和保持显示器常亮；关闭常亮或退出时恢复临时调整的 Windows 显示超时。
 
-在被控电脑的「设置 → 电源与屏幕」开启虚拟显示器，LL 自动准备随包签名驱动，自动沿用实体屏最近的分辨率与刷新率。实体屏可用时按原方式采集，确认关屏或输出不可用时切入虚拟屏；电脑本身需保持运行。超范围时使用兼容配置并提示原因。部分保留 EDID 且不提供电源状态的显示器无法保证识别硬件关屏。设置分为四个类别，Moonlight 提供垂直同步开关。[虚拟显示器集成说明](docs/虚拟显示器集成评估.md) · [后续隐私屏方案](docs/隐私屏保护方案.md)
+在被控电脑的「设置 → 电源与屏幕」开启虚拟显示器，LL 自动准备随包签名驱动，自动沿用实体屏最近的分辨率与刷新率。实体屏可用时按原方式采集，确认关屏或输出不可用时切入虚拟屏；电脑本身需保持运行。超范围时使用兼容配置并提示原因。部分保留 EDID 且不提供电源状态的显示器无法保证识别硬件关屏。设置分为四个类别，Moonlight 提供垂直同步开关。[虚拟显示器集成说明](docs/虚拟显示器集成评估.md) · [隐私屏说明](docs/隐私屏保护方案.md)
 
 ## 使用与升级
 
@@ -28,7 +28,7 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 3. 双方标注需要两端使用带标注功能的完整包，并在被控端运行 LL 接受控制。控制端进入观看模式，在悬浮球打开「工具 → 标注」。工具栏图标悬停显示操作提示。退出观看、断线或画质内部重连会清除本次笔迹。
 4. **升级前保存旧版整个 Data 文件夹，并从托盘完全退出旧程序。** 将原 Data 复制到新版 EXE 同级目录，替换下载包的空 Data。同机同 Windows 用户可保留账号、配置、收藏和配对；跨电脑或 Windows 用户需重新认证 DPAPI 凭据。不要形成 Data/Data。
 
-公网经路由器连接时，除串流端口外，双方标注还需转发 **TCP 48020**，即 Sunshine 串流 HTTP 端口 +31；自定义端口按相同偏移计算。Sunshine 管理网页保留在本机。[连接说明](docs/连接流程与组网地址.md) · [观看与标注说明](docs/观看模式与标注方案.md)
+公网经路由器连接时，除串流端口外，隐私屏和双方标注还需转发 **TCP 48020**，即 Sunshine 串流 HTTP 端口 +31；自定义端口按相同偏移计算。Sunshine 管理网页保留在本机。[连接说明](docs/连接流程与组网地址.md) · [观看与标注说明](docs/观看模式与标注方案.md)
 
 启动时检查 GitHub 最新正式版。发现较新版本后，皎月连账号名左侧显示「升级」按钮，点击打开发布页查看说明和下载。
 
@@ -51,10 +51,10 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.19 --reference . --require-clean-data
 ```
 
-用户确认、隔离协议／原生测试、构建和包校验分别记录。0.1.18 发布沿用用户刚确认的 EXE，本轮不重新构建或升级内核／依赖。用户反馈当前功能「基本可用」，未提供逐项网络、硬件、多屏或长期使用矩阵；不能扩展为全部场景已验收。
+0.1.19 重新构建主程序，沿用已确认可开启壁纸的 Moonlight 内核。本次发布未重跑功能测试。[交付记录](docs/validation/0.1.19.json)
 
 ## 项目资料
 

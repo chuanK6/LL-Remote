@@ -17,13 +17,23 @@ bool trustedCertificate(const QSslCertificate& certificate, const QJsonObject& s
         certificate.expiryDate() < QDateTime::currentDateTimeUtc()) return false;
     const auto root = state["root"].toObject();
     if (!validId(root["uniqueid"].toString())) return false;
+    bool named = false;
     for (const auto& value : root["named_devices"].toArray()) {
         const auto device = value.toObject();
+        const QSslCertificate paired(device["cert"].toString().toUtf8(), QSsl::Pem);
+        if (paired.isNull() || paired.toDer() != certificate.toDer()) continue;
+        named = true;
         const auto enabled = device["enabled"];
         // Sunshine's boost property tree serializes booleans as strings.
-        if (!enabled.isUndefined() && enabled != QJsonValue(true) && enabled != QJsonValue("true")) continue;
-        const QSslCertificate paired(device["cert"].toString().toUtf8(), QSsl::Pem);
-        if (!paired.isNull() && paired.toDer() == certificate.toDer()) return true;
+        if (enabled.isUndefined() || enabled == QJsonValue(true) || enabled == QJsonValue("true") || enabled == QJsonValue("1")) return true;
+    }
+    if (named) return false;
+    // Sunshine also loads older pairings directly from root.devices.
+    for (const auto& entry : root["devices"].toArray()) {
+        for (const auto& pem : entry.toObject()["certs"].toArray()) {
+            const QSslCertificate paired(pem.toString().toUtf8(), QSsl::Pem);
+            if (!paired.isNull() && paired.toDer() == certificate.toDer()) return true;
+        }
     }
     return false;
 }

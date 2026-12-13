@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-13",
+  "version": "0.1.18",
+  "delivery": "v4",
+  "releaseSha256": {
+    "LLRemote.exe": "f2188a6354b5b6f83cc89913beb22df4064048bcd30eb8d24cc657ea91dc440f",
+    "Moonlight.exe": "4f5a72a814afb4d65e18372bdb1e13039ca8502a5bc003a6924ea23c0cdb5a44"
+  },
+  "checks": {
+    "frontendUnit": 30,
+    "browser": 6,
+    "modes": ["wallpaper", "off"],
+    "nativeSmallWindows": {
+      "overlapDetected": true,
+      "coverRaised": true,
+      "focusPreserved": true,
+      "hiddenCoverRejected": true
+    },
+    "nativeHelper": "Isolated cross-process TLS, 30 lease updates, display change and retry passed. Intentional missing wallpaper stopped activation before input, power and cursor changes."
+  },
+  "remaining": [
+    "Physical host Start menu, shell taskbar and system surfaces",
+    "Actual Windows cursor request, client pointer visibility, emergency release and disconnect recovery",
+    "Full-screen host and Sunshine capture on the original two computers"
+  ]
+}

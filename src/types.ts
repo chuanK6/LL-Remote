@@ -66,12 +66,17 @@ export interface SessionSnapshot {
   startedAt: string | null; metrics: Metrics; extensionAvailable: boolean; localAcceptancePaused: boolean
   viewing: boolean
   annotation: AnnotationState
+  privacyScreen?: PrivacyScreenState
+}
+export type PrivacyMode = 'disabled' | 'wallpaper' | 'off'
+export interface PrivacyScreenState {
+  available: boolean; pending: boolean; mode: PrivacyMode | null; wallpaper: number | null; error: string | null
 }
 export interface AnnotationState {
   available: boolean; toolbarOpen: boolean; tool: 'pen' | 'pan'; color: string; width: number; zoom: number; strokes: number; message: string | null
   renderMode?: 'local' | 'captured'
 }
-export interface AnnotationHostStatus { ready: boolean; port: number | null; error: string | null }
+export interface AnnotationHostStatus { ready: boolean; address?: string | null; port: number | null; error: string | null }
 export interface IncomingControl {
   count: number
   startedAt: string | null
@@ -88,6 +93,7 @@ export interface AppSnapshot {
 export interface DeviceEdit { deviceId: string; displayName: string; favorite: boolean; note: string; wallpaperPath: string | null; resetWallpaper: boolean }
 export interface ConnectRequest { deviceId?: string; peerCode?: string; password?: string; app?: string; address?: string; direct?: boolean; viewing?: boolean }
 export type SessionPatch =
+  | { kind: 'privacyScreen'; mode: PrivacyMode | 'query' | 'retry'; wallpaper: number }
   | { kind: 'annotation'; action: 'pen' | 'pan' | 'clear' | 'undo' | 'retry'; color?: string; width?: number }
   | { kind: 'view'; action: 'zoomIn' | 'zoomOut' | 'reset' }
   | { kind: 'viewing'; enabled: boolean }

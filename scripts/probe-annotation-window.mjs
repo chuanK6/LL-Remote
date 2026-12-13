@@ -15,7 +15,7 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(result.stdout + result.stderr)
   return result.stdout
 }
-writeFileSync(join(build, 'probe.pro'), `QT += core gui network\nCONFIG += console c++17 release\nTEMPLATE = app\nTARGET = annotation-window-probe\nSOURCES += "${addon}/annotation-window-probe.cpp" "${addon}/llannotationmodel.cpp"\nLIBS += user32.lib dwmapi.lib\nQMAKE_CXXFLAGS += /utf-8\n`)
+writeFileSync(join(build, 'probe.pro'), `QT += core gui network\nCONFIG += console c++17 release\nTEMPLATE = app\nTARGET = annotation-window-probe\nSOURCES += "${addon}/annotation-window-probe.cpp" "${addon}/llannotationmodel.cpp" "${addon}/llprivacyscreen.cpp"\nLIBS += user32.lib dwmapi.lib\nQMAKE_CXXFLAGS += /utf-8\n`)
 run(join(qt, 'bin', 'qmake.exe'), ['probe.pro'])
 run('nmake.exe', ['/NOLOGO'])
 const output = run(join(build, 'release', 'annotation-window-probe.exe'), [])

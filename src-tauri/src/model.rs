@@ -121,6 +121,13 @@ impl StreamPreferences {
                     ));
                 }
             }
+            SessionPatch::PrivacyScreen { mode, wallpaper } => {
+                if !(1..=13).contains(wallpaper)
+                    || !["query", "retry", "disabled", "wallpaper", "off"].contains(&mode.as_str())
+                {
+                    return Err(AppError::new(ErrorCode::InvalidInput, "隐私屏设置无效。"));
+                }
+            }
             SessionPatch::View { action } => {
                 if !["zoomIn", "zoomOut", "reset"].contains(&action.as_str()) {
                     return Err(AppError::new(ErrorCode::InvalidInput, "画面浏览操作无效。"));
@@ -174,6 +181,10 @@ impl StreamPreferences {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionPatch {
+    PrivacyScreen {
+        mode: String,
+        wallpaper: u8,
+    },
     AnnotationToolbar {
         open: bool,
     },
@@ -553,6 +564,18 @@ pub struct SessionSnapshot {
     pub viewing: bool,
     #[serde(default)]
     pub annotation: AnnotationState,
+    #[serde(default)]
+    pub privacy_screen: PrivacyScreenState,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PrivacyScreenState {
+    pub available: bool,
+    pub pending: bool,
+    pub mode: Option<String>,
+    pub wallpaper: Option<u8>,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -587,6 +610,7 @@ impl Default for AnnotationState {
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationHostStatus {
     pub ready: bool,
+    pub address: Option<String>,
     pub port: Option<u16>,
     pub error: Option<String>,
 }

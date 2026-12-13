@@ -3,10 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
+import { Check, Image as ImageIcon, MonitorOff, RefreshCw } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, Shield, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { normalizeError } from '../domain'
-import { defaultStream, emptySession, type SessionPatch, type SessionSnapshot, type WindowAspect, type WindowMode, type MouseMode } from '../types'
+import { defaultStream, emptySession, type PrivacyMode, type SessionPatch, type SessionSnapshot, type WindowAspect, type WindowMode, type MouseMode } from '../types'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import StreamQuality from '../components/StreamQuality.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
@@ -20,6 +21,7 @@ const menu = [
   { id: 'sound', label: '声音', icon: Volume2 },
   { id: 'peripherals', label: '外设', icon: Mouse },
   { id: 'tools', label: '工具', icon: Wrench },
+  { id: 'security', label: '安全', icon: Shield },
   { id: 'more', label: '更多', icon: LayoutGrid },
 ] as const
 type Page = typeof menu[number]
@@ -39,6 +41,20 @@ const disconnecting = ref(false)
 const performanceEnabled = ref(false)
 const savingPerformance = ref(false)
 const error = ref('')
+const privacyMode = ref<PrivacyMode>('wallpaper')
+const privacyWallpaper = ref(1)
+const privacy = computed(() => session.value.privacyScreen)
+const privacyEnabled = computed(() => privacy.value?.mode === 'wallpaper' || privacy.value?.mode === 'off')
+const privacyChanged = computed(() => privacy.value?.mode !== privacyMode.value
+  || (privacyMode.value === 'wallpaper' && privacyWallpaper.value !== privacy.value?.wallpaper))
+const privacyImages = import.meta.glob<string>('../assets/privacy-previews/*.jpg', {
+  eager: true, query: '?url', import: 'default',
+})
+const wallpaperUrl = (number: number) => privacyImages[`../assets/privacy-previews/${number}.jpg`]
+function stepWallpaper(direction: number, focus = false) {
+  privacyWallpaper.value = (privacyWallpaper.value - 1 + direction + 13) % 13 + 1
+  if (focus) void nextTick(() => document.querySelector<HTMLButtonElement>('.wallpaper-choice[aria-pressed="true"]')?.focus())
+}
 const controlsDisabled = computed(() => !session.value.id || session.value.stage !== 'streaming'
   || !session.value.preferences || applying.value || disconnecting.value)
 const qualityChanged = computed(() => {
@@ -81,6 +97,13 @@ function openPage(next: Page['id']) {
   if (next === 'sound' && preferences) volume.value = preferences.volume
   error.value = ''
   page.value = next
+  if (next === 'security' && privacyEnabled.value) {
+    privacyMode.value = privacy.value?.mode === 'off' ? 'off' : 'wallpaper'
+    privacyWallpaper.value = privacy.value?.wallpaper || 1
+  }
+  if (next === 'security' && !privacy.value?.available && !privacy.value?.pending) {
+    void apply({ kind: 'privacyScreen', mode: 'query', wallpaper: privacyWallpaper.value })
+  }
   void nextTick(() => backButton.value?.focus())
 }
 function showMenu() {
@@ -157,6 +180,9 @@ async function update(operation: (sessionId: string) => Promise<SessionSnapshot>
 }
 function apply(patch: SessionPatch) {
   return update(id => bridge.updateSession(id, patch))
+}
+function setPrivacyEnabled(enabled: boolean) {
+  return apply({ kind: 'privacyScreen', mode: enabled ? privacyMode.value : 'disabled', wallpaper: privacyWallpaper.value })
 }
 function applyQuality() {
   if (!qualityChanged.value) return
@@ -280,6 +306,55 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
           </div>
           <p v-if="session.viewing" class="panel-hint">关闭观看模式后可切换鼠标模式。</p>
         </section>
+        <section v-else-if="page === 'security'" class="settings-page privacy-page" aria-label="隐私屏设置">
+          <div class="privacy-heading">
+            <strong>隐私屏</strong>
+            <span class="privacy-status" :class="{ live: privacyEnabled }" role="status">{{ privacy?.pending ? '正在应用…' : privacy?.mode === 'off' ? '已关屏' : privacy?.mode === 'wallpaper' ? '壁纸保护中' : '已关闭' }}</span>
+            <ToggleSwitch label="隐私屏" :model-value="privacyEnabled" :disabled="controlsDisabled || privacy?.pending"
+              @update:model-value="setPrivacyEnabled" />
+          </div>
+          <div class="privacy-modes" role="group" aria-label="隐私屏模式">
+            <button type="button" :aria-pressed="privacyMode === 'wallpaper'" @click="privacyMode = 'wallpaper'">
+              <ImageIcon :size="16" />显示壁纸
+            </button>
+            <button type="button" :aria-pressed="privacyMode === 'off'" @click="privacyMode = 'off'">
+              <MonitorOff :size="16" />关闭屏幕
+            </button>
+          </div>
+          <template v-if="privacyMode === 'wallpaper'">
+            <img class="privacy-preview" :src="wallpaperUrl(privacyWallpaper)" alt="所选壁纸预览" draggable="false">
+            <div class="wallpaper-grid" role="group" aria-label="选择内置壁纸"
+              @keydown.left.prevent="stepWallpaper(-1, true)" @keydown.right.prevent="stepWallpaper(1, true)">
+              <button v-for="number in 13" :key="number" type="button" class="wallpaper-choice"
+                :aria-label="'壁纸 ' + number" :title="'壁纸 ' + number" :aria-pressed="privacyWallpaper === number"
+                :tabindex="privacyWallpaper === number ? 0 : -1" @click="privacyWallpaper = number">
+                <img :src="wallpaperUrl(number)" alt="" draggable="false" />
+                <Check v-if="privacyWallpaper === number" :size="13" :stroke-width="3" aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="上一张壁纸" title="上一张壁纸" @click="stepWallpaper(-1)"><ChevronLeft :size="17" /></button>
+              <button type="button" aria-label="下一张壁纸" title="下一张壁纸" @click="stepWallpaper(1)"><ChevronRight :size="17" /></button>
+            </div>
+          </template>
+          <div v-else class="privacy-standby">
+            <MonitorOff :size="34" :stroke-width="1.5" />
+            <strong>显示器待机</strong>
+            <span>需要显示器支持 DDC/CI</span>
+          </div>
+          <div v-if="privacy?.error || (!privacy?.available && native)" class="privacy-message" role="status">
+            <span>{{ privacy?.error || '正在连接隐私屏…' }}</span>
+            <button v-if="!privacy?.available && privacy?.error" type="button" aria-label="重连隐私屏" title="重连隐私屏"
+              :disabled="controlsDisabled || privacy.pending" @click="apply({ kind: 'privacyScreen', mode: 'retry', wallpaper: privacyWallpaper })">
+              <RefreshCw :size="16" />
+            </button>
+          </div>
+          <button v-else-if="privacyEnabled && privacyChanged" type="button" class="primary privacy-apply"
+            :disabled="controlsDisabled || privacy?.pending" @click="setPrivacyEnabled(true)">应用更改</button>
+          <div v-else class="privacy-caption">
+            <span>{{ privacyMode === 'wallpaper' ? '内置壁纸' : '显示器电源' }}</span>
+            <span v-if="privacyMode === 'wallpaper'" aria-live="polite">{{ privacyWallpaper }} / 13</span>
+            <span v-else>{{ privacy?.mode === 'off' ? '已待机' : '未待机' }}</span>
+          </div>
+        </section>
         <section v-else-if="page === 'tools'" class="settings-page tools-page" aria-label="远控工具">
           <div class="setting-row">
             <span>性能监测</span>
@@ -377,7 +452,7 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
   border-radius: 6px;
   color: #42546c;
 }
-.panel-body { min-height: 0; overflow: auto; scrollbar-width: thin; }
+.panel-body { min-height: 0; overflow: auto; scrollbar-width: none; }
 .panel-body :deep(.inline-message) { margin: 4px 5px; padding: 6px 8px; font-size: 12px; }
 .menu-list { display: grid; gap: 2px; }
 .menu-row {
@@ -418,4 +493,32 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
 .apply-quality { width: 100%; min-height: 35px; margin-top: 4px; padding: 5px 8px; }
 .annotation-entry { margin-top: 5px; }
 .annotation-entry:disabled { color: #69798d; }
+.privacy-page { display: grid; gap: 8px; padding: 3px 7px 5px; }
+.privacy-heading, .privacy-caption, .privacy-message { display: flex; align-items: center; gap: 9px; }
+.privacy-heading { min-height: 29px; }
+.privacy-heading strong { font-size: 15px; }
+.privacy-status, .privacy-caption { color: #526780; font-size: 12px; }
+.privacy-status { margin-left: auto; }
+.privacy-status.live { color: #137554; }
+.privacy-caption { justify-content: space-between; font-variant-numeric: tabular-nums; min-height: 25px; }
+.privacy-modes { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; gap: 3px; background: #e0e8f2; border-radius: 8px; }
+.privacy-modes button, .wallpaper-grid button, .privacy-message button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 5px;
+  padding: 0; min-width: 0; color: #43556d; font-size: 13px;
+}
+.privacy-modes button { height: 30px; }
+.privacy-modes button[aria-pressed=true] { color: #155ec9; background: white; box-shadow: 0 1px 4px #26436324; font-weight: 600; }
+.privacy-preview { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #e3ebf4; border-radius: 7px; display: block; }
+.wallpaper-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.wallpaper-grid button { aspect-ratio: 16 / 9; position: relative; background: #e1eaf5; border: 0; }
+.wallpaper-grid img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.wallpaper-choice[aria-pressed=true] { outline: 2px solid #1868e3; outline-offset: 1px; }
+.wallpaper-choice svg { position: absolute; right: 1px; bottom: 1px; color: white; background: #1868e3; border-radius: 50%; padding: 1px; }
+.wallpaper-grid button:hover, .privacy-modes button:hover { box-shadow: 0 0 0 2px #84b5ff; }
+.privacy-page button:focus-visible { outline: 2px solid #174e9b; outline-offset: 1px; }
+.privacy-standby { min-height: 242px; display: grid; justify-items: center; align-content: center; gap: 10px; color: #48617f; }
+.privacy-standby span { font-size: 12px; }
+.privacy-message { color: #84501c; line-height: 1.45; font-size: 12px; overflow-wrap: anywhere; }
+.privacy-message button { flex: none; width: 30px; height: 30px; background: #e1eaf5; color: #155ec9; }
+.privacy-apply { min-height: 32px; font-size: 13px; padding: 4px; }
 </style>

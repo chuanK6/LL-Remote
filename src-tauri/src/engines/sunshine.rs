@@ -138,12 +138,24 @@ fn pairing_name(name: &str, requested_name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+// Windows Sunshine path_f resolves relative names against platf::appdata(),
+// even when LL passes a separate absolute path to sunshine.conf.
+fn sunshine_file(config: &Path, app_data: &Path, key: &str, default: &str) -> PathBuf {
+    let value = config_value(config, key).filter(|value| !value.is_empty());
+    app_data.join(value.as_deref().unwrap_or(default))
+}
+
+fn pairing_state_path(config: &Path, app_data: &Path) -> PathBuf {
+    sunshine_file(config, app_data, "file_state", "sunshine_state.json")
+}
+
 #[derive(Default)]
 struct IncomingLog {
     path: PathBuf,
     created: Option<SystemTime>,
     offset: u64,
     pending: usize,
+    pending_at: Option<std::time::Instant>,
     control: IncomingControl,
 }
 
@@ -160,6 +172,7 @@ impl IncomingLog {
             {
                 self.control.count = self.control.count.min(count.saturating_sub(1));
                 self.pending = count.saturating_sub(self.control.count);
+                self.pending_at = Some(std::time::Instant::now());
             } else if event == "CLIENT CONNECTED" {
                 if self.control.count == 0 {
                     self.control.started_at = time.strip_prefix('[')
@@ -218,14 +231,6 @@ impl SunshineAdapter {
         if !external {
             rebase_managed_config(&config_path, &base)?;
         }
-        let resolve_config_path = |name: &str, default: &str| {
-            config_value(&config_path, name)
-                .map(PathBuf::from)
-                .map(|p| if p.is_absolute() { p } else { base.join(p) })
-                .unwrap_or_else(|| base.join(default))
-        };
-        let state_path = resolve_config_path("credentials_file", "config/sunshine_state.json");
-        let certificate_path = resolve_config_path("cert", "config/credentials/cacert.pem");
         let executable = if external {
             service.unwrap().sunshine_root.join("sunshine.exe")
         } else {
@@ -234,6 +239,17 @@ impl SunshineAdapter {
                 .join("engines")
                 .join(&paths.manifest.sunshine.executable)
         };
+        // New managed configurations are written with absolute Data paths.
+        let app_data = if !external && !config_path.exists() {
+            base.join("config")
+        } else {
+            executable.parent().unwrap().join("config")
+        };
+        let state_path = config_value(&config_path, "credentials_file")
+            .filter(|name| !name.is_empty())
+            .map(|name| app_data.join(name))
+            .unwrap_or_else(|| pairing_state_path(&config_path, &app_data));
+        let certificate_path = sunshine_file(&config_path, &app_data, "cert", "credentials/cacert.pem");
         Ok(Self {
             paths,
             data_root,
@@ -299,14 +315,12 @@ impl SunshineAdapter {
         web_port(&self.config_path)
     }
     pub fn annotation_parameters(&self) -> Result<(PathBuf, PathBuf, PathBuf, String, u16)> {
-        let base = self.config_path.parent().and_then(|path| path.parent())
-            .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "Sunshine 配置目录不可用。"))?;
-        let key = config_value(&self.config_path, "pkey").map(PathBuf::from)
-            .map(|path| if path.is_absolute() { path } else { base.join(path) })
-            .unwrap_or_else(|| base.join("config/credentials/cakey.pem"));
+        let app_data = self.executable.parent().unwrap().join("config");
+        let key = sunshine_file(&self.config_path, &app_data, "pkey", "credentials/cakey.pem");
+        let cert = sunshine_file(&self.config_path, &app_data, "cert", "credentials/cacert.pem");
         let port = self.port()?.checked_add(30)
             .ok_or_else(|| AppError::new(ErrorCode::InvalidInput, "Sunshine 端口无法用于标注。"))?;
-        Ok((self.state_path.clone(), self.certificate_path.clone(), key,
+        Ok((pairing_state_path(&self.config_path, &app_data), cert, key,
             self.effective_output(), port))
     }
     pub fn effective_output(&self) -> String {
@@ -572,12 +586,17 @@ impl SunshineAdapter {
     }
     fn log_path(&self) -> PathBuf {
         let app_data = self.executable.parent().unwrap().join("config");
-        let path = config_value(&self.config_path, "log_path").unwrap_or_else(|| "sunshine.log".into());
-        app_data.join(path)
+        sunshine_file(&self.config_path, &app_data, "log_path", "sunshine.log")
     }
 
     pub async fn incoming_control(&self) -> IncomingControl {
         self.incoming_log.lock().await.control.clone()
+    }
+
+    pub async fn incoming_display_session(&self) -> bool {
+        let log = self.incoming_log.lock().await;
+        log.control.count > 0 || (log.pending > 0
+            && log.pending_at.is_some_and(|at| at.elapsed() < Duration::from_secs(20)))
     }
 
     pub async fn poll_incoming_control(&self, vault: &Vault) -> IncomingControl {
@@ -1784,5 +1803,19 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::PermissionDenied);
         worker.await.unwrap();
+    }
+    #[test]
+    fn pairing_state_uses_file_state_when_web_credentials_are_separate() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("sunshine.conf");
+        let app_data = directory.path().join("Sunshine/config");
+        fs::write(&config, "credentials_file = admin.json\nfile_state = paired.json\ncert = credentials/test.pem\n").unwrap();
+        assert_eq!(pairing_state_path(&config, &app_data), app_data.join("paired.json"));
+        assert_eq!(sunshine_file(&config, &app_data, "cert", ""), app_data.join("credentials/test.pem"));
+        fs::write(&config, "credentials_file = admin.json\n").unwrap();
+        assert_eq!(pairing_state_path(&config, &app_data), app_data.join("sunshine_state.json"));
+        let absolute = directory.path().join("Data/paired.json");
+        fs::write(&config, format!("file_state = \"{}\"\n", absolute.display())).unwrap();
+        assert_eq!(pairing_state_path(&config, &app_data), absolute);
     }
 }

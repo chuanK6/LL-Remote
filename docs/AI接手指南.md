@@ -1,5 +1,23 @@
 # LL远程 AI 接手指南
 
+2026-12-13 正式版 0.1.19 使用 `LLRemote-Portable-x64-0.1.19` 作为目录和 ZIP 基名。v1、v2、v3 等短名称仅用于测试。隐私屏保留系统光标，实体屏可能显示鼠标、开始菜单和任务栏。防火墙恢复冲突不再阻止退出。发布阶段不重跑功能测试。[发布说明](releases/0.1.19.md) · [构建记录](validation/0.1.19.json)
+
+2026-12-13 已按用户要求退回 v3。用户确认 v4 会让控制端也看不到鼠标。不要沿用 v4 的系统光标隐藏和全屏遮挡逻辑。原包、程序及源码核对基准参见 [v3 记录](validation/0.1.18-v3.json)。
+
+2026-12-13 v4 用户反馈 v3 壁纸能开启，但仍看到鼠标、开始菜单和任务栏。保持原双模式。用 `node scripts/probe-annotation-window.mjs` 验证普通窗口交叠和焦点，用 `node scripts/test-annotation.mjs engines/Moonlight/Moonlight.exe` 验证独立助手。两项均不操作系统光标或锁定本机输入。实测边界见 [记录](validation/0.1.18-v4.json)。
+
+2026-12-13 v3 在本机使用 Windows CreateSyntheticPointerDevice 创建临时软件触控和笔，未发送输入。相同设备组合下 v2 报 touchScreen，v3 通过设备检查。真实被控端仍待确认。退出清理等待 25 秒，期间托盘「完全退出」变为「强制退出」。强制或超时后另给自有进程最多 2 秒尝试收尾。冲突记录保留，不覆盖用户规则。用 `node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml exit_tests` 检查退出路径。详见 [验证记录](validation/0.1.18-v3.json)。
+
+2026-12-13 v2 试用包。悬浮球使用 `src/assets/privacy-previews`，壁纸原图变更后执行 `scripts/prepare-privacy-previews.ps1` 同步 640 像素宽的预览图。被控端仍使用内置原图。设备判断改为逐台核对 Windows 指针设备与原始输入标识。本机复现虚拟设备误报，原被控端的具体设备仍未知。见 [记录](validation/0.1.18-v2.json)。
+
+2026-12-13 本地试用包按 v1、v2、v3 顺序命名，目录和 ZIP 同名，程序版本独立。v1 修正 `llannotationhost.cpp` 处理 privacyLease 和 annotationOutput 时持有临时 QJsonObject 的字段引用。使用 `node scripts/test-annotation.mjs engines/Moonlight/Moonlight.exe` 跑独立助手测试，包含 30 次本地状态更新。见 [验证记录](validation/0.1.18-v1.json)。
+
+2026-12-13 TCP 超时修正。被控端在协助页和直连页展示监听端点，设置内可打开日志。地址分配前不锁死启动，临时故障有限重试，手动刷新限当前访问规则。控制端记录连接阶段，见 [隐私屏保护方案](隐私屏保护方案.md)。原双机超时原因仍待确认。
+
+2026-12-13 隐私屏连接排查。Windows Sunshine 的相对路径以 sunshine.exe 旁的 config 为基准。运行 `node scripts/test-annotation.mjs engines/Moonlight/Moonlight.exe` 可增加独立助手进程的回环测试，使用临时证书，无需个人配对。阶段日志见 [隐私屏保护方案](隐私屏保护方案.md)。
+
+2026-12-13 隐私屏操作与连接修正复用标注的配对 TLS 和端口。控制端在悬浮球「安全」页内开关，隐私屏默认关闭，由已配对的当前接受控制连接申请。被控端的标注窗口不可用时可单独保留隐私屏通信。原生实现位于 `third-party/moonlight-extension/llprivacyscreen.cpp`，壁纸位于 `component-tools/privacy-wallpapers`。操作、硬件边界和待验项见 [隐私屏保护方案](隐私屏保护方案.md)。
+
 2026-12-12 本机 0.1.18 自动屏幕配置修正版：用户报告原屏 2K／240 Hz 却分配为 1080p／60 Hz，并要求 Windows 显示缩放倍率一致。修正高刷新率被拒绝后直接跳到 1080p 的路径：优先保留原分辨率，在同分辨率内尝试 60／30 Hz；旧已加载模式也优先选同分辨率，安装前声明原模式及同分辨率兼容模式，驱动启动采用原分辨率的兼容刷新率。延后恢复时优先使用安装前布局，避免被临时镜像／1080p 缓存覆盖。读取并缓存实体屏有效 DPI，虚拟输出应用相同绝对缩放倍率并读回；仅修改准确虚拟输出，不写全局或实体屏 DPI，Windows 拒绝或无法读取时保留画面并显示未确认。修正在 `fix/virtual-display-profile`，公开 `main`／`v0.1.18` 和附件保持已发布版本；原公开代码回退点为 `5e5225242dcc0164bcd7832a2c81d4aab9f35dc7`，之前开发基线继续保留；本轮盘点未找到本机 0.1.17 目录，现有旧目录不改动。新代码通过模拟及本机只读检查，用户 Win10／4060 Ti 实际倍率和关屏仍需复测，不能沿用先前“基本可用”反馈宣称此修正版已验收。完整构建／本机交付见 `validation/0.1.18-display-profile-fix.json`，Data／配置／DPAPI／配对保留。
 
 2026-12-12 0.1.18 已按用户「功能基本可用」的反馈合并到 `main` 并公开发布 GitHub。`v0.1.18` 标签对应 `314d392225c6259c3fccfb2445f0656945d0f7cf`；完整 ZIP、校验文件及英文附件名的中文说明已上传，GitHub 完整资产摘要、公开下载入口及最新版本入口已核对。沿用用户刚确认的 0.1.18 EXE（SHA-256 `caec3d7d6beb959e55eb470d0c964fea9929eedc485827664adcd3354255581a`），本轮不重编或升级内核／依赖，只整理文档和干净分发包。用户未提供逐项硬件／网络／多屏／长期使用矩阵，不扩大验收结论。新 ZIP 的 1650 个文件解压／CRC／哈希一致，Data 为空；本机 437 个原有文件及原 0.1.17 的 2052 个文件哈希保持不变。旧公开 0.1.17 和标签、开发回退基线 `df1ef83073e38b3c6e30ab1e961e8869f46fbbe3`、用户 Data／配置／DPAPI／配对保留。发布后按脚本清理 `.work/package-current`。本条覆盖较早「不更新 GitHub 附件」的限制，发布回执见 `releases/0.1.18-publication.json`，原构建记录见 `validation/0.1.18-settings-auto-mode.json`。

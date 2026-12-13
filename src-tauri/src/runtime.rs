@@ -138,6 +138,7 @@ pub struct Runtime {
     pub portable: bool,
     pub executable: PathBuf,
     pub exiting: AtomicBool,
+    pub(crate) force_exit: CancellationToken,
     pub administrative_lock: Mutex<()>,
     acceptance_firewall_pending: AtomicBool,
     acceptance_firewall_warning: StdMutex<Option<String>>,
@@ -269,6 +270,7 @@ impl Runtime {
             portable,
             executable,
             exiting: AtomicBool::new(false),
+            force_exit: CancellationToken::new(),
             administrative_lock: Mutex::new(()),
             overlay: Mutex::default(),
             annotation_host: Mutex::default(),
@@ -435,7 +437,7 @@ impl Runtime {
         if self.exiting.load(Ordering::SeqCst) {
             return Err(AppError::new(ErrorCode::Canceled, "接受控制启动已取消。"));
         }
-        let virtual_prepared = self.prepare_host_virtual_display().await?;
+        self.prepare_host_virtual_display().await?;
         let start_network = async {
             let mut result = self
                 .nat
@@ -490,9 +492,6 @@ impl Runtime {
                 if let Err(stop_error) = self.nat.set_server(false, "", "").await {
                     tracing::warn!(code = ?stop_error.code, "Could not roll back network server startup");
                 }
-            }
-            if virtual_prepared && !self.sunshine.running().await {
-                self.restore_host_virtual_display(false).await?;
             }
             return Err(error);
         }
@@ -916,6 +915,7 @@ impl Runtime {
             session.snapshot.error = error;
             if stage == "reconnecting" {
                 session.snapshot.annotation = Default::default();
+                session.snapshot.privacy_screen = Default::default();
                 session.annotation_width_picker = false;
             }
             if stage != "pairing" {
@@ -1486,6 +1486,7 @@ impl Runtime {
         if let Ok(snapshot) = self.snapshot().await {
             let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
         }
+        let mut last_privacy_stage = "";
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => return Ok(()),
@@ -1548,6 +1549,18 @@ impl Runtime {
                         {
                             annotation.toolbar_open = session.snapshot.annotation.toolbar_open;
                             session.snapshot.annotation = annotation;
+                        }
+                        let phase = response.pointer("/annotation/phase").and_then(|v| v.as_str());
+                        let stage = ["tcp", "tls", "hello", "ready", "failed"].into_iter()
+                            .find(|name| Some(*name) == phase).unwrap_or("idle");
+                        if stage != last_privacy_stage {
+                            tracing::info!(stage, previous = %last_privacy_stage, "Privacy channel client");
+                            last_privacy_stage = stage;
+                        }
+                        if let Some(privacy) = response.get("privacyScreen")
+                            .and_then(|value| serde_json::from_value(value.clone()).ok())
+                        {
+                            session.snapshot.privacy_screen = privacy;
                         }
                         self.emit_session(&session.snapshot);
                     }
@@ -1895,6 +1908,7 @@ impl Runtime {
                 continue;
             }
             let control = self.sunshine.poll_incoming_control(&self.vault).await;
+            self.update_privacy_lease(control.count == 1).await;
             if let Ok(mut audio) = self.host_audio.lock() {
                 if !self.exiting.load(Ordering::SeqCst) {
                     if let Err(error) = audio.update(control.count > 0) {
@@ -2039,6 +2053,7 @@ impl Runtime {
     async fn apply_session_patch(self: &Arc<Self>, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
         let annotation_action = matches!(&patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. });
         let toolbar_toggle = matches!(&patch, SessionPatch::AnnotationToolbar { .. });
+        let privacy_change = matches!(&patch, SessionPatch::PrivacyScreen { .. });
         let (preferences, address, app, pipe, token, pid, device_id, cancel) =
             {
                 let mut session = self.session.lock().await;
@@ -2138,10 +2153,19 @@ impl Runtime {
                     if let Some(annotation) = response.get("annotation") {
                         self.session.lock().await.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
                     }
+                    if privacy_change {
+                        let privacy = response.get("privacyScreen")
+                            .and_then(|value| serde_json::from_value(value.clone()).ok())
+                            .ok_or_else(|| AppError::new(ErrorCode::ProtocolUnsupported, "请更新控制端的完整 Moonlight 内核。"))?;
+                        self.session.lock().await.snapshot.privacy_screen = privacy;
+                    }
                 }
             }
             if restart {
                 self.stage("reconnecting", None).await;
+                if let Err(error) = controls::detach_performance(&self.app).await {
+                    tracing::warn!(code = ?error.code, "Could not detach the performance window before reconnecting");
+                }
                 self.kill_stream().await;
                 if self.session.lock().await.child.is_some() {
                     return Err(AppError::new(
@@ -2175,7 +2199,7 @@ impl Runtime {
                 }
                 self.await_stream(&cancel).await?;
             }
-            if let Some(device_id) = device_id.filter(|_| !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
+            if let Some(device_id) = device_id.filter(|_| !privacy_change && !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
                 let mut store = self.store()?;
                 if let Some(device) = store
                     .account_data
@@ -2216,6 +2240,9 @@ impl Runtime {
                 if let Err(error) = controls::show_remote_window(self, &owner).await {
                     tracing::warn!(code = ?error.code, "Could not activate the reconnected stream window");
                 }
+            }
+            if let Err(error) = controls::show_performance(self).await {
+                tracing::warn!(code = ?error.code, "Session performance window unavailable after reconnecting");
             }
         }
         if self.session.lock().await.snapshot.viewing {
@@ -2518,47 +2545,49 @@ impl Runtime {
             }
         }
     }
-    async fn show_quit_error(&self, error: AppError) {
-        self.exiting.store(false, Ordering::SeqCst);
-        tracing::warn!(code = ?error.code, "Application shutdown could not be confirmed");
-        if let Ok(mut store) = self.store() {
-            store.warning = Some(format!("退出尚未完成。{}", error.message));
-        }
-        if let Ok(snapshot) = self.refresh().await {
-            let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
-        }
-        crate::show_main_window(&self.app);
-    }
-    pub async fn quit(&self, stop_accepting: bool) {
-        if self.exiting.swap(true, Ordering::SeqCst) {
-            return;
-        }
+    async fn cleanup_on_exit(&self, stop_accepting: bool) -> Result<()> {
         self.session.lock().await.cancel.cancel();
         self.cancel_role_restore().await;
         self.kill_stream().await;
         controls::close(&self.app);
-        if let Err(error) = self.stop_annotation_host().await {
-            tracing::warn!(code = ?error.code, "Could not stop annotation host on exit");
-        }
         if self.session.lock().await.snapshot.id.is_some() {
             self.stage("disconnected", None).await;
         }
-        let permit = match tokio::time::timeout(Duration::from_secs(20), self.gate.acquire()).await
-        {
-            Ok(Ok(permit)) => permit,
-            _ => {
-                self.show_quit_error(AppError::new(ErrorCode::Timeout, "连接清理仍在进行。"))
-                    .await;
-                return;
-            }
-        };
-        let session_update = self.session_update.lock().await;
-        let guard = self.administrative_lock.lock().await;
+        let _permit = self.gate.acquire().await
+            .map_err(|_| AppError::new(ErrorCode::Busy, "连接清理仍在进行。"))?;
+        let _session_update = self.session_update.lock().await;
+        let _guard = self.administrative_lock.lock().await;
         let accept_control = self
             .store()
             .is_ok_and(|store| store.preferences.accept_control);
-        let (sunshine, network) = tokio::join!(
-            self.sunshine.stop_on_exit(stop_accepting || accept_control),
+        if stop_accepting {
+            log_exit_result("preferences", (|| {
+                let mut store = self.store()?;
+                store.preferences.accept_control = false;
+                store.preferences.always_accept_control = false;
+                store.save_preferences()
+            })());
+        }
+        let (host, network) = tokio::join!(
+            async {
+                let (result, annotation) = tokio::join!(
+                    self.sunshine.stop_on_exit(stop_accepting || accept_control),
+                    self.stop_annotation_host()
+                );
+                log_exit_result("annotation", annotation);
+                let stopped = result.is_ok();
+                log_exit_result("sunshine", result);
+                let (_, display) = tokio::join!(
+                    async {
+                        log_exit_result("vpn-firewall", self.sunshine.restore_vpn_firewall().await);
+                        log_exit_result("direct-firewall", self.sunshine.restore_direct_firewall().await);
+                    },
+                    async {
+                        if stopped { self.restore_host_virtual_display(false).await } else { Ok(()) }
+                    }
+                );
+                display
+            },
             async {
                 if self.engines.owns_nat().await {
                     self.engines.release_owned_nat().await?;
@@ -2573,36 +2602,105 @@ impl Runtime {
                 Ok(())
             }
         );
-        let firewall = self.sunshine.restore_vpn_firewall().await;
-        let direct_firewall = self.sunshine.restore_direct_firewall().await;
-        let display = if sunshine.is_ok() { self.restore_host_virtual_display(false).await } else { Ok(()) };
-        let result = sunshine.and(network).and(firewall).and(direct_firewall).and(display).and_then(|()| {
-            if stop_accepting {
-                let mut store = self.store()?;
-                store.preferences.accept_control = false;
-                store.preferences.always_accept_control = false;
-                store.save_preferences()?;
-            }
-            Ok(())
-        });
-        drop(guard);
-        drop(session_update);
-        drop(permit);
-        if let Err(error) = result {
-            self.show_quit_error(error).await;
+        log_exit_result("display", host);
+        log_exit_result("network", network);
+        Ok(())
+    }
+
+    pub async fn quit(&self, stop_accepting: bool) {
+        if self.exiting.swap(true, Ordering::SeqCst) {
             return;
         }
-        if let Ok(mut power) = self.power.lock() {
+        if let Some(exit) = self.app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
+            let _ = exit.set_text("强制退出");
+        }
+        self.pause_automatic_acceptance(true);
+        if !wait_for_exit_cleanup(&self.force_exit, Duration::from_secs(25),
+                                  self.cleanup_on_exit(stop_accepting)).await {
+            // The first wait may have stalled before reaching the owned processes.
+            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                let _ = tokio::join!(
+                    self.kill_stream(),
+                    self.stop_annotation_host(),
+                    self.sunshine.stop_on_exit(false),
+                    self.engines.release_owned_nat()
+                );
+            }).await;
+        }
+        if let Ok(mut power) = self.power.try_lock() {
             if let Err(error) = power.apply(false, false) {
                 tracing::warn!(message = %error.message, "Could not restore Windows display timeouts on exit");
             }
         }
-        if let Ok(mut audio) = self.host_audio.lock() {
+        if let Ok(mut audio) = self.host_audio.try_lock() {
             if let Err(error) = audio.update(false) {
                 tracing::warn!(code = ?error.code, "Could not restore host audio on exit");
             }
         }
         self.app.exit(0);
+    }
+}
+
+fn log_exit_result(step: &'static str, result: Result<()>) {
+    if let Err(error) = result {
+        tracing::warn!(step, code = ?error.code, "Exit cleanup incomplete");
+    }
+}
+
+async fn wait_for_exit_cleanup(
+    force: &CancellationToken,
+    limit: Duration,
+    cleanup: impl std::future::Future<Output = Result<()>>,
+) -> bool {
+    tokio::select! {
+        _ = force.cancelled() => tracing::warn!("Forced exit requested from tray"),
+        _ = tokio::time::sleep(limit) => tracing::warn!("Exit cleanup timed out"),
+        result = cleanup => {
+            let completed = result.is_ok();
+            log_exit_result("session", result);
+            return completed;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn firewall_conflict_does_not_cancel_exit() {
+        let directory = tempfile::tempdir().unwrap();
+        let data = directory.path().to_owned();
+        let state = data.join("network-firewall/sunshine.json");
+        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+        let original = br#"{"schema":1,"program":"old-package/sunshine.exe"}"#;
+        std::fs::write(&state, original).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let paths = EnginePaths::open(root.to_owned()).unwrap();
+        let sunshine = SunshineAdapter::new(paths, data, false).unwrap();
+        let force = CancellationToken::new();
+        assert!(wait_for_exit_cleanup(&force, Duration::from_secs(25), async {
+            let result = sunshine.restore_vpn_firewall().await;
+            assert!(result.as_ref().unwrap_err().message.contains("与保存的记录不一致"));
+            log_exit_result("vpn-firewall", result);
+            Ok(())
+        }).await);
+        assert_eq!(std::fs::read(state).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn forced_exit_interrupts_pending_cleanup() {
+        let force = CancellationToken::new();
+        force.cancel();
+        assert!(!wait_for_exit_cleanup(&force, Duration::from_secs(60), std::future::pending()).await);
+    }
+
+    #[tokio::test]
+    async fn stalled_exit_cleanup_has_a_deadline() {
+        assert!(!wait_for_exit_cleanup(&CancellationToken::new(), Duration::from_millis(1),
+                                       std::future::pending()).await);
     }
 }
 

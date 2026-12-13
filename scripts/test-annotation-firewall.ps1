@@ -31,7 +31,16 @@ function Get-NetFirewallProfile {
     param($PolicyStore)
     foreach ($taskProfile in @('Public','Private','Domain')) { [pscustomobject]@{Name=$taskProfile;Enabled='True';AllowInboundRules='True';AllowLocalFirewallRules='True'} }
 }
-function Get-NetFirewallRule { param($PolicyStore) $script:taskRules }
+function Get-NetFirewallRule {
+    param($PolicyStore,$Name,$Direction,$Action,$Enabled,$ErrorAction)
+    if (!$Name -and !($PolicyStore -eq 'ActiveStore' -and $Direction -eq 'Inbound' -and $Action -eq 'Block' -and $Enabled -eq 'True')) {
+        throw 'unexpected full rules enumeration'
+    }
+    $script:taskRules | Where-Object {
+        (!$Name -or $_.Name -eq $Name) -and (!$Action -or $_.Action -eq $Action) -and
+        (!$Enabled -or $_.Enabled -eq $Enabled) -and (!$Direction -or $_.Direction -eq $Direction)
+    }
+}
 function Get-NetFirewallApplicationFilter { param([Parameter(ValueFromPipeline=$true)]$InputObject) process { $InputObject.Application } }
 function Get-NetFirewallPortFilter { param([Parameter(ValueFromPipeline=$true)]$InputObject) process { $InputObject.Ports } }
 function Get-NetFirewallAddressFilter { param([Parameter(ValueFromPipeline=$true)]$InputObject) process { $InputObject.Addresses } }

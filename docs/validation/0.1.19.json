@@ -1,0 +1,14 @@
+{
+  "version": "0.1.19",
+  "date": "2026-12-13",
+  "delivery": "LLRemote-Portable-x64-0.1.19",
+  "executableSha256": "1de112ceb7cbf3c3deb96c025ce92556aed3d78225e96c7dfba99d89a21bbbe1",
+  "moonlightSha256": "f78d5137017d08d27a0894fc49fd81fb22cf86f763260abcbb6c1c5df0db781a",
+  "build": "Windows x64 Tauri Release",
+  "functionalTestsRunForRelease": false,
+  "notes": [
+    "Rebuilt the versioned application. Retained the existing Moonlight engine and system cursor behavior.",
+    "The host cursor, Start menu and taskbar may remain visible in wallpaper mode.",
+    "No new two-machine or hardware acceptance claimed."
+  ]
+}

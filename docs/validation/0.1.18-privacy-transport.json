@@ -1,0 +1,22 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-13",
+  "delivery": "LLRemote-Portable-x64-0.1.18-privacy-transport",
+  "changes": [
+    "Windows Sunshine 相对路径以程序旁 config 为基准，保留绝对路径",
+    "对端出示证书前关闭握手时尝试一次 P-256，保留 TLS 版本范围、配对与主机检查",
+    "被控端仅转发固定的 Privacy channel 阶段码"
+  ],
+  "validation": {
+    "rustSunshineFilter": {"passed": 10, "ignored": 2},
+    "tauriRelease": "passed",
+    "moonlightRelease": "passed",
+    "generatedCredentialsLoopback": "Two connections to a separate Moonlight helper reached READY and received the expected INACTIVE response without a real stream.",
+    "simulatedCloseBeforeServerHello": {"initialBytes": 1574, "retryBytes": 517, "reply": "inactive"},
+    "nativeRegression": "passed including display preflight, wrong pin, foreign client, revocation, host UUID, reconnect and timeout"
+  },
+  "limits": [
+    "本机控制端配置信息使用绝对路径。未取得原被控端对应时刻的日志，未确认原故障是否由相对路径或 TLS 消息长度引起。",
+    "仍待原双机实际联通、开启遮罩、确认远控画面和断线解除保护。"
+  ]
+}

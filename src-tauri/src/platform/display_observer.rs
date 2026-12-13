@@ -42,6 +42,13 @@ pub(crate) fn display_powered()->Option<bool> {
     #[cfg(windows)] {native::powered()}
     #[cfg(not(windows))] {None}
 }
+pub(crate) fn request_display_wake() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_DISPLAY_REQUIRED};
+        SetThreadExecutionState(ES_DISPLAY_REQUIRED);
+    }
+}
 #[cfg(all(test,windows))]
 mod tests {
     #[test]

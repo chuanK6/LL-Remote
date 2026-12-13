@@ -103,6 +103,8 @@ namespace LLRemote
         [DllImport("dxva2.dll")]
         private static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr monitor,byte code,out uint type,out uint current,out uint maximum);
         [DllImport("dxva2.dll")]
+        private static extern bool SetVCPFeature(IntPtr monitor,byte code,uint value);
+        [DllImport("dxva2.dll")]
         private static extern bool DestroyPhysicalMonitor(IntPtr monitor);
 
         [DllImport("user32.dll")]
@@ -585,7 +587,7 @@ namespace LLRemote
             return Serialize(Without(Query(QdcActivePaths), identity));
         }
 
-        private static bool? PhysicalPower(string output)
+        private static bool? PhysicalPower(string output,bool wake=false)
         {
             IntPtr found=IntPtr.Zero;
             MonitorCallback callback=delegate(IntPtr monitor,IntPtr dc,IntPtr rect,IntPtr data) {
@@ -597,6 +599,7 @@ namespace LLRemote
             if(found==IntPtr.Zero)return null;
             uint count;
             if(!GetNumberOfPhysicalMonitorsFromHMONITOR(found,out count) || count==0 || count>8)return null;
+            if(wake && count!=1)return null;
             PhysicalMonitor[] monitors=new PhysicalMonitor[count];
             bool known=false,unknown=false;
             try {
@@ -606,6 +609,7 @@ namespace LLRemote
                     if(monitor.Handle==IntPtr.Zero || !GetVCPFeatureAndVCPFeatureReply(monitor.Handle,0xd6,out type,out current,out maximum) || current<1 || current>5){unknown=true;continue;}
                     known=true;
                     if(current==1)return true;
+                    if(wake) return SetVCPFeature(monitor.Handle,0xd6,1);
                 }
                 return known && !unknown ? (bool?)false : null;
             } finally {foreach(PhysicalMonitor monitor in monitors)if(monitor.Handle!=IntPtr.Zero)DestroyPhysicalMonitor(monitor.Handle);}
@@ -642,6 +646,11 @@ namespace LLRemote
                 { selectedIdentity=current.Identities[i]; scale=ReadScale(current.Paths[i]); }
             return Json(new {physicalAvailable=available,physicalCount=outputs.Count,powerKnownCount=known,powerOffCount=off,outputName=selected,
                 physicalLayout=Serialize(Without(current,identity)),preferredIdentity=selectedIdentity,scalePercent=scale});
+        }
+
+        public static bool WakePhysical(string output)
+        {
+            return !String.IsNullOrEmpty(output) && PhysicalPower(output,true)==true;
         }
 
         private static int PhysicalIndex(NativeLayout original,string preferredIdentity)
@@ -871,6 +880,36 @@ namespace LLRemote
 
         public static string Restore(string originalSnapshot, string appliedSnapshot, string monitorInstance, bool explicitRestore, bool allowDeferred)
         {
+            return Restore(originalSnapshot, appliedSnapshot, monitorInstance, explicitRestore, allowDeferred, false);
+        }
+
+        private static bool KnownPhysicalReturn(NativeLayout original, NativeLayout applied, NativeLayout current, string identity)
+        {
+            if (applied.Paths.Length != 1 || !OwnActive(applied, identity) || !OwnActive(current, identity)) return false;
+            var originals = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string monitor in original.Identities) originals.Add(CanonicalInstance(monitor));
+            bool returned = false;
+            foreach (string monitor in current.Identities)
+            {
+                string target = CanonicalInstance(monitor);
+                if (target == identity) continue;
+                if (!originals.Contains(target)) return false;
+                returned = true;
+            }
+            return returned;
+        }
+
+        public static bool IsKnownPhysicalReturn(string originalSnapshot, string appliedSnapshot, string currentSnapshot, string monitorInstance)
+        {
+            NativeLayout original = Parse(originalSnapshot, true);
+            NativeLayout current = Parse(currentSnapshot);
+            return Same(Semantics(original), Semantics(current)) ||
+                KnownPhysicalReturn(original, Parse(appliedSnapshot), current, CanonicalInstance(monitorInstance));
+        }
+
+        public static string Restore(string originalSnapshot, string appliedSnapshot, string monitorInstance, bool explicitRestore,
+            bool allowDeferred, bool allowPhysicalReturn)
+        {
             try
             {
                 NativeLayout original = Parse(originalSnapshot, allowDeferred);
@@ -906,7 +945,8 @@ namespace LLRemote
                         return Json(new { restored = false, deferred = false, conflict = true, error = "monitor-identity-unknown" });
                     if (!ValidAppliedForRestore(original, applied, identity))
                         throw new DisplayFailure("applied-layout-invalid", 0);
-                    if (!Same(Semantics(current), Semantics(applied)))
+                    if (!Same(Semantics(current), Semantics(applied)) &&
+                        !(allowPhysicalReturn && KnownPhysicalReturn(original, applied, current, identity)))
                         return Json(new { restored = false, deferred = false, conflict = true, error = "display-layout-changed" });
                 }
                 if (restoration == null)

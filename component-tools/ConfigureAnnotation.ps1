@@ -48,7 +48,7 @@ try {
         $taskPhase = 'policy'
     }
     $taskChanges = @()
-    foreach ($taskBlock in Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' }) {
+    foreach ($taskBlock in Get-AnnotationInboundBlocks) {
         $taskApplication = $taskBlock | Get-NetFirewallApplicationFilter
         if ($taskApplication.Program -notin @($taskProgram,'Any')) { continue }
         $taskService = $taskBlock | Get-NetFirewallServiceFilter
@@ -82,7 +82,7 @@ try {
         $taskPhase = 'create-rule'
         New-NetFirewallRule -PolicyStore PersistentStore -Name $taskName -DisplayName $taskName -Group $taskGroup -Program $taskProgram -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -LocalAddress $taskIp -InterfaceAlias $taskInterfaces[0].InterfaceAlias -RemoteAddress Any -Profile Any -Enabled True -EdgeTraversalPolicy Block | Out-Null
         $taskPhase = 'verify-rule'
-        $taskActive = Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object { $_.Name -eq $taskName -and $_.Group -eq $taskGroup -and $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' }
+        $taskActive = Get-AnnotationRule $taskName ActiveStore | Where-Object { $_.Group -eq $taskGroup -and $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' -and $_.Direction -eq 'Inbound' }
         if (-not $taskActive -or ($taskActive | Get-NetFirewallApplicationFilter).Program -ne $taskProgram -or ($taskActive | Get-NetFirewallPortFilter).LocalPort -ne [string]$Port) { throw 'rules-ineffective' }
         if (-not (Test-AnnotationSameSet ($taskActive | Get-NetFirewallAddressFilter).LocalAddress @($taskIp)) -or -not (Test-AnnotationSameSet ($taskActive | Get-NetFirewallInterfaceFilter).InterfaceAlias @($taskInterfaces[0].InterfaceAlias))) { throw 'rules-ineffective' }
         Write-AnnotationState $taskStatePath $taskState

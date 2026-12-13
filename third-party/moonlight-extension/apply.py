@@ -18,7 +18,7 @@ def replace(file, old, new):
 
 addon = source / 'app' / 'llremote'
 addon.mkdir(parents=True, exist_ok=True)
-for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp']:
+for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp', 'llprivacyscreen.h', 'llprivacyscreen.cpp']:
     shutil.copyfile(extension / name, addon / name)
 replace('app/app.pro', 'SOURCES += \\\n    backend/nvaddress.cpp', 'SOURCES += llremote/llremotebridge.cpp\nHEADERS += llremote/llremotebridge.h\n\nSOURCES += \\\n    backend/nvaddress.cpp')
 replace('app/app.pro', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$$shell_quote($$system_path($$PWD/Moonlight.exe.manifest))')
@@ -367,11 +367,12 @@ project_path = source / 'app/app.pro'
 project_text = project_path.read_text(encoding='utf-8')
 project_marker = '\n# LLRemote shared annotation sources\n'
 project_text = project_text.split(project_marker, 1)[0].rstrip() + '\n'
-project_path.write_text(project_text + project_marker + 'SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp\nHEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h\n', encoding='utf-8', newline='\n')
+project_path.write_text(project_text + project_marker + 'SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp llremote/llprivacyscreen.cpp\nHEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h llremote/llprivacyscreen.h\n', encoding='utf-8', newline='\n')
 replace('app/main.cpp', '#include "llremote/llremotebridge.h"', '#include "llremote/llremotebridge.h"\n#include "llremote/llannotationhost.h"')
 replace('app/main.cpp', '    LLRemoteBridge::start();', '    LLRemoteBridge::start();\n    if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();')
 replace('app/streaming/session.cpp', '#include <memory>', '#include <memory>\n#include "../llremote/llannotation.h"')
 replace('app/streaming/session.cpp', '    m_InputHandler->setWindow(m_Window);', '    m_InputHandler->setWindow(m_Window);\n    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);')
+replace('app/streaming/session.cpp', '    QString rtspSessionUrl;\n\n    try {\n        NvHTTP http(m_Computer);', '    QString rtspSessionUrl;\n\n    LLAnnotation::prepareHostDisplay(m_Computer);\n    try {\n        NvHTTP http(m_Computer);')
 replace('app/streaming/session.cpp', '    LLRemoteBridge::setConnected(false);', '    LLAnnotation::stopSession();\n    LLRemoteBridge::setConnected(false);')
 replace('app/streaming/session.cpp', '        switch (event.type) {', '        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;\n        switch (event.type) {')
 replace('app/streaming/video/overlaymanager.h', '    OverlayStatusUpdate,', '    OverlayStatusUpdate,\n    OverlayAnnotation,')

@@ -205,13 +205,14 @@ pub struct VirtualDisplayManager {
     initialized: bool,
     failure: Option<AppError>,
     lease: Option<Lease>,
+    deferred_restore: bool,
 }
 impl VirtualDisplayManager {
     pub fn new(data_root: PathBuf, resource_root: PathBuf) -> Self {
         Self {
             journal_path: data_root.join("virtual-display-session.json"),
             executor: Box::new(NativeExecutor { data_root, resource_root }),
-            status: VirtualDisplayStatus::default(), initialized: false, failure: None, lease: None,
+            status: VirtualDisplayStatus::default(), initialized: false, failure: None, lease: None, deferred_restore: false,
         }
     }
     fn read_journal(&self) -> Result<Option<Journal>> {
@@ -277,6 +278,7 @@ impl VirtualDisplayManager {
         let report = self.executor.run(json!({"operation":"status"})).await?;
         self.status.driver_installed = report["driverInstalled"] == true;
         self.status.driver_managed = report["driverManaged"] == true;
+        self.deferred_restore = report["originalRestoreDeferred"] == true;
         self.status.recovery_pending = self.journal_path.exists() || report["recoveryPending"] == true;
         if self.status.error.is_none() && !self.status.active {
             self.status.status = if self.status.recovery_pending { "需要恢复" }
@@ -329,10 +331,37 @@ impl VirtualDisplayManager {
     }
     pub fn retry(&mut self) { self.failure = None; self.status.error = None; }
     pub fn has_session_journal(&self) -> bool { self.journal_path.exists() }
+    pub fn needs_physical_return(&self) -> bool {
+        self.deferred_restore || self.status.active || self.has_session_journal()
+    }
+    pub async fn try_return_to_physical(&mut self) -> Result<bool> {
+        if !self.needs_physical_return() { return Ok(false); }
+        let record = self.read_journal()?;
+        if self.lease.is_none() { self.lease = Some(Lease::acquire()?); }
+        let result = self.executor.run(json!({
+            "operation":"return-physical",
+            "originalLayout":record.as_ref().map(|journal| &journal.original_layout),
+            "appliedLayout":record.as_ref().and_then(|journal| journal.applied_layout.as_ref()),
+        })).await;
+        if record.is_none() { self.lease = None; }
+        if result?["restored"] != true { return Ok(false); }
+        if record.is_some() { fs::remove_file(&self.journal_path)?; }
+        self.status.active = false;
+        self.status.recovery_pending = false;
+        self.deferred_restore = false;
+        self.lease = None;
+        self.retry();
+        self.status.status = "已切回实体屏".into();
+        Ok(true)
+    }
     pub async fn physical_available(&mut self, preferred_output: &str, display_off: bool) -> Result<bool> {
         let report=self.executor.run(json!({"operation":"probe","preferredOutput":preferred_output,"displayOff":display_off})).await?;
         if report["mode"].is_object() { self.update_mode(&report["mode"]); }
         report["physicalAvailable"].as_bool().ok_or_else(|| AppError::new(ErrorCode::ProtocolUnsupported,"显示检测未返回有效状态，已保留当前采集。"))
+    }
+    pub async fn wake_physical(&self, preferred_output: &str) -> Result<()> {
+        self.executor.run(json!({"operation":"wake","preferredOutput":preferred_output})).await?;
+        Ok(())
     }
     pub async fn prepare(&mut self, options: &VirtualDisplayOptions) -> Result<String> {
         options.validate()?;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { FolderOpen } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
@@ -111,6 +112,11 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow label="运行方式"><span class="value-text">{{ app.snapshot.portable ? '便携目录版' : 'Windows 桌面版' }}</span></SettingRow>
     <SettingRow label="内核状态"><button class="tiny-button" @click="router.push('/diagnostics')">查看组件诊断 →</button></SettingRow>
     <SettingRow v-if="app.snapshot.dataDirectory" label="数据目录"><span class="path-text">{{ app.snapshot.dataDirectory }}</span></SettingRow>
+    <SettingRow label="运行日志">
+      <button class="tiny-button" :disabled="!native" @click="app.run(() => bridge.openAdvanced('logs'))">
+        <FolderOpen :size="14" aria-hidden="true" /> 打开日志目录
+      </button>
+    </SettingRow>
   </section>
   </div>
 

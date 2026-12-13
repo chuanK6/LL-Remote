@@ -878,6 +878,11 @@ pub async fn set_session_performance_enabled(
             store.save_preferences()?;
             return Err(error);
         }
+    } else if let Some(performance) = runtime.app.get_webview_window("session-performance") {
+        let _ = performance.hide();
+        performance.destroy().map_err(|error| AppError::new(
+            ErrorCode::SystemFailed, format!("无法关闭性能监测窗口：{error}"),
+        ))?;
     }
     Ok(())
 }
@@ -953,6 +958,16 @@ pub async fn open_advanced(
 ) -> Result<Option<String>> {
     main_only(&window)?;
     match app.as_str() {
+        "logs" => {
+            let directory = runtime.store()?.root.join("logs");
+            std::fs::create_dir_all(&directory)?;
+            let path = directory.to_string_lossy();
+            let normal = path.strip_prefix(r"\\?\").unwrap_or(&path);
+            let folder = normal.strip_prefix(r"UNC\").map(|tail| format!(r"\\{tail}"));
+            platform::open_url(folder.as_deref().unwrap_or(normal))
+                .map_err(|_| AppError::new(ErrorCode::SystemFailed, "无法打开日志目录。"))?;
+            Ok(None)
+        }
         "jiaoyue" => {
             runtime.engines.ensure_nat().await?;
             platform::open_url(&format!(

@@ -1,5 +1,5 @@
 diff --git a/app/app.pro b/app/app.pro
-index 1c0661b..eea3810 100644
+index 1c0661b..9793aee 100644
 --- a/app/app.pro
 +++ b/app/app.pro
 @@ -165,6 +165,9 @@ macx {
@@ -27,8 +27,8 @@ index 1c0661b..eea3810 100644
  DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"
 +
 +# LLRemote shared annotation sources
-+SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp
-+HEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h
++SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp llremote/llprivacyscreen.cpp
++HEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h llremote/llprivacyscreen.h
 diff --git a/app/backend/computermanager.cpp b/app/backend/computermanager.cpp
 index 96177da..2412273 100644
 --- a/app/backend/computermanager.cpp
@@ -714,7 +714,7 @@ index 0ddc778..9088789 100644
  #include <QtMath>
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..2025e0f 100644
+index 40c1e59..13d0807 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,4 +1,8 @@
@@ -821,7 +821,15 @@ index 40c1e59..2025e0f 100644
  }
  
  void Session::notifyMouseEmulationMode(bool enabled)
-@@ -1712,6 +1760,7 @@ bool Session::startConnectionAsync()
+@@ -1609,6 +1657,7 @@ bool Session::startConnectionAsync()
+ 
+     QString rtspSessionUrl;
+ 
++    LLAnnotation::prepareHostDisplay(m_Computer);
+     try {
+         NvHTTP http(m_Computer);
+         http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
+@@ -1712,6 +1761,7 @@ bool Session::startConnectionAsync()
          return false;
      }
  
@@ -829,7 +837,7 @@ index 40c1e59..2025e0f 100644
      emit connectionStarted();
      return true;
  }
-@@ -1814,6 +1863,9 @@ void Session::exec()
+@@ -1814,6 +1864,9 @@ void Session::exec()
      SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
  
      // We always want a resizable window with High DPI enabled
@@ -839,7 +847,7 @@ index 40c1e59..2025e0f 100644
      Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
  
      // If we're starting in windowed mode and the Moonlight GUI is maximized or
-@@ -1877,6 +1929,7 @@ void Session::exec()
+@@ -1877,6 +1930,7 @@ void Session::exec()
      }
  
      m_InputHandler->setWindow(m_Window);
@@ -847,7 +855,7 @@ index 40c1e59..2025e0f 100644
  
      QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
      QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
-@@ -1995,6 +2048,7 @@ void Session::exec()
+@@ -1995,6 +2049,7 @@ void Session::exec()
              continue;
          }
  #endif
@@ -855,7 +863,7 @@ index 40c1e59..2025e0f 100644
          switch (event.type) {
          case SDL_QUIT:
              SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-@@ -2003,6 +2057,12 @@ void Session::exec()
+@@ -2003,6 +2058,12 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -868,7 +876,7 @@ index 40c1e59..2025e0f 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2313,6 +2373,8 @@ DispatchDeferredCleanup:
+@@ -2313,6 +2374,8 @@ DispatchDeferredCleanup:
  
      // Uncapture the mouse and hide the window immediately,
      // so we can return to the Qt GUI ASAP.
@@ -877,7 +885,7 @@ index 40c1e59..2025e0f 100644
      m_InputHandler->setCaptureActive(false);
      SDL_EnableScreenSaver();
      SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "0");
-@@ -2377,3 +2439,115 @@ DispatchDeferredCleanup:
+@@ -2377,3 +2440,118 @@ DispatchDeferredCleanup:
      // reference.
      QThreadPool::globalInstance()->start(new DeferredSessionCleanupTask(this));
  }
@@ -906,6 +914,9 @@ index 40c1e59..2025e0f 100644
 +        LLAnnotation::viewingChanged(patch["enabled"].toBool());
 +        LLAnnotation::refresh(m_Window, m_OverlayManager);
 +        return true;
++    }
++    if (kind == "privacyScreen") {
++        return LLAnnotation::applyPrivacy(patch);
 +    }
 +    if (kind == "annotationToolbar" || kind == "annotation" || kind == "view") {
 +        return LLAnnotation::apply(patch, m_Window, m_OverlayManager);

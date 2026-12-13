@@ -125,6 +125,12 @@ $taskForeignSemantic = "$taskSecond|1920|1080|0|0|4|1|1|60|1|1|$taskSecond"
 $taskReplaced = New-FixtureLayout ([byte[]]((New-FixturePath) + $taskVirtualPath)) `
     ([byte[]]((New-FixtureMode) + $taskVirtualMode)) @($taskSecond,$taskVirtual) @($taskForeignSemantic,$taskVirtualSemantic)
 Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskReplaced $taskVirtual)) 'installer restore rejects a replaced original target'
+$taskOriginalJson = $taskOriginal | ConvertTo-Json -Compress
+$taskVirtualJson = $taskOnlyVirtual | ConvertTo-Json -Compress
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::IsKnownPhysicalReturn($taskOriginalJson,$taskVirtualJson,($taskExtended | ConvertTo-Json -Compress),$taskVirtual)) 'returning original extended beside the owned output permits restoration'
+Assert-Topology ([LLRemote.VirtualDisplayTopology]::IsKnownPhysicalReturn($taskOriginalJson,$taskVirtualJson,($taskVirtualClone | ConvertTo-Json -Compress),$taskVirtual)) 'returning original mirrored beside the owned output permits restoration'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::IsKnownPhysicalReturn($taskOriginalJson,$taskVirtualJson,($taskReplaced | ConvertTo-Json -Compress),$taskVirtual)) 'foreign physical output cannot replace a saved original'
+Assert-Topology (-not [LLRemote.VirtualDisplayTopology]::IsKnownPhysicalReturn($taskOriginalJson,$taskVirtualJson,$taskVirtualJson,$taskVirtual)) 'only-owned screen cannot trigger physical return'
 $taskDuplicateOwn = New-FixtureLayout ([byte[]]((New-FixturePath) + $taskVirtualPath)) `
     ([byte[]]((New-FixtureMode) + $taskVirtualMode)) @($taskVirtual,$taskVirtual) @($taskOnlyVirtualSemantic,$taskVirtualSemantic)
 Assert-Topology (-not (Test-AppliedRestore $taskOriginal $taskDuplicateOwn $taskVirtual)) 'installer restore rejects duplicate owned identities'

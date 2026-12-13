@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { FolderOpen, RefreshCw } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
 import FeedbackMessage from './FeedbackMessage.vue'
 
 const app = useAppStore()
+const host = computed(() => app.snapshot.annotationHost)
+const endpoint = computed(() => {
+  const address = host.value?.address
+  if (!address || !host.value?.port) return ''
+  return (address.includes(':') ? '[' + address + ']' : address) + ':' + host.value.port
+})
 const retrying = ref(false)
 async function retry() {
   if (retrying.value || app.loading || !native) return
@@ -17,13 +24,23 @@ async function retry() {
 </script>
 
 <template>
-  <div v-if="app.snapshot.annotationHost?.error" class="annotation-notice">
-    <FeedbackMessage :message="app.snapshot.annotationHost.error" kind="warning" />
-    <button type="button" class="tiny-button" :disabled="!native || app.loading || retrying" @click="retry">{{ retrying ? '正在重试标注…' : '重试标注' }}</button>
+  <div v-if="host && (host.error || host.ready)" :class="host.error ? 'annotation-notice' : 'annotation-ready'">
+    <div class="channel-row">
+      <span>隐私屏与标注 · {{ host.ready ? '正在监听' : '未就绪' }}<template v-if="endpoint"> TCP {{ endpoint }}</template></span>
+      <button type="button" class="tiny-button" :disabled="!native || app.loading || retrying" @click="retry">
+        <RefreshCw :size="14" aria-hidden="true" />{{ retrying ? '正在重试…' : host.ready ? '刷新访问规则' : '重试服务' }}
+      </button>
+      <button type="button" class="tiny-button" :disabled="!native" @click="app.run(() => bridge.openAdvanced('logs'))">
+        <FolderOpen :size="14" aria-hidden="true" />打开日志目录
+      </button>
+    </div>
+    <FeedbackMessage v-if="host.error" :message="host.error" kind="warning" />
   </div>
 </template>
 
 <style scoped>
-.annotation-notice { margin: 8px 0 12px; }
-.annotation-notice button { margin-top: 4px; }
+.annotation-notice, .annotation-ready { margin: 8px 0 12px; }
+.channel-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.channel-row span { margin-right: auto; overflow-wrap: anywhere; }
+.channel-row button { display: inline-flex; align-items: center; gap: 4px; }
 </style>

@@ -76,9 +76,8 @@ impl Runtime {
             self.sunshine
                 .prepare_direct_firewall(&address, port, access == DirectAccess::Internet)
                 .await?;
-            let mut virtual_prepared = false;
             let result = async {
-                virtual_prepared = self.prepare_host_virtual_display().await?;
+                self.prepare_host_virtual_display().await?;
                 self.sunshine.start().await?;
                 let endpoint = SocketAddr::new(ip, port).to_string();
                 probe_host(&endpoint, None, &CancellationToken::new()).await.map_err(|_| {
@@ -93,12 +92,7 @@ impl Runtime {
                 } else {
                     self.sunshine.stop().await
                 };
-                let display = if virtual_prepared && stop.is_ok() {
-                    self.restore_host_virtual_display(false).await
-                } else {
-                    Ok(())
-                };
-                firewall.and(stop).and(display)?;
+                firewall.and(stop)?;
                 return Err(error);
             }
             *self.direct_acceptance.lock().await = Some(Acceptance {

@@ -7,10 +7,13 @@ namespace Overlay { class OverlayManager; }
 
 namespace LLAnnotation {
 constexpr int EventCode = 0x4c50;
+void prepareHostDisplay(NvComputer* computer);
 void startSession(NvComputer* computer, SDL_Window* window, int width, int height);
 void stopSession();
 void viewingChanged(bool enabled);
 QJsonObject status();
+QJsonObject privacyStatus();
+bool applyPrivacy(const QJsonObject& patch);
 bool apply(const QJsonObject& patch, SDL_Window* window, Overlay::OverlayManager& overlay);
 bool handleEvent(const SDL_Event& event, SDL_Window* window, Overlay::OverlayManager& overlay);
 void redraw();

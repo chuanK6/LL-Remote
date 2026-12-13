@@ -71,6 +71,17 @@ async function render(path: string, snapshot: AppSnapshot, attach = false) {
 }
 
 describe('本机协助信息分享', () => {
+  it('显示隐私屏实际监听端点，打开日志不重启服务', async () => {
+    const snapshot = sharingSnapshot()
+    snapshot.annotationHost = { ready: true, address: '10.6.22.1', port: 48020, error: null }
+    const { page } = await render('/assist', snapshot)
+    const row = page.get('.annotation-ready')
+    expect(row.text()).toContain('正在监听 TCP 10.6.22.1:48020')
+    await row.findAll('button')[1]!.trigger('click')
+    expect(bridge.openAdvanced).toHaveBeenCalledWith('logs')
+    expect(bridge.retryAnnotationHost).not.toHaveBeenCalled()
+    expect(bridge.acceptControl).not.toHaveBeenCalled()
+  })
   it('接受控制期间连续快照保持标注提示、密码显示、焦点和滚动位置', async () => {
     const snapshot = sharingSnapshot()
     snapshot.annotationHost = { ready: false, port: 48020, error: '测试标注规则失败' }

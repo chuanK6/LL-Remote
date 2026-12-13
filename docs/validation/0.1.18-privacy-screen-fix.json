@@ -1,0 +1,33 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-13",
+  "delivery": "LLRemote-Portable-x64-0.1.18-privacy-screen-fix",
+  "observations": [
+    "用户试用报告隐私屏显示断开。",
+    "控制端日志显示两次串流正常进入 streaming，旧版将隐私屏的错误统一显示为断开。",
+    "只读检查观察到旧版 Moonlight 向 TCP 48020 连接时处于 SynSent。被控端实际监听和防火墙状态未取得。"
+  ],
+  "changes": [
+    "悬浮球菜单直接开关隐私屏，加高至 466 DIP，完整显示常用选项。",
+    "保留四个设置类别和键盘导航，隐藏滚动条但保持滚动。",
+    "首击主动连接配对通道，保留详细故障诊断和重连入口。",
+    "隐私屏通道与标注显示窗口的准备解耦，复用现有接受控制和配对。",
+    "虚拟屏只在收到配对连接预检或实际入站串流时评估，尝试唤醒实体屏并复查后才切换。",
+    "隐私屏关屏期间保留关闭状态，串流结束后按既有恢复策略处理。"
+  ],
+  "validation": {
+    "frontendTargetedTestsPassed": 18,
+    "browserTestsPassed": 6,
+    "rustCheck": "passed",
+    "moonlightReleaseBuild": "passed",
+    "nativeScreenChecksPassed": 4,
+    "topologyFixtureTestsPassed": 67,
+    "displayOffFixtureTestsPassed": 10,
+    "profileFallbackFixtureTestsPassed": 12,
+    "annotationTlsRegression": "passed, includes the first toggle in normal streaming mode and refusal diagnostics"
+  },
+  "remainingAcceptance": [
+    "在原被控端确认 TCP 48020 响应、隐私屏启用、画面、键鼠与恢复，待两端使用修正版复测。",
+    "接受控制待命时关屏、接入时正常唤醒、无法唤醒时切入虚拟屏和断线恢复须在原硬件验证。"
+  ]
+}

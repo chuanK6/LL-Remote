@@ -16,31 +16,52 @@ use zeroize::Zeroizing;
 pub struct HostService {
     child: Option<Child>,
     configuration: Option<String>,
+    output: String,
     pipe: String,
     token: Zeroizing<String>,
     attempts: AttemptGate,
     firewall_pending: bool,
     cleanup_blocked: bool,
+    display_preflight: bool,
+    privacy_off: bool,
     pub status: AnnotationHostStatus,
 }
 
 #[derive(Default)]
 struct AttemptGate {
     failed_configuration: Option<String>,
+    retry_after: Option<std::time::Instant>,
+    retries: usize,
 }
 
 impl AttemptGate {
     fn enter(&mut self, configuration: &str, force: bool) -> bool {
-        if !force && self.failed_configuration.as_deref() == Some(configuration) {
+        let changed = self.failed_configuration.as_deref() != Some(configuration);
+        if !force && !changed && !self.retry_after.is_some_and(|at| std::time::Instant::now() >= at) {
             return false;
         }
-        // Every early return remains blocked until success, config change or retry.
+        if force || changed {
+            self.retries = 0;
+        }
+        self.retry_after = None;
         self.failed_configuration = Some(configuration.to_owned());
         true
     }
-    fn reset(&mut self) {
-        self.failed_configuration = None;
+    fn retry_transient(&mut self) {
+        if let Some(delay) = [3, 10, 30].get(self.retries) {
+            self.retry_after = Some(std::time::Instant::now() + Duration::from_secs(*delay));
+            self.retries += 1;
+        }
     }
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+fn address_ready(address: &str) -> bool {
+    let Ok(ip) = address.parse::<std::net::IpAddr>() else { return false };
+    // A local bind checks address assignment without sending a packet.
+    !ip.is_unspecified() && !ip.is_multicast() && std::net::UdpSocket::bind((ip, 0)).is_ok()
 }
 
 impl HostService {
@@ -68,7 +89,7 @@ fn firewall_error(response: &serde_json::Value) -> AppError {
             "Windows 防火墙策略禁止本机放行标注端口，请检查组织策略后重试标注。",
         ),
         "address-not-bound" => (
-            ErrorCode::SystemFailed,
+            ErrorCode::NetworkFailed,
             "标注使用的网卡地址尚未就绪，请在网卡就绪后重试标注。",
         ),
         "state-conflict" | "state-invalid" | "owned-rule-conflict" => (
@@ -161,15 +182,17 @@ impl Runtime {
             process.args(["-LocalAddress", address]);
         }
         let output =
-            tokio::time::timeout(Duration::from_secs(15), process.kill_on_drop(true).output())
+            tokio::time::timeout(Duration::from_secs(40), process.kill_on_drop(true).output())
                 .await
-                .map_err(|_| AppError::new(ErrorCode::Timeout, "标注访问规则调整超时。"))??;
+                .map_err(|_| AppError::new(ErrorCode::Timeout, "隐私屏与标注访问规则调整超时。"))??;
         let response: serde_json::Value =
             serde_json::from_slice(&output.stdout).unwrap_or_default();
         if output.status.success() && response["ok"] == true {
             return Ok(());
         }
-        Err(firewall_error(&response))
+        let error = firewall_error(&response);
+        tracing::warn!(action, detail = %error.message, "Privacy channel access rule failure");
+        Err(error)
     }
 
     async fn stop_annotation_inner(&self, service: &mut HostService, force: bool) -> Result<bool> {
@@ -190,6 +213,9 @@ impl Runtime {
             }
         }
         service.child = None;
+        service.output.clear();
+        service.display_preflight = false;
+        service.privacy_off = false;
         service.status.ready = false;
         if service.firewall_pending {
             if !service.begin_cleanup(force) {
@@ -265,39 +291,90 @@ impl Runtime {
         self.update_annotation_host(false).await;
     }
 
+    pub async fn update_privacy_lease(&self, active_stream: bool) {
+        let Ok(mut service) = self.annotation_host.try_lock() else { return };
+        if let Some(pid) = service.child.as_ref().and_then(Child::id) {
+            let response = self.moonlight.ipc(
+                &service.pipe, &service.token, "privacyLease",
+                json!({ "active": active_stream }), pid,
+            ).await;
+            if let Ok(response) = response {
+                service.display_preflight = response["displayPreflight"] == true;
+                service.privacy_off = response["privacyActive"] == true || response["privacyOff"] == true;
+            } else {
+                service.display_preflight = false;
+            }
+        }
+    }
+
+    pub(super) async fn display_preflight_state(&self) -> (bool, bool) {
+        let service = self.annotation_host.lock().await;
+        (service.display_preflight, service.privacy_off)
+    }
+
+    pub(super) async fn finish_display_preflight(&self) {
+        let mut service = self.annotation_host.lock().await;
+        if !service.display_preflight { return; }
+        service.display_preflight = false;
+        if let Some(pid) = service.child.as_ref().and_then(Child::id) {
+            let _ = self.moonlight.ipc(
+                &service.pipe, &service.token, "displayPrepared", json!({}), pid,
+            ).await;
+        }
+    }
+
     pub async fn retry_annotation_host(&self) {
         self.update_annotation_host(true).await;
     }
 
     async fn update_annotation_host(&self, force: bool) {
         let mut service = self.annotation_host.lock().await;
+        let previous = service.status.clone();
         let result = self.sync_annotation_inner(&mut service, force).await;
         if let Err(error) = result {
-            tracing::warn!(code = ?error.code, "Annotation host unavailable");
-            service.status.ready = false;
+            if previous.error.as_deref() != Some(&error.message) || force {
+                tracing::warn!(code = ?error.code, "Privacy channel host operation failed");
+            }
             service.status.error = Some(error.message);
+        }
+        if previous.ready != service.status.ready || previous.error != service.status.error
+            || previous.address != service.status.address || previous.port != service.status.port || force {
+            tracing::info!(listening = service.status.ready, address = ?service.status.address,
+                port = ?service.status.port, failed = service.status.error.is_some(), "Privacy channel host status");
         }
     }
 
     async fn sync_annotation_inner(&self, service: &mut HostService, force: bool) -> Result<()> {
         let account = self.nat.cached_account().await;
         let direct = self.annotation_direct_address().await;
-        let accepting = self.store()?.preferences.accept_control
+        let requested = self.store()?.preferences.accept_control;
+        let accepting = requested
             && account.authenticated
             && account.server_running;
         let address = direct.or_else(|| accepting.then_some(account.local_vpn_address).flatten());
-        let active = address.is_some()
-            && !self.exiting.load(std::sync::atomic::Ordering::SeqCst)
-            && self.sunshine.running().await;
-        if !active {
+        let exiting = self.exiting.load(std::sync::atomic::Ordering::SeqCst);
+        let waiting = if exiting || (!requested && address.is_none()) {
+            None
+        } else if address.is_none() {
+            Some("等待皎月连提供本机组网地址。")
+        } else if !self.sunshine.running().await {
+            Some("等待 Sunshine 启动。")
+        } else if !address_ready(address.as_deref().unwrap()) {
+            Some("等待 Windows 网卡地址就绪，将自动重试。")
+        } else { None };
+        if exiting || waiting.is_some() || address.is_none() {
             service.attempts.reset();
             if self.stop_annotation_inner(service, force).await? {
-                service.status = AnnotationHostStatus::default();
+                service.status = AnnotationHostStatus {
+                    error: waiting.map(String::from),
+                    ..Default::default()
+                };
             }
             return Ok(());
         }
         let address = address.unwrap();
         let (state, certificate, key, output, port) = self.sunshine.annotation_parameters()?;
+        let display_preflight = self.store()?.preferences.virtual_display && !self.sunshine.external;
         let generation = |path: &std::path::Path| {
             std::fs::metadata(path)
                 .ok()
@@ -307,7 +384,8 @@ impl Runtime {
                 .unwrap_or_default()
         };
         let configuration = format!(
-            "{address}:{port}:{output}:{}:{}:{}",
+            "{address}:{port}:{display_preflight}:{}:{}:{}:{}",
+            state.display(),
             certificate.display(),
             generation(&certificate),
             generation(&key)
@@ -319,14 +397,28 @@ impl Runtime {
                 .as_mut()
                 .is_some_and(|child| child.try_wait().ok() == Some(None))
         {
-            return Ok(());
+            if force {
+                let program = self.engines.paths.executable(&self.engines.paths.manifest.moonlight)?;
+                self.annotation_firewall("apply", &program, Some(&address), port).await?;
+                service.status.error = None;
+                tracing::info!(port, "Privacy channel access rules refreshed");
+            }
+            if service.output == output { return Ok(()); }
+            if let Some(pid) = service.child.as_ref().and_then(Child::id) {
+                if self.moonlight.ipc(&service.pipe, &service.token, "annotationOutput",
+                    json!({"output": output}), pid).await.is_ok() {
+                    service.output = output;
+                    return Ok(());
+                }
+            }
         }
+        let attempt_key = format!("{configuration}:{}", generation(&state));
         let configuration_changed = service
             .attempts
             .failed_configuration
             .as_deref()
-            .is_some_and(|previous| previous != configuration);
-        if !service.attempts.enter(&configuration, force) {
+            .is_some_and(|previous| previous != attempt_key);
+        if !service.attempts.enter(&attempt_key, force) {
             return Ok(());
         }
         if !self
@@ -335,6 +427,9 @@ impl Runtime {
         {
             return Ok(());
         }
+        service.status.address = Some(address.clone());
+        service.status.port = Some(port);
+        tracing::info!(address = %address, port, "Privacy channel starting listener");
         let executable = self
             .engines
             .paths
@@ -358,7 +453,9 @@ impl Runtime {
             .env("LLREMOTE_ANNOTATION_KEY", key)
             .env("LLREMOTE_ANNOTATION_BIND", &address)
             .env("LLREMOTE_ANNOTATION_PORT", port.to_string())
-            .env("LLREMOTE_ANNOTATION_OUTPUT", output)
+            .env("LLREMOTE_ANNOTATION_OUTPUT", &output)
+            .env("LLREMOTE_DISPLAY_PREFLIGHT", if display_preflight { "1" } else { "0" })
+            .env("LLREMOTE_PRIVACY_WALLPAPERS", self.engines.paths.root.join("component-tools/privacy-wallpapers"))
             .env("LLREMOTE_ANNOTATION_PARENT", std::process::id().to_string())
             .env("LLREMOTE_PIPE_NAME", &pipe)
             .env("LLREMOTE_SESSION_TOKEN", token.as_str())
@@ -367,17 +464,23 @@ impl Runtime {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         let mut child = process.spawn()?;
-        let output = child
+        let stdout = child
             .stdout
             .take()
             .ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "标注服务没有提供就绪信号。"))?;
-        let mut reader = BufReader::new(output).lines();
+        let mut reader = BufReader::new(stdout).lines();
         let readiness = tokio::time::timeout(Duration::from_secs(8), async {
             while let Some(line) = reader.next_line().await? {
                 if line == "LLREMOTE_ANNOTATION_READY" {
                     return Ok(());
                 }
                 if line.starts_with("LLREMOTE_ANNOTATION_ERROR_") {
+                    if line == "LLREMOTE_ANNOTATION_ERROR_BIND" {
+                        service.attempts.retry_transient();
+                        tracing::warn!(port, "Privacy channel bind failed");
+                        return Err(AppError::new(ErrorCode::SystemFailed,
+                            format!("无法监听 {address} 的 TCP {port}，请检查网卡或端口占用。")));
+                    }
                     if let Some(error) = capture_start_error(&line) { return Err(error); }
                     return Err(AppError::new(
                         ErrorCode::SystemFailed,
@@ -411,12 +514,15 @@ impl Runtime {
         service.token = token;
         service.child = Some(child);
         service.configuration = Some(configuration);
+        service.output = output;
         service.status = AnnotationHostStatus {
             ready: false,
+            address: Some(address.clone()),
             port: Some(port),
             error: service.status.error.clone(),
         };
         service.firewall_pending = true;
+        tracing::info!(port, "Privacy channel checking access rules");
         if let Err(error) = self
             .annotation_firewall("apply", &executable, Some(&address), port)
             .await
@@ -428,12 +534,27 @@ impl Runtime {
                     format!("{}；{}", error.message, cleanup.message),
                 ));
             }
+            if error.retryable {
+                service.attempts.retry_transient();
+            }
             return Err(error);
         }
-        // Drain only fixed readiness output; do not forward native output or paths.
-        tokio::spawn(async move { while reader.next_line().await.ok().flatten().is_some() {} });
+        // Accept fixed diagnostic codes only. Never forward raw native output.
+        tokio::spawn(async move {
+            while let Ok(Some(line)) = reader.next_line().await {
+                if let Some(stage) = line.strip_prefix("LLREMOTE_CHANNEL_") {
+                    match stage {
+                        "TCP" | "TLS" | "READY" | "CLOSED" => tracing::info!(stage, "Privacy channel"),
+                        "FULL" | "TLS_FAILED" | "STATE" | "NO_CERT" | "PAIRING" | "HOST" | "INACTIVE" =>
+                            tracing::warn!(stage, "Privacy channel"),
+                        _ => (),
+                    }
+                }
+            }
+        });
         service.status = AnnotationHostStatus {
             ready: true,
+            address: Some(address),
             port: Some(port),
             error: None,
         };
@@ -445,6 +566,25 @@ impl Runtime {
 #[cfg(test)]
 mod capture_tests {
     use super::*;
+    #[test]
+    fn only_transient_failures_retry_and_backoff_is_bounded() {
+        let mut gate = AttemptGate::default();
+        assert!(gate.enter("a", false));
+        for _ in 0..3 {
+            gate.retry_transient();
+            assert!(!gate.enter("a", false));
+            assert!(gate.retry_after.is_some());
+            gate.retry_after = Some(std::time::Instant::now());
+            assert!(gate.enter("a", false));
+        }
+        gate.retry_transient();
+        assert!(!gate.enter("a", false));
+        assert!(gate.enter("a", true));
+        assert_eq!(gate.retries, 0);
+        assert!(address_ready("127.0.0.1"));
+        assert!(!address_ready("0.0.0.0"));
+        assert!(!address_ready("invalid"));
+    }
     #[test]
     fn failed_cleanup_waits_for_explicit_retry_and_keeps_the_error() {
         let mut service = HostService::default();
@@ -474,6 +614,8 @@ mod capture_tests {
 
     #[test]
     fn firewall_diagnostics_are_localized_and_do_not_forward_private_text() {
+        assert!(firewall_error(&json!({"code":"address-not-bound"})).retryable);
+        assert!(!firewall_error(&json!({"code":"explicit-port-block"})).retryable);
         let denied = firewall_error(
             &json!({"code":"access-denied","phase":"create-rule","hresult":-2147024891i64,"nativeErrorCode":5}),
         );

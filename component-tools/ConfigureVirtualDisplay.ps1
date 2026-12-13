@@ -663,7 +663,7 @@ function RecoverDisplay([bool]$Explicit, [bool]$DisableDevice) {
 
 try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
-    if ($request.operation -notin @('status','plan','probe','configure-mode','install','remove','recover','enable','disable','capture','activate','restore')) { Fail 'invalid-operation' }
+    if ($request.operation -notin @('status','plan','probe','wake','configure-mode','install','remove','recover','enable','disable','capture','activate','restore','return-physical')) { Fail 'invalid-operation' }
     Phase 'load-native'
     $scriptDirectory = NormalPath $PSScriptRoot
     Add-Type -TypeDefinition ([IO.File]::ReadAllText([IO.Path]::Combine($scriptDirectory,'VirtualDisplayDevice.cs')))
@@ -681,7 +681,7 @@ try {
     if (-not $script:lease) { Fail 'busy' }
     Phase 'read-state'
     $script:state=ReadState
-    if($request.operation -in @('install','remove','enable','disable','configure-mode','activate','restore') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and ($script:state.phase -ne 'installed' -or [bool]$script:state.originalRestoreDeferred -or [bool]$request.disableDevice))) {
+    if($request.operation -in @('install','remove','enable','disable','configure-mode','activate','restore','return-physical') -or ($request.operation -eq 'recover' -and $null -ne $script:state -and ($script:state.phase -ne 'installed' -or [bool]$script:state.originalRestoreDeferred -or [bool]$request.disableDevice))) {
         Phase 'admin-check'
         if(-not (IsAdministrator)) { Fail 'administrator-required' }
     }
@@ -726,6 +726,12 @@ try {
                 $data | Add-Member -MemberType NoteProperty -Name mode -Value $mode
             }
         }
+        'wake' {
+            Phase 'wake-physical'
+            $monitor=if($null -ne $script:state){[string]$script:state.monitorInstance}else{''}
+            $selection=[LLRemote.VirtualDisplayTopology]::ProbePhysical($monitor,[string]$request.preferredOutput,$true) | ConvertFrom-Json
+            $data=@{requested=((-not [string]::IsNullOrEmpty($selection.preferredIdentity)) -and [LLRemote.VirtualDisplayTopology]::WakePhysical([string]$selection.outputName))}
+        }
         'install' {
             $resourceRoot=NormalPath $request.resourceRoot
             $script:sourcePackage=[IO.Path]::Combine($resourceRoot,'component-tools','VirtualDisplayDriver')
@@ -759,6 +765,35 @@ try {
             $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
             if ([string]::IsNullOrEmpty($monitor)) { Fail 'monitor-not-ready' }
             $data=ActivateConfiguredMode $monitor $request
+        }
+        'return-physical' {
+            Phase 'return-physical'
+            $data=@{restored=$false}
+            $original=[string]$request.originalLayout
+            $applied=[string]$request.appliedLayout
+            if([string]::IsNullOrEmpty($original) -and $null -ne $script:state -and $script:state.originalRestoreDeferred) {
+                $original=[string]$script:state.originalInstallLayout
+                $applied=[string]$script:state.appliedInstallLayout
+            }
+            if([string]::IsNullOrEmpty($original) -or [string]::IsNullOrEmpty($applied)) { break }
+            $device=RequireInstalled
+            $monitor=[LLRemote.VirtualDisplayDevice]::FindMonitor()
+            if([string]::IsNullOrEmpty($monitor)) { $monitor=$script:state.monitorInstance }
+            if([string]::IsNullOrEmpty($monitor)) { break }
+            $physical=[LLRemote.VirtualDisplayTopology]::ProbePhysical($monitor,'',$false) | ConvertFrom-Json
+            if(-not $physical.physicalAvailable) { break }
+            $current=[LLRemote.VirtualDisplayTopology]::Capture()
+            if(-not [LLRemote.VirtualDisplayTopology]::IsKnownPhysicalReturn($original,$applied,$current,$monitor)) { break }
+            $restored=[LLRemote.VirtualDisplayTopology]::Restore($original,$applied,$monitor,$false,$true,$true) | ConvertFrom-Json
+            if($restored.deferred) { break }
+            if(-not $restored.restored) { FailNativeResult $restored 'display-restore-pending' }
+            if($device.enabled) {
+                RequireSafeDisable
+                [LLRemote.VirtualDisplayDevice]::Disable()
+            }
+            $script:state.lastPhysicalLayout=$original
+            ClearDeferredLayout
+            $data.restored=$true
         }
         'restore' {
             Phase 'restore-display'

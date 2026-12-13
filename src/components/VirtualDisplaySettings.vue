@@ -52,7 +52,7 @@ function setEnabled(enabled: boolean) {
 
 <template>
   <div class="virtual-display-settings">
-    <SettingRow label="虚拟显示器" detail="在被控电脑开启，首次开启自动准备内置虚拟屏。实体屏可用时按原方式连接；检测到显示关闭或输出不可用时切到虚拟屏。电脑本身需要保持运行。">
+    <SettingRow label="虚拟显示器" detail="在被控电脑开启，首次开启自动准备内置驱动。收到远控请求时优先唤醒实体屏，确认仍不可用时使用虚拟屏。电脑本身需要保持运行。">
       <ToggleSwitch :model-value="preferences.virtualDisplay" label="虚拟显示器"
         :disabled="!native || working || (locked && !canFinishDisable) || (!preferences.virtualDisplay && foreignDisplay)"
         @update:model-value="setEnabled" />

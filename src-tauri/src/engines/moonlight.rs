@@ -394,7 +394,7 @@ impl MoonlightAdapter {
                 "此 Moonlight 内核未提供 LL 会话扩展。",
             ));
         }
-        if !["status", "apply", "disconnect", "input"].contains(&action) {
+        if !["status", "apply", "disconnect", "input", "privacyLease", "displayPrepared", "annotationOutput"].contains(&action) {
             return Err(AppError::new(
                 ErrorCode::PermissionDenied,
                 "会话操作不在允许范围内。",

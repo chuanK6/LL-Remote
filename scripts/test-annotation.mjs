@@ -22,4 +22,5 @@ run('python.exe', [join(root, 'third-party/moonlight-extension/apply.py')])
 writeFileSync(join(build, 'annotation-test.pro'), `QT += core gui network qml\nCONFIG += console c++17 release\nCONFIG -= app_bundle\nTEMPLATE = app\nTARGET = annotation-test\nSOURCES += "${addon}/annotation-test.cpp" "${source}/app/llremote/llannotationmodel.cpp" "${source}/app/backend/nvaddress.cpp"\nINCLUDEPATH += "${source}" "${source}/app" "${source}/moonlight-common-c/moonlight-common-c/src" "${dependency}/include" "${dependency}/include/x64" "${dependency}/include/x64/SDL2"\nLIBS += "${dependency}/lib/x64/libcrypto.lib" "${dependency}/lib/x64/SDL2.lib" user32.lib ole32.lib\nQMAKE_CXXFLAGS += /utf-8\n`)
 run(join(qt, 'bin', 'qmake.exe'), ['annotation-test.pro'])
 run('nmake.exe', ['/NOLOGO'])
-console.log(run(join(build, 'release', 'annotation-test.exe'), []).trim())
+const helper = process.argv[2] ? [resolve(process.argv[2])] : []
+console.log(run(join(build, 'release', 'annotation-test.exe'), helper).trim())

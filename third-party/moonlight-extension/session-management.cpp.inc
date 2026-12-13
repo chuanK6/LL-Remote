@@ -23,6 +23,9 @@ bool Session::llRemoteRequest(const QJsonObject& request)
         LLAnnotation::refresh(m_Window, m_OverlayManager);
         return true;
     }
+    if (kind == "privacyScreen") {
+        return LLAnnotation::applyPrivacy(patch);
+    }
     if (kind == "annotationToolbar" || kind == "annotation" || kind == "view") {
         return LLAnnotation::apply(patch, m_Window, m_OverlayManager);
     }

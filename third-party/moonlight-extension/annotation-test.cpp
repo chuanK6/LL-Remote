@@ -4,6 +4,7 @@
 #include <cassert>
 #include <QCoreApplication>
 #include <QTemporaryDir>
+#include <QProcess>
 #include <QDir>
 #include <QImage>
 #include <QThread>
@@ -13,6 +14,7 @@
 #define SDL_MAIN_HANDLED
 // Exercise the production TLS server without a desktop window or Sunshine.
 #include "app/llremote/llannotationhost.cpp"
+#include "app/llremote/llprivacyscreen.cpp"
 // Also exercise the production client thread; identity/rendering boundaries use
 // isolated fixtures and never load personal Moonlight settings or a desktop.
 #include "app/llremote/llannotation.cpp"
@@ -31,17 +33,17 @@ struct Credentials {
     QSslCertificate cert;
     QSslKey privateKey;
 };
-Credentials makeCredentials() {
+Credentials makeCredentials(const char* commonName = "NVIDIA GameStream Client") {
     auto key = EVP_RSA_gen(2048);
     auto certificate = X509_new();
     assert(key && certificate);
     X509_set_version(certificate, 2);
-    ASN1_INTEGER_set(X509_get_serialNumber(certificate), 1);
+    ASN1_INTEGER_set(X509_get_serialNumber(certificate), 0);
     X509_gmtime_adj(X509_getm_notBefore(certificate), -60);
     X509_gmtime_adj(X509_getm_notAfter(certificate), 86400);
     X509_set_pubkey(certificate, key);
     auto name = X509_get_subject_name(certificate);
-    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("LL annotation fixture"), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(commonName), -1, -1, 0);
     X509_set_issuer_name(certificate, name); assert(X509_sign(certificate, key, EVP_sha256()));
     auto certBio = BIO_new(BIO_s_mem()), keyBio = BIO_new(BIO_s_mem());
     PEM_write_bio_X509(certBio, certificate); PEM_write_bio_PrivateKey(keyBio, key, nullptr, nullptr, 0, nullptr, nullptr);
@@ -62,6 +64,58 @@ QString id() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     using namespace LLAnnotation;
+#ifdef Q_OS_WIN32
+    {
+        POINTER_DEVICE_INFO devices[2]{};
+        devices[0].pointerDeviceType = POINTER_DEVICE_TYPE_TOUCH;
+        wcscpy_s(devices[0].productString, L"\\??\\VIRTUAL_DIGITIZER");
+        const auto virtualName = [](HANDLE) { return QStringLiteral("\\\\?\\VIRTUAL_DIGITIZER"); };
+        const auto flags = NID_READY | NID_INTEGRATED_TOUCH | NID_MULTI_INPUT;
+        assert(classifyDigitizers(flags, devices, 1, virtualName).isEmpty());
+        assert(classifyDigitizers(flags, devices, 1, [](HANDLE) { return QString(); }) == "digitizerRead");
+        assert(classifyDigitizers(flags, devices, 1, [](HANDLE) { return QStringLiteral("\\\\?\\VIRTUAL_DIGITIZER_extra"); }) == "touchOther");
+        assert(classifyDigitizers(flags, devices, 0, virtualName) == "digitizerUnknown");
+        assert(classifyDigitizers(0, devices, 0, virtualName).isEmpty());
+        devices[1].pointerDeviceType = POINTER_DEVICE_TYPE_TOUCH;
+        assert(classifyDigitizers(flags, devices, 2, virtualName) == "digitizerMismatch");
+        devices[1].device = reinterpret_cast<HANDLE>(1);
+        const auto mixed = [&](HANDLE device) {
+            return device ? QStringLiteral("\\\\?\\HID#test") : virtualName(device);
+        };
+        assert(classifyDigitizers(flags, devices, 2, mixed) == "touchHid");
+        devices[1].pointerDeviceType = POINTER_DEVICE_TYPE_EXTERNAL_PEN;
+        assert(classifyDigitizers(flags, devices, 2, mixed) == "penDevice");
+        devices[1].pointerDeviceType = POINTER_DEVICE_TYPE_INTEGRATED_PEN;
+        assert(classifyDigitizers(flags, devices, 2, mixed) == "penDevice");
+        devices[1].pointerDeviceType = POINTER_DEVICE_TYPE_TOUCH_PAD;
+        assert(classifyDigitizers(flags, devices, 2, mixed) == "touchPad");
+        devices[1].pointerDeviceType = POINTER_DEVICE_TYPE_MAX;
+        assert(classifyDigitizers(flags, devices, 2, mixed) == "digitizerUnknown");
+        const auto synthetic = [](POINTER_DEVICE_TYPE type, const QString& id, const QString& rawId) {
+            return windowsVirtualDigitizer(type, QStringLiteral("\\??\\Microsoft HID RID\\000D_") + id,
+                QStringLiteral("\\\\?\\Microsoft HID RID\\000D_") + rawId);
+        };
+        assert(synthetic(POINTER_DEVICE_TYPE_TOUCH, "0004\\12", "0004\\12"));
+        assert(synthetic(POINTER_DEVICE_TYPE_INTEGRATED_PEN, "0002\\6", "0002\\6"));
+        assert(!synthetic(POINTER_DEVICE_TYPE_TOUCH, "0004\\12", "0004\\13"));
+        assert(!synthetic(POINTER_DEVICE_TYPE_TOUCH, "0002\\6", "0002\\6"));
+        assert(!synthetic(POINTER_DEVICE_TYPE_TOUCH_PAD, "0004\\12", "0004\\12"));
+        assert(!synthetic(POINTER_DEVICE_TYPE_TOUCH, "0004\\1x", "0004\\1x"));
+        assert(!synthetic(POINTER_DEVICE_TYPE_TOUCH, "0004\\", "0004\\"));
+        assert(!synthetic(POINTER_DEVICE_TYPE_TOUCH, "0004\\3\\4", "0004\\3\\4"));
+        wcscpy_s(devices[0].productString, L"\\??\\Microsoft HID RID\\000D_0004\\3");
+        devices[1].pointerDeviceType = POINTER_DEVICE_TYPE_TOUCH;
+        assert(classifyDigitizers(flags, devices, 2, [](HANDLE device) {
+            return device ? QStringLiteral("\\\\?\\HID#test") :
+                            QStringLiteral("\\\\?\\Microsoft HID RID\\000D_0004\\3");
+        }) == "touchHid");
+        assert(privacyMessage("touchHid") != privacyMessage("digitizerRead"));
+        const auto result = digitizerError();
+        fprintf(stdout, "Digitizer checks passed, local flags=%d, result=%s\n",
+            GetSystemMetrics(SM_DIGITIZER), result.isEmpty() ? "allowed" : qPrintable(result));
+        fflush(stdout);
+    }
+#endif
     const auto owner = id(), otherOwner = id(), stroke = id();
     Document document;
     const QJsonObject begin{{"op", "begin"}, {"id", stroke}, {"color", "#ff4d4f"}, {"width", 4}, {"point", QJsonArray{0.25, 0.5}}};
@@ -96,21 +150,27 @@ int main(int argc, char** argv) {
     assert(view.point({300, 300}, 800, 600, 16.0/9, after)); assert((before - after).manhattanLength() < 0.00001);
     assert(view.point({600, 600}, 1600, 1200, 16.0/9, after)); assert((before - after).manhattanLength() < 0.00001);
 
-    const auto serverKeys = makeCredentials(), paired = makeCredentials(), foreign = makeCredentials();
+    const auto serverKeys = makeCredentials("Sunshine Gamestream Host"), paired = makeCredentials(), foreign = makeCredentials();
     const auto host = id();
     QJsonArray pairedDevices{QJsonObject{{"cert", QString::fromUtf8(paired.certificate)}, {"enabled", "true"}}};
     QJsonObject state{{"root", QJsonObject{{"uniqueid", host}, {"named_devices", pairedDevices}}}};
     assert(trustedCertificate(paired.cert, state)); assert(!trustedCertificate(foreign.cert, state));
     auto disabled = state; auto root = disabled["root"].toObject(); auto devices = root["named_devices"].toArray(); auto device = devices[0].toObject(); device["enabled"] = "false"; devices[0] = device; root["named_devices"] = devices; disabled["root"] = root;
     assert(!trustedCertificate(paired.cert, disabled));
+    const QJsonArray legacyDevices{QJsonObject{{"certs", QJsonArray{QString::fromUtf8(paired.certificate)}}}};
+    const QJsonObject legacyState{{"root", QJsonObject{{"uniqueid", host}, {"devices", legacyDevices}}}};
+    assert(trustedCertificate(paired.cert, legacyState));
+    assert(!trustedCertificate(foreign.cert, legacyState));
+    root["devices"] = legacyDevices; disabled["root"] = root;
+    assert(!trustedCertificate(paired.cert, disabled));
     QTemporaryDir temporary(QDir::currentPath() + "/tls-fixture-XXXXXX"); assert(temporary.isValid());
     const auto statePath = temporary.filePath("sunshine_state.json");
     const auto save = [&](const QJsonObject& value) { QFile file(statePath); assert(file.open(QIODevice::WriteOnly)); file.write(QJsonDocument(value).toJson()); };
-    save(state);
+    save(legacyState);
     Server server; server.statePath = statePath;
     server.ssl = QSslConfiguration::defaultConfiguration(); server.ssl.setProtocol(QSsl::TlsV1_2OrLater);
     server.ssl.setLocalCertificate(serverKeys.cert); server.ssl.setPrivateKey(serverKeys.privateKey);
-    server.ssl.setPeerVerifyMode(QSslSocket::VerifyPeer);
+    server.ssl.setPeerVerifyMode(QSslSocket::QueryPeer);
     assert(server.listen(QHostAddress::LocalHost, 0));
     auto clientConfig = QSslConfiguration::defaultConfiguration(); clientConfig.setProtocol(QSsl::TlsV1_2OrLater);
     clientConfig.setLocalCertificate(paired.cert); clientConfig.setPrivateKey(paired.privateKey); clientConfig.setCaCertificates({serverKeys.cert});
@@ -127,12 +187,27 @@ int main(int argc, char** argv) {
     write({{"op", "hello"}, {"session", owner}, {"host", host}}, 0);
     assert(waitFor([&] { return !replies.isEmpty(); })); assert(replies[0].toObject()["op"] == QJsonValue("ready"));
     assert(replies[0].toObject()["renderMode"] == QJsonValue("local"));
+    assert(!replies[0].toObject()["privacyScreen"].toBool());
     write(begin, 1); assert(waitFor([&] { return server.document.strokeCount() == 1 && replies.size() == 2; }));
     const auto assignedOwner = replies[0].toObject()["owner"].toString();
     assert(validId(assignedOwner) && assignedOwner != owner);
     assert(replies[1].toObject()["owner"] == QJsonValue(assignedOwner));
     Document receiver; assert(receiver.apply(assignedOwner, replies[1].toObject()));
     assert(receiver.snapshot() == server.document.snapshot());
+    write({{"op", "privacyScreen"}, {"mode", "wallpaper"}, {"wallpaper", 1}}, 2);
+    assert(waitFor([&] { return replies.size() == 3; }));
+    assert(replies.last().toObject()["op"] == QJsonValue("privacyStatus"));
+    assert(replies.last().toObject()["error"] == QJsonValue("disabled"));
+    server.privacyAllowed = true;
+    write({{"op", "privacyScreen"}, {"mode", "wallpaper"}, {"wallpaper", 1}}, 3);
+    assert(waitFor([&] { return replies.size() == 4; }));
+    assert(replies.last().toObject()["error"] == QJsonValue("inactive"));
+    server.renewPrivacy(true);
+    write({{"op", "privacyScreen"}, {"mode", "wallpaper"}, {"wallpaper", 14}}, 4);
+    assert(waitFor([&] { return replies.size() == 5; }));
+    assert(replies.last().toObject()["error"] == QJsonValue("invalid"));
+    server.renewPrivacy(false);
+    server.privacyAllowed = false;
 
     QSslSocket outsider; auto outsiderConfig = clientConfig; outsiderConfig.setLocalCertificate(foreign.cert); outsiderConfig.setPrivateKey(foreign.privateKey); outsider.setSslConfiguration(outsiderConfig);
     QObject::connect(&outsider, qOverload<const QList<QSslError>&>(&QSslSocket::sslErrors), &outsider, [&](const QList<QSslError>& errors) { outsider.ignoreSslErrors(errors); });
@@ -149,11 +224,11 @@ int main(int argc, char** argv) {
     const auto outsiderHello = QJsonDocument::fromJson(outsider.readAll().split('\n')[0]).object();
     assert(outsiderHello["op"] == QJsonValue("ready") && outsiderHello["owner"].toString() != assignedOwner);
     outsider.write(QJsonDocument(QJsonObject{{"version", 1}, {"seq", 1}, {"op", "clear"}}).toJson(QJsonDocument::Compact) + '\n');
-    assert(waitFor([&] { return replies.size() >= 3; }));
+    assert(waitFor([&] { return replies.size() >= 6; }));
     assert(server.document.strokeCount() == 1 && client.state() == QAbstractSocket::ConnectedState);
     outsider.abort(); assert(waitFor([&] { return server.peers.size() == 1; }));
     // Revocation is enforced on the next request, as well as the heartbeat.
-    save(disabled); write({{"op", "ping"}}, 2);
+    save(disabled); write({{"op", "ping"}}, 5);
     assert(waitFor([&] { return client.state() == QAbstractSocket::UnconnectedState && server.document.empty(); }));
     save(state); replies = {}; buffer.clear(); server.hostCaptured = true;
     client.connectToHostEncrypted("127.0.0.1", server.serverPort()); assert(waitFor([&] { return client.isEncrypted(); }));
@@ -170,13 +245,31 @@ int main(int argc, char** argv) {
     fixtureClientSsl = clientConfig;
     std::atomic<int> fixturePort{0};
     std::atomic<int> fixtureStrokes{0};
+    std::atomic<int> fixtureDisplayRequests{0};
+    std::atomic<int> fixtureAnnotationOutput{0};
     std::atomic<bool> fixtureStop{false};
     auto serverThread = QThread::create([&] {
         Server isolated; isolated.statePath = statePath; isolated.ssl = server.ssl;
+        isolated.privacyAllowed = true;
+        isolated.displayPreflightEnabled = true;
         assert(isolated.listen(QHostAddress::LocalHost, 0));
         fixturePort.store(isolated.serverPort());
         QEventLoop loop; QTimer timer;
-        QObject::connect(&timer, &QTimer::timeout, &timer, [&] { fixtureStrokes.store(isolated.document.strokeCount()); if (fixtureStop.load()) loop.quit(); });
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            fixtureStrokes.store(isolated.document.strokeCount());
+            if (isolated.displayPending()) {
+                ++fixtureDisplayRequests;
+                isolated.displayPrepared();
+            }
+            if (const auto change = fixtureAnnotationOutput.exchange(0)) {
+                auto peers = isolated.peers;
+                for (const auto& peer : peers) {
+                    if (peer->ready && peer->followsDisplay)
+                        isolated.write(peer, {{"op", "annotationDisplay"}, {"available", change == 2}, {"renderMode", "local"}});
+                }
+            }
+            if (fixtureStop.load()) loop.quit();
+        });
         timer.start(10); loop.exec();
     });
     save(state); serverThread->start();
@@ -211,6 +304,161 @@ int main(int argc, char** argv) {
     assert(annotationAddress(computer.activeAddress,selected));
     assert(selected.address()=="127.0.0.1" && selected.port()==fixturePort.load()-PortOffset);
     computer.uuid = host; computer.serverCert = serverKeys.cert;
+    {
+        // Close before ServerHello, then relay the second handshake unmodified.
+        QTcpServer relay;
+        QList<int> helloSizes;
+        assert(relay.listen(QHostAddress::LocalHost, 0));
+        QObject::connect(&relay, &QTcpServer::newConnection, &relay, [&] {
+            auto incoming = relay.nextPendingConnection();
+            auto upstream = new QTcpSocket(incoming);
+            QObject::connect(incoming, &QTcpSocket::readyRead, incoming, [&, incoming, upstream] {
+                if (!incoming->property("started").toBool()) {
+                    if (incoming->bytesAvailable() < 5) return;
+                    const auto header = incoming->peek(5);
+                    const int size = 5 + quint8(header[3]) * 256 + quint8(header[4]);
+                    if (incoming->bytesAvailable() < size) return;
+                    incoming->setProperty("started", true);
+                    helloSizes.append(size);
+                    if (helloSizes.size() == 1) {
+                        incoming->readAll();
+                        incoming->disconnectFromHost();
+                        return;
+                    }
+                    upstream->connectToHost(QHostAddress::LocalHost, fixturePort.load());
+                }
+                upstream->write(incoming->readAll());
+            });
+            QObject::connect(upstream, &QTcpSocket::readyRead, incoming, [incoming, upstream] {
+                incoming->write(upstream->readAll());
+            });
+            QObject::connect(incoming, &QTcpSocket::disconnected, incoming, &QObject::deleteLater);
+        });
+        endpoint(relay.serverPort());
+        LLRemoteInput::watching.store(false);
+        startSession(&computer, window, 1920, 1080);
+        assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
+        const bool replied = waitFor([] { return !privacyStatus()["pending"].toBool(); });
+        fprintf(stdout, "ClientHello sizes %d -> %d, reply %s\n", helloSizes.value(0), helloSizes.value(1),
+            QJsonDocument(privacyStatus()).toJson(QJsonDocument::Compact).constData());
+        fflush(stdout);
+        assert(replied && helloSizes.size() == 2 && helloSizes[1] < helloSizes[0]);
+        assert(privacyStatus()["available"].toBool());
+        assert(privacyStatus()["error"] == QJsonValue(privacyMessage("inactive")));
+        stopSession();
+        endpoint(fixturePort.load());
+    }
+    if (argc == 2) {
+        const QFileInfo executable(app.arguments().at(1));
+        assert(executable.isFile());
+        QTcpServer reservation;
+        assert(reservation.listen(QHostAddress::LocalHost, 0));
+        const auto port = reservation.serverPort();
+        reservation.close();
+        const auto pipeName = "LLRemote-test-" + id();
+        auto env = QProcessEnvironment::systemEnvironment();
+        const auto putFile = [&](const QString& name, const QByteArray& bytes) {
+            QFile file(temporary.filePath(name));
+            assert(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+            return file.fileName();
+        };
+        env.insert("LLREMOTE_ANNOTATION_CERT", putFile("cert.pem", serverKeys.certificate));
+        env.insert("LLREMOTE_ANNOTATION_KEY", putFile("key.pem", serverKeys.key));
+        env.insert("LLREMOTE_ANNOTATION_STATE", statePath);
+        env.insert("LLREMOTE_ANNOTATION_BIND", "127.0.0.1");
+        env.insert("LLREMOTE_ANNOTATION_PORT", QString::number(port));
+        env.insert("LLREMOTE_ANNOTATION_OUTPUT", "no-such-display");
+        // Stop after device validation, before creating any cover or input hooks.
+        env.insert("LLREMOTE_PRIVACY_WALLPAPERS", temporary.filePath("missing-wallpapers"));
+        env.insert("LLREMOTE_ANNOTATION_PARENT", QString::number(app.applicationPid()));
+        env.insert("LLREMOTE_ANNOTATION_HOST", "1");
+        env.insert("LLREMOTE_PIPE_NAME", pipeName);
+        env.insert("LLREMOTE_MOONLIGHT_DATA_DIR", temporary.path());
+        QProcess helper;
+        helper.setWorkingDirectory(executable.absolutePath());
+        helper.setProcessEnvironment(env);
+        helper.start(executable.absoluteFilePath(), {"--ll-annotation-host"});
+        assert(helper.waitForStarted());
+        QByteArray lines;
+        assert(waitFor([&] {
+            lines += helper.readAllStandardOutput();
+            return lines.contains("LLREMOTE_ANNOTATION_READY");
+        }, 8000));
+        endpoint(port);
+        LLRemoteInput::watching.store(false);
+        for (int i = 0; i < 2; ++i) {
+            startSession(&computer, window, 1920, 1080);
+            assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
+            assert(waitFor([] { return !privacyStatus()["pending"].toBool(); }));
+            fprintf(stdout, "Packaged helper: %s\n", QJsonDocument(privacyStatus()).toJson(QJsonDocument::Compact).constData());
+            fflush(stdout);
+            assert(privacyStatus()["available"].toBool());
+            assert(privacyStatus()["error"] == QJsonValue(privacyMessage("inactive")));
+            if (i == 1) {
+                const auto controlRequest = [&](const QString& action, const QJsonObject& payload) {
+                    QLocalSocket local;
+                    local.connectToServer(pipeName);
+                    if (!local.waitForConnected(2000)) return false;
+                    local.write(QJsonDocument(QJsonObject{{"version",1},{"action",action},
+                        {"payload",payload},{"token",QString::fromUtf8(fixtureToken)}}).toJson(QJsonDocument::Compact)+'\n');
+                    local.flush();
+                    if (!local.canReadLine() && !local.waitForReadyRead(3000)) return false;
+                    return QJsonDocument::fromJson(local.readLine()).object().value("ok").toBool();
+                };
+                for (int tick = 0; tick < 30; ++tick) {
+                    if (!controlRequest("privacyLease", {{"active", tick > 1 && tick < 28}})) {
+                        helper.waitForFinished(2000);
+                        fprintf(stdout, "Lease failed tick=%d running=%d exit=0x%08x\n", tick,
+                            helper.state() == QProcess::Running, unsigned(helper.exitCode()));
+                        fflush(stdout);
+                        stopSession();
+                        return 2;
+                    }
+                    if (tick == 5) assert(controlRequest("annotationOutput", {{"output","absent-display-2"}}));
+                    if (tick == 7) {
+                        const auto reason = digitizerError();
+                        assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
+                        assert(waitFor([] { return !privacyStatus()["pending"].toBool(); }));
+                        const auto reply = privacyStatus();
+                        fprintf(stdout, "Live device check: %s\n", QJsonDocument(reply).toJson(QJsonDocument::Compact).constData());
+                        fflush(stdout);
+                        assert(reply["mode"] == QJsonValue("disabled"));
+                        assert(reply["error"] == QJsonValue(privacyMessage(reason.isEmpty() ? QStringLiteral("wallpaper") : reason)));
+                    }
+                    QThread::msleep(1000);
+                    assert(privacyStatus()["available"].toBool());
+                }
+                fprintf(stdout, "Same helper survived 30 leases and output update\n");
+                fflush(stdout);
+            }
+            stopSession();
+        }
+        QLocalSocket ipc;
+        ipc.connectToServer(pipeName);
+        assert(ipc.waitForConnected(3000));
+        ipc.write(QJsonDocument(QJsonObject{{"version",1},{"action","disconnect"},{"token",QString::fromUtf8(fixtureToken)}}).toJson(QJsonDocument::Compact)+'\n');
+        ipc.flush();
+        assert(helper.waitForFinished(5000) && helper.exitCode() == 0);
+        lines += helper.readAllStandardOutput();
+        for (const auto code : {"TCP", "TLS", "READY", "INACTIVE"})
+            assert(lines.count(QByteArray("LLREMOTE_CHANNEL_") + code) == 2);
+        endpoint(fixturePort.load());
+    }
+    assert(fixtureDisplayRequests.load() == 0);
+    prepareHostDisplay(&computer);
+    assert(fixtureDisplayRequests.load() == 1);
+    fprintf(stdout, "Authenticated display preflight completes before GameStream launch\n"); fflush(stdout);
+    LLRemoteInput::watching.store(false);
+    startSession(&computer, window, 1920, 1080);
+    assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
+    fixtureClock.restart();
+    while (privacyStatus()["pending"].toBool() && fixtureClock.elapsed() < 5000) QThread::msleep(5);
+    assert(privacyStatus()["available"].toBool() && !privacyStatus()["pending"].toBool());
+    assert(privacyStatus()["mode"] == QJsonValue("disabled"));
+    assert(privacyStatus()["error"] == QJsonValue(privacyMessage("inactive")));
+    assert(!status()["available"].toBool());
+    stopSession();
+    fprintf(stdout, "Privacy toggle connects from normal mode and reports the host reply\n"); fflush(stdout);
     LLRemoteInput::watching.store(true);
     startSession(&computer, window, 1920, 1080);
     fixtureClock.restart();
@@ -221,6 +469,14 @@ int main(int argc, char** argv) {
     assert(status()["message"].toString().isEmpty());
     assert(ipcStatus()["available"]==QJsonValue(true));
     assert(ipcStatus()["phase"]==QJsonValue("ready"));
+    fixtureAnnotationOutput.store(1);
+    fixtureClock.restart();
+    while (status()["available"].toBool() && fixtureClock.elapsed() < 5000) QThread::msleep(5);
+    assert(!status()["available"].toBool() && privacyStatus()["available"].toBool());
+    fixtureAnnotationOutput.store(2);
+    fixtureClock.restart();
+    while (!status()["available"].toBool() && fixtureClock.elapsed() < 5000) QThread::msleep(5);
+    assert(status()["available"].toBool() && privacyStatus()["available"].toBool());
     Overlay::OverlayManager overlay;
     const auto setToolbar = [&](bool open) {
         return apply({{"kind", "annotationToolbar"}, {"open", open}}, window, overlay);
@@ -307,6 +563,11 @@ int main(int argc, char** argv) {
     while (status()["phase"].toString()!="failed" && fixtureClock.elapsed()<5000) QThread::msleep(5);
     assert(status()["phase"]==QJsonValue("failed"));
     assert(status()["message"].toString().contains(QStringLiteral("拒绝标注")));
+    assert(applyPrivacy({{"mode", "retry"}, {"wallpaper", 1}}));
+    fixtureClock.restart();
+    while (!privacyStatus()["error"].toString().contains(QStringLiteral("网络错误")) &&
+           fixtureClock.elapsed() < 5000) QThread::msleep(5);
+    assert(privacyStatus()["error"].toString().contains(QStringLiteral("拒绝隐私屏")));
     assert(setToolbar(true));
     assert(status()["tool"] == QJsonValue("pan"));
     assert(!apply({{"kind", "annotation"}, {"action", "pen"}}, window, overlay));

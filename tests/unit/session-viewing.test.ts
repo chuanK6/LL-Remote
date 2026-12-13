@@ -163,10 +163,45 @@ describe('悬浮球操作模式', () => {
 })
 
 describe('悬浮球设置菜单', () => {
-  it('按顺序显示七项，更多为空，最后一项退出当前会话', async () => {
+  it('安全菜单按被控端确认的状态显示隐私屏，并提交壁纸选择', async () => {
+    const ready = { available: true, pending: false, mode: 'disabled', wallpaper: 1, error: null } as const
     const session = await openPanel()
-    const labels = panel!.get('.menu-list').findAll('button').map(button => button.text())
-    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '更多', '退出远控'])
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, privacyScreen: ready })
+    await openPage('security')
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', {
+      kind: 'privacyScreen', mode: 'query', wallpaper: 1,
+    })
+    const settings = panel!.get('[aria-label="隐私屏设置"]')
+    expect(settings.findAll('.wallpaper-choice')).toHaveLength(13)
+    await settings.get('[aria-label="壁纸 3"]').trigger('click')
+    expect(settings.get('img').attributes('src')).toContain('/3.jpg')
+    expect(bridge.updateSession).toHaveBeenCalledTimes(1)
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({
+      ...session, privacyScreen: { ...ready, mode: 'wallpaper', wallpaper: 3 },
+    })
+    await settings.get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', {
+      kind: 'privacyScreen', mode: 'wallpaper', wallpaper: 3,
+    })
+    expect(settings.get('[role="status"]').text()).toBe('壁纸保护中')
+    expect(settings.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+    await settings.get('[aria-label="下一张壁纸"]').trigger('click')
+    expect(settings.get('.privacy-apply').text()).toBe('应用更改')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({
+      ...session, privacyScreen: { ...ready, mode: 'wallpaper', wallpaper: 4 },
+    })
+    await settings.get('.privacy-apply').trigger('click')
+    await flushPromises()
+    expect(settings.find('.privacy-apply').exists()).toBe(false)
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', {
+      kind: 'privacyScreen', mode: 'wallpaper', wallpaper: 4,
+    })
+  })
+  it('按顺序显示八项，更多为空，最后一项退出当前会话', async () => {
+    const session = await openPanel()
+    const labels = panel!.get('.menu-list').findAll('.menu-row').map(button => button.text())
+    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '安全', '更多', '退出远控'])
     await openPage('more')
     expect(panel!.get('.panel-body').text()).toBe('')
     await backToMenu()
@@ -248,5 +283,9 @@ describe('悬浮球设置菜单', () => {
     await flushPromises()
     expect(invoke).toHaveBeenLastCalledWith('set_session_performance_enabled', { sessionId: 'active-session', enabled: true })
     expect(performance.attributes('aria-checked')).toBe('true')
+    await performance.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenLastCalledWith('set_session_performance_enabled', { sessionId: 'active-session', enabled: false })
+    expect(performance.attributes('aria-checked')).toBe('false')
   })
 })

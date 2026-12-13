@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-13",
+  "version": "0.1.18",
+  "delivery": "v3",
+  "releaseSha256": {
+    "LLRemote.exe": "75e97173b43c0c5865428dbfab220408861f4d3a7320f100e29978e62ad0d84d",
+    "Moonlight.exe": "f78d5137017d08d27a0894fc49fd81fb22cf86f763260abcbb6c1c5df0db781a"
+  },
+  "exit": {
+    "rustExitTestsPassed": 3,
+    "rustSunshineTestsPassed": 9,
+    "mockedNetSecurityTestsPassed": 14,
+    "conflict": "Temporary mismatched program path triggered the production restore error. The test retained the record and completed cleanup without changing system rules.",
+    "timeoutSeconds": 25,
+    "forcedCleanupSeconds": 2
+  },
+  "privacy": {
+    "localDevices": "Two temporary Windows synthetic touch devices and one synthetic pen. No input events sent.",
+    "v2": "flags=197, touchScreen",
+    "v3": "flags=197, allowed",
+    "crossProcess": "Production helper reached intentional missing wallpaper after device validation. Protection stayed off. 30 lease renewals, display update and TLS regression passed."
+  },
+  "remaining": [
+    "Elevated desktop tray actions, actual process exit and physical host firewall state",
+    "Original host device identity and two-machine privacy display, local inputs and recovery"
+  ]
+}
