@@ -1,0 +1,81 @@
+{
+  "version": "0.1.19",
+  "date": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "tag": "v0.1.19",
+  "releaseId": 480286379,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.19",
+  "published": true,
+  "sourceCommit": "f2d183412c5a2ea4364325619dc594d57aa0b45a",
+  "tagObjectSha": "48c53dcae3aab965009d66e04e3db797df59e7e3",
+  "taggedSourceCommit": "e2b5bec541bc7048949dbd74eb70420101054a2c",
+  "originalTagRetained": true,
+  "releaseBodyLinksFixCommit": true,
+  "latestReleaseVerified": true,
+  "previous018AssetsUnchanged": true,
+  "assets": [
+    {
+      "id": 875024914,
+      "name": "LLRemote-Portable-x64-0.1.19.zip",
+      "label": "",
+      "bytes": 193713919,
+      "sha256": "cadd10631ccbe62a5d7b51f55ea7b7b4028c1345f208bc4a001040f92fd0de75",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "anonymousZipPrefixVerified": true,
+      "anonymousVerificationScope": "First 1024 bytes only; full SHA-256 verified using GitHub stored-asset digest",
+      "contentRange": "bytes 0-1023/193713919"
+    },
+    {
+      "id": 875028375,
+      "name": "LLRemote-Portable-x64-0.1.19.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "0591e9a4edadbe8b6c5bc8049a9caf00b8c3a6e64d2e2c09bf737aac9642581b",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 875030915,
+      "name": "LLRemote-0.1.19-release-notes.md",
+      "label": "",
+      "bytes": 3186,
+      "sha256": "bdf6f7ae63cd13ad1e829d801d0993120abf95378485cd710f61cf3d3c0128fc",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-0.1.19-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "executableSha256": "d9caf3fdbae11745f620d51e693cab660b4fb21c62ed19acfe49f31f34530af0",
+  "archiveFilesVerifiedByCrcAndSha256": 1664,
+  "archiveDataFiles": 0,
+  "bundleValidation": {
+    "nativeBinariesChecked": 140,
+    "resourceFilesCompared": 1609,
+    "pinnedComponentHashesMatch": true,
+    "missingDependencies": 0
+  },
+  "recompiledForPublication": false,
+  "functionalTestsRunForPublication": false,
+  "localReleaseUpdated": true,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.19",
+  "localPreservedFiles": 342,
+  "localDataFilesPreserved": 341,
+  "localDataHashesUnchanged": true,
+  "userAcceptance": "User confirmed the bug fix complete and considered earlier disconnections likely related to their own network; no per-scenario hardware/UAC matrix supplied.",
+  "publicVerifiedAtUtc": "2026-12-13T15:04:27.944848+00:00",
+  "temporaryUploadDirectoryRemoved": true,
+  "cleanup": {
+    "path": ".work/package-current",
+    "files": 1668,
+    "bytes": 363283988,
+    "deleted": true,
+    "processAndLinkPreflightPassed": true
+  },
+  "localPackageFilesCompared": 1664,
+  "localPackageMatchesDistribution": true
+}
