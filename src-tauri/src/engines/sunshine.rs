@@ -212,6 +212,9 @@ pub struct SunshineAdapter {
     certificate_path: PathBuf,
     executable: PathBuf,
     child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    capture_service: Mutex<Option<crate::capture_service::CaptureService>>,
+    lifecycle: Mutex<()>,
     started_external: std::sync::atomic::AtomicBool,
     api_lock: Mutex<()>,
     pending_pairings: Mutex<Vec<PendingPairing>>,
@@ -259,6 +262,9 @@ impl SunshineAdapter {
             certificate_path,
             executable,
             child: Mutex::new(None),
+            #[cfg(windows)]
+            capture_service: Mutex::new(None),
+            lifecycle: Mutex::new(()),
             started_external: std::sync::atomic::AtomicBool::new(false),
             api_lock: Mutex::new(()),
             pending_pairings: Mutex::new(Vec::new()),
@@ -503,6 +509,10 @@ impl SunshineAdapter {
         if self.external {
             return platform::sunshine_service().is_some_and(|service| service.running);
         }
+        #[cfg(windows)]
+        if let Some(service) = self.capture_service.lock().await.as_ref() {
+            return service.running().unwrap_or(false);
+        }
         let mut child = self.child.lock().await;
         if let Some(process) = child.as_mut() {
             if process.try_wait().ok().flatten().is_none() {
@@ -515,6 +525,7 @@ impl SunshineAdapter {
         self.start_for(true).await
     }
     async fn start_for(&self, streaming: bool) -> Result<bool> {
+        let _lifecycle = self.lifecycle.lock().await;
         let started = !self.running().await;
         if started && self.external {
             tokio::task::spawn_blocking(|| platform::control_sunshine_service(true))
@@ -526,25 +537,46 @@ impl SunshineAdapter {
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         } else if started {
             self.ensure_managed_config()?;
-            let executable = self.paths.executable(&self.paths.manifest.sunshine)?;
-            let mut child = self.child.lock().await;
-            let mut process = command(&executable, executable.parent().unwrap());
-            process.arg(&self.config_path);
-            if let Some(output) = self.stream_output.lock().ok().and_then(|value| value.clone()) {
-                // Pinned Sunshine accepts key=value command line overrides. Original
-                // configuration and credentials stay untouched, including after a crash.
-                process.arg(format!("output_name={output}"));
+            #[cfg(windows)]
+            if streaming {
+                let launch = crate::capture_service::Launch::new(
+                    self.paths.root.clone(),
+                    self.config_path.clone(),
+                    self.stream_output.lock().ok().and_then(|value| value.clone()),
+                    self.adaptive_display.load(Ordering::SeqCst),
+                );
+                let mut service = self.capture_service.lock().await;
+                // Drop any stopped registration before replacing its controller.
+                *service = None;
+                *service = Some(tokio::task::spawn_blocking(move || {
+                    crate::capture_service::CaptureService::start(launch)
+                }).await.map_err(|_| AppError::new(ErrorCode::SystemFailed, "安全桌面采集服务未能启动。"))??);
             }
-            if self.adaptive_display.load(Ordering::SeqCst) || self.stream_output.lock().ok().is_some_and(|value| value.is_some()) {
-                process.arg("dd_configuration_option=disabled");
+            #[cfg(windows)]
+            let use_child = !streaming;
+            #[cfg(not(windows))]
+            let use_child = true;
+            if use_child {
+                let executable = self.paths.executable(&self.paths.manifest.sunshine)?;
+                let mut child = self.child.lock().await;
+                let mut process = command(&executable, executable.parent().unwrap());
+                process.arg(&self.config_path);
+                if let Some(output) = self.stream_output.lock().ok().and_then(|value| value.clone()) {
+                    // Pinned Sunshine accepts key=value command line overrides. Original
+                    // configuration and credentials stay untouched, including after a crash.
+                    process.arg(format!("output_name={output}"));
+                }
+                if self.adaptive_display.load(Ordering::SeqCst) || self.stream_output.lock().ok().is_some_and(|value| value.is_some()) {
+                    process.arg("dd_configuration_option=disabled");
+                }
+                *child = Some(
+                    process
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .kill_on_drop(true)
+                        .spawn()?,
+                );
             }
-            *child = Some(
-                process
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn()?,
-            );
         }
         let web_port = self.port()?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
@@ -679,6 +711,7 @@ impl SunshineAdapter {
         }
     }
     pub async fn stop(&self) -> Result<()> {
+        let _lifecycle = self.lifecycle.lock().await;
         if self.external {
             if self.running().await {
                 tokio::task::spawn_blocking(|| platform::control_sunshine_service(false))
@@ -690,6 +723,20 @@ impl SunshineAdapter {
             self.started_external
                 .store(false, std::sync::atomic::Ordering::SeqCst);
         } else {
+            #[cfg(windows)]
+            {
+                let mut service = self.capture_service.lock().await;
+                if let Some(controller) = service.take() {
+                    let (controller, result) = tokio::task::spawn_blocking(move || {
+                        let result = controller.stop();
+                        (controller, result)
+                    }).await.map_err(|_| AppError::new(ErrorCode::SystemFailed, "安全桌面采集服务未能退出。"))?;
+                    if let Err(error) = result {
+                        *service = Some(controller);
+                        return Err(error);
+                    }
+                }
+            }
             let mut child = self.child.lock().await;
             if let Some(process) = child.as_mut() {
                 if process.try_wait()?.is_none() {

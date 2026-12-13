@@ -1,5 +1,11 @@
 # LL远程工作区约定
 
+2026-12-13 用户确认 UAC／Sunshine 启动修复完成，认为此前断流可能与自身网络有关，授权将源码推送到 GitHub 并更新同版本附件。版本保持 0.1.19，沿用 v6 EXE，不重编或重跑功能测试；本机验证的 UAC 平台矩阵仍按原记录保留边界。正式目录／ZIP 基名 `LLRemote-Portable-x64-0.1.19`，保留原 `v0.1.19` 标签和链接。本次修订见 [记录](docs/validation/0.1.19-uac-release.json)，发布回执见 [回执](docs/releases/0.1.19-uac-publication.json)。
+
+2026-12-13 UAC v6 修正 v5 Sunshine 启动失败。正式版 Tauri 资源路径带 `\\?\`，D3DCompileFromFile 相对 include 失败；启动 Sunshine 前规整盘符及 UNC 路径。路径回归和包资源校验完成。Windows 管理员授权返回已取消，正式包启动实测尚未执行；`release/v6` 保留本机 Data 与配对，`v6.zip` 为干净分发包。实际 UAC 画面、点击及双机恢复仍待验。见 [v6 记录](docs/validation/0.1.19-uac-v6.json) 和 [交付回执](docs/validation/0.1.19-uac-v6-delivery.json)。
+
+2026-12-13 UAC 安全桌面 v5 候选。用户报告 Win10／Win11 弹窗时串流卡住，本机日志确认 OpenInputDesktop／DuplicateOutput 访问被拒绝。LL 管理的串流通过独立临时服务在用户会话运行 LocalSystem Sunshine，并使用 Desktop Duplication。保留原 Data 配置、配对与虚拟屏参数。已验证启动／停止、SYSTEM SID、同会话及所有者异常退出自动清理。实际 UAC 画面、点击及双机恢复仍待验，不能写成已经修好所有环境。候选版本 0.1.19，试用名 v5。见 [说明](docs/UAC安全桌面.md) 和 [验证记录](docs/validation/0.1.19-uac-v5.json)。
+
 2026-12-13 正式版 0.1.19 使用 `LLRemote-Portable-x64-0.1.19` 作为目录和 ZIP 基名。v1、v2、v3 等短名称仅用于测试。隐私屏保留系统光标，实体屏可能显示鼠标、开始菜单和任务栏。防火墙恢复冲突不再阻止退出。发布阶段不重跑功能测试。[发布说明](docs/releases/0.1.19.md) · [构建记录](docs/validation/0.1.19.json)
 
 2026-12-13 用户反馈 v4 隐藏光标后控制端也看不到鼠标，要求恢复 v3。当前采用原 release/v3，壁纸模式允许光标和系统菜单可见。保留触控分类、强制退出、原配对及配置。v4 仅为历史记录。

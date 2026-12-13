@@ -2,7 +2,7 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.19**（2026-12-13）新增隐私屏，改进辅助通道、实体屏恢复和退出流程。使用隐私屏请完整更新两端。[发布说明](docs/releases/0.1.19.md)
+**0.1.19**（2026-12-13，同版本修订）新增隐私屏，改进辅助通道、实体屏恢复和退出流程；修正 UAC 安全桌面采集权限和 Sunshine 正式包启动路径。请完整更新两端。[发布说明](docs/releases/0.1.19.md)
 
 [下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.19)
 
@@ -54,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portabl
 python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.19 --reference . --require-clean-data
 ```
 
-0.1.19 重新构建主程序，沿用已确认可开启壁纸的 Moonlight 内核。本次发布未重跑功能测试。[交付记录](docs/validation/0.1.19.json)
+本次同版本修订沿用用户确认修复完成的 v6 主程序，未重新编译或重跑功能测试。用户认为此前断流可能与自身网络有关，未提供逐项硬件与双机 UAC 验证矩阵。[本次修订记录](docs/validation/0.1.19-uac-release.json) · [原版构建记录](docs/validation/0.1.19.json)
 
 ## 项目资料
 

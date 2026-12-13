@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-13",
+  "version": "0.1.19",
+  "candidate": "v6",
+  "status": "candidate-awaiting-formal-package-start-and-two-machine-uac-validation",
+  "cause": {
+    "observed": "Sunshine shader compilation failed when its working directory used a Win32 extended path prefix.",
+    "controlExperiment": {
+      "compiler": "System D3DCompileFromFile with the bundled Sunshine shader",
+      "extendedWorkingDirectory": "0x80004005",
+      "ordinaryWorkingDirectory": "0x00000000"
+    },
+    "previousCoverageGap": "The v5 development-directory check did not cover the Tauri packaged resource path."
+  },
+  "implementation": {
+    "startupBoundary": "Normalize Win32 verbatim drive paths and verbatim UNC paths before starting Sunshine.",
+    "debugProbe": "Canonicalize bundled engine and Data paths before the capture-service probe.",
+    "regression": {
+      "drivePath": "passed",
+      "uncPath": "passed"
+    }
+  },
+  "package": {
+    "build": "Windows x64 Tauri Release",
+    "executableSha256": "d9caf3fdbae11745f620d51e693cab660b4fb21c62ed19acfe49f31f34530af0",
+    "resourceValidation": {
+      "nativeBinariesChecked": 140,
+      "resourceFilesCompared": 1609,
+      "pinnedComponentHashesMatch": true,
+      "missingDependencies": 0,
+      "distributionDataEmpty": true
+    },
+    "formalPackageStartup": {
+      "status": "not-run",
+      "reason": "Windows returned administrator authorization canceled before the formal package startup check could run."
+    }
+  },
+  "localCandidate": {
+    "directory": "release/v6",
+    "userDataSource": "release/v5/Data",
+    "dataFilesCopied": 342,
+    "dataPreservedByteForByte": true,
+    "distributionArchive": "release/v6.zip",
+    "checksumFile": "release/v6.zip.sha256"
+  },
+  "remaining": [
+    "Formal package startup and packaged Sunshine start/restart/stop with isolated Data",
+    "Real UAC secure-desktop video, mouse and keyboard interaction",
+    "Two-machine UAC entry/exit and stream recovery on Windows 10 and Windows 11",
+    "Physical and LL virtual output behavior"
+  ]
+}

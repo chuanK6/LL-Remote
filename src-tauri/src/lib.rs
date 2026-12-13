@@ -14,6 +14,7 @@ mod signin;
 mod signin_status;
 mod storage;
 mod sunshine_service;
+mod capture_service;
 mod updates;
 mod virtual_display;
 #[cfg(test)]
@@ -74,7 +75,11 @@ fn fit_main_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 }
 
 pub fn run_sunshine_service_helper() -> Option<i32> {
-    sunshine_service::run_helper()
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(code) = capture_service::run_probe() {
+        return Some(code);
+    }
+    capture_service::run_helper().or_else(sunshine_service::run_helper)
 }
 
 pub fn run() {

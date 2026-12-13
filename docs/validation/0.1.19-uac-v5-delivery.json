@@ -1,0 +1,16 @@
+{
+  "candidate": "E:\\LL Remote\\release\\v5",
+  "zip": "E:\\LL Remote\\release\\v5.zip",
+  "zipSha256": "eede1e357148341ff367dc6e0d712b751a80b261f862e482e76b196eeaced79c",
+  "zipFilesVerified": 1660,
+  "crcAndHashesMatch": true,
+  "distributionDataEmpty": true,
+  "originalFilesUnchanged": 2000,
+  "localProfileFilesPreserved": 342,
+  "localDataFilesCopied": 341,
+  "executableSha256": "3c2fd3cb1808484cd2d8434be379f3e284bffc6e40f53d5c9131c4cae5093172",
+  "date": "2026-12-13",
+  "temporaryPackageDirectoryCleaned": true,
+  "programVersion": "0.1.19",
+  "functionalStatus": "UAC capture and input await real two-machine verification"
+}

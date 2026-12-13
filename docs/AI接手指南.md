@@ -1,5 +1,11 @@
 # LL远程 AI 接手指南
 
+2026-12-13 用户确认 UAC／Sunshine 启动修复完成，认为断流可能来自自身网络，并授权推送源码及更新 0.1.19 附件。正式包沿用已交付 v6 EXE，版本不变；本轮只整理、打包和校验，不重编或重跑功能测试。原 `v0.1.19` 标签保留，源码提交由发布说明链接。用户没有提供 Win10／Win11、实体／虚拟输出和双机 UAC 操作矩阵；不能把本次反馈扩展成全环境验收。[修订记录](validation/0.1.19-uac-release.json) · [发布回执](releases/0.1.19-uac-publication.json)
+
+2026-12-13 v6 修正 Sunshine 启动路径。v5 正式包在着色器相对 include 处失败，工作目录含 `\\?\`。系统 D3DCompileFromFile 对照实验复现，`capture_service.rs` 在启动边界规整盘符／UNC 路径。路径回归和包资源校验已完成；Windows 管理员授权返回已取消，正式包启动实测未执行，不能沿用旧开发目录检查认定通过。v6 本机目录保留当前 Data／配对，分发 ZIP 的 Data 为空。见 [记录](validation/0.1.19-uac-v6.json)。
+
+2026-12-13 UAC v5 候选。`src-tauri/src/capture_service.rs` 管理按需临时服务，服务入口先于 WebView／单实例初始化。接受控制通过 LocalSystem 令牌在 LL 用户会话内启动 Sunshine，命令行 `capture=ddx` 保留原配置与输出覆盖。服务标记删除并监听所有者句柄，作业对象清理准确采集进程。账号设置临时进程与已有 Sunshine 服务复用继续沿用原入口。调试构建 `LLRemote.exe --sunshine-capture-probe` 可用独立 Data 验证生命周期。原生 SYSTEM／会话／崩溃清理已通过，真实 UAC 画面与输入仍待双机验证。见 [说明](UAC安全桌面.md) 和 [记录](validation/0.1.19-uac-v5.json)。
+
 2026-12-13 正式版 0.1.19 使用 `LLRemote-Portable-x64-0.1.19` 作为目录和 ZIP 基名。v1、v2、v3 等短名称仅用于测试。隐私屏保留系统光标，实体屏可能显示鼠标、开始菜单和任务栏。防火墙恢复冲突不再阻止退出。发布阶段不重跑功能测试。[发布说明](releases/0.1.19.md) · [构建记录](validation/0.1.19.json)
 
 2026-12-13 已按用户要求退回 v3。用户确认 v4 会让控制端也看不到鼠标。不要沿用 v4 的系统光标隐藏和全屏遮挡逻辑。原包、程序及源码核对基准参见 [v3 记录](validation/0.1.18-v3.json)。

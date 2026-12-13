@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-13",
+  "version": "0.1.19",
+  "delivery": "v5",
+  "status": "candidate-awaiting-two-machine-uac-validation",
+  "cause": {
+    "observedLog": "release/LLRemote-Portable-x64-0.1.19/Data/engines/Sunshine/config/sunshine.log",
+    "time": "2026-12-13 19:18:52",
+    "errors": [
+      "OpenInputDesktop 0x00000005",
+      "DuplicateOutput 0x80070005",
+      "mouse input access denied"
+    ],
+    "previousLaunch": "elevated user process"
+  },
+  "implementation": {
+    "launch": "demand-start temporary LocalSystem service in the LL owner session",
+    "capture": "Desktop Duplication (capture=ddx)",
+    "lifetime": "SCM registration marked for deletion, owner process handle and kill-on-close job",
+    "uacInteraction": "user selects the visible prompt remotely"
+  },
+  "checks": {
+    "rustLibraryPassed": 109,
+    "rustLibraryIgnored": 5,
+    "newRegressionTests": 2,
+    "nativeAdapterStartStop": true,
+    "originalConfigBytesPreserved": true,
+    "nativeCaptureAndEncoderInitialization": "1920x1080 DDX, h264_qsv and hevc_qsv",
+    "captureProcessSid": "S-1-5-18",
+    "captureInOwnerSession": true,
+    "forcedOwnerExitCleanup": {
+      "sunshineExited": true,
+      "serviceExited": true,
+      "registrationRemoved": true
+    },
+    "realLoopbackPairingPassed": true,
+    "realLoopbackStreamingRun": false,
+    "actualUacCaptureAndInputTested": false,
+    "nativeOs": "Windows 11, build 22621.2134",
+    "bundle": {
+      "nativeBinaries": 140,
+      "resourceFilesCompared": 1609,
+      "pinnedHashesMatch": true,
+      "missingDependencies": 0,
+      "dataEmpty": true
+    }
+  },
+  "remaining": [
+    "Windows 10 and Windows 11 real two-machine UAC capture and mouse/keyboard interaction",
+    "Stream continuity during entry to and exit from secure desktop",
+    "Physical and LL virtual output, privacy mode and disconnection recovery"
+  ],
+  "evidence": [
+    ".work/secure-desktop-probe.json",
+    ".work/secure-desktop-crash-validation.json",
+    ".work/secure-desktop-pairing.json",
+    ".work/secure-desktop-pairing.log"
+  ],
+  "build": {
+    "target": "Windows x64 Tauri Release",
+    "frontend": "vue-tsc and Vite production build passed",
+    "sha256": {
+      "LLRemote.exe": "3c2fd3cb1808484cd2d8434be379f3e284bffc6e40f53d5c9131c4cae5093172",
+      "Moonlight.exe": "f78d5137017d08d27a0894fc49fd81fb22cf86f763260abcbb6c1c5df0db781a",
+      "sunshine.exe": "10c9bda290cbc539f1d2e2f52ae4c475189c4308869c358ce5d04be34448bb31"
+    }
+  }
+}
