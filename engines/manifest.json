@@ -4,13 +4,13 @@
     "version": "6.2.0",
     "executable": "Moonlight/Moonlight.exe",
     "extensionProtocol": 1,
-    "sha256": "a86682f82a22b631910c198921709293ee1ef4a337fdc8ebbb458a0a48d9d68d"
+    "sha256": "952e624275edbdfe2cc7ee1e415683c12ac54f3d6f6c2531f88064eb4ebc69eb"
   },
   "sunshine": {
-    "version": "2026.914.233613",
+    "version": "2026.1214.917",
     "executable": "Sunshine/sunshine.exe",
-    "sha256": "10c9bda290cbc539f1d2e2f52ae4c475189c4308869c358ce5d04be34448bb31",
-    "upstreamSha256": "8e2c4627318432b67520a9de7cfd8ac089068a2873ccf8443756733a1af7d571",
+    "sha256": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+    "upstreamSha256": "6c0c162a5b12f8799d57221094a25a386f46a4983629bf35445982d46c744ecc",
     "runtimeManifest": "utf8"
   },
   "jiaoyuelian": {

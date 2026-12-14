@@ -1,12 +1,12 @@
 [
   {
     "file": "Moonlight-v6.2.0-LLRemote.zip",
-    "sha256": "6efa219b99ecdffc015c983d1d8ef97f20beb819b414403cc11826e1ce1e2444",
-    "bytes": 48990122
+    "sha256": "ca17d286a90884bc5619fb11fe1a116569647e57a0c2edfad7db5cdb3d6e49f0",
+    "bytes": 48994243
   },
   {
-    "file": "Sunshine-v2026.914.233613.zip",
-    "sha256": "48272f6bdce70e3fa42ff16b91283b59a754fe5c58752077a17f1d37d14b530b",
-    "bytes": 32288629
+    "file": "Sunshine-v2026.1214.917.zip",
+    "sha256": "a8428ce4275b5400104c886f1ab44cc399dec107f75d9f12cf6a1f3fffa49a22",
+    "bytes": 5488315
   }
 ]

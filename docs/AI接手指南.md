@@ -1,5 +1,7 @@
 # LL远程 AI 接手指南
 
+2026-12-15 用户确认 v10 测试通过，合并到 `main`，版本升至 0.1.21。开启「接受控制」从约半分钟缩短至约 3 秒，修复全屏性能监测弹出本地任务栏。主程序用新版本号重编，沿用 v10 的 Sunshine 2026.1214.917 与 Moonlight。正式包基名 `LLRemote-Portable-x64-0.1.21`，本机沿用 v10 的 Data 和 config。见[发布说明](releases/0.1.21.md)和[发布校验](validation/0.1.21.json)。
+
 2026-12-15 控制端试用包 v10 继续使用 `perf/sunshine-startup` 和 0.1.20。用户反馈 v9 启动优化基本成功，v10 沿用 v9 的 Sunshine。性能监测改为 Moonlight 画面内绘制，移除独立性能窗口。收起悬浮菜单时仅在面板仍为前台且串流窗口可见、未最小化时尝试交还焦点。控制端需完整换包。构建及离屏回归已通过，双机全屏任务栏仍待实测。运行 `python scripts/package-performance-v10.py` 从干净 v9 ZIP 制作候选。见 `docs/validation/0.1.20-performance-v10.json`。
 
 2026-12-14 启动优化试用包 v9 位于分支 `perf/sunshine-startup`。运行 `python scripts/package-sunshine-v9.py` 从已发布的 0.1.20 干净 ZIP 在 `.work/package-current/v9` 生成候选，保留原开发内核及正式包。只为候选更新随包 Sunshine 至预发布版 2026.1214.917。上游修正了 Windows 未安装 libvirtualhid_broker 时的重复等待。本机隔离四接口就绪从 27.55 秒降到平均 2.82 秒。管理员服务及双机待验。见 `docs/validation/0.1.20-sunshine-startup-v9.json`。

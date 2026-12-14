@@ -88,7 +88,10 @@ docs/releases/0.1.18.md
 docs/releases/0.1.19-publication.json
 docs/releases/0.1.19-uac-publication.json
 docs/releases/0.1.19.md
+docs/releases/0.1.20-publication.json
 docs/releases/0.1.20.md
+docs/releases/0.1.21-publication.json
+docs/releases/0.1.21.md
 docs/screenshots/device.png
 docs/screenshots/moonlight.png
 docs/screenshots/setup.png
@@ -154,11 +157,16 @@ docs/validation/0.1.19-uac-v5.json
 docs/validation/0.1.19-uac-v6-delivery.json
 docs/validation/0.1.19-uac-v6.json
 docs/validation/0.1.19.json
+docs/validation/0.1.20-performance-v10-delivery.json
+docs/validation/0.1.20-performance-v10.json
+docs/validation/0.1.20-sunshine-startup-v9-delivery.json
+docs/validation/0.1.20-sunshine-startup-v9.json
 docs/validation/0.1.20-v7-delivery.json
 docs/validation/0.1.20-v7.json
 docs/validation/0.1.20-v8-delivery.json
 docs/validation/0.1.20-v8.json
 docs/validation/0.1.20.json
+docs/validation/0.1.21.json
 docs/validation/0.1.3.json
 docs/validation/0.1.4.json
 docs/validation/0.1.5.json
@@ -209,6 +217,8 @@ scripts/check-cleanup-preserved.py
 scripts/clean-delivery.ps1
 scripts/clean-workspace.ps1
 scripts/generate-icons.py
+scripts/package-performance-v10.py
+scripts/package-sunshine-v9.py
 scripts/package.ps1
 scripts/prepare-engines.ps1
 scripts/prepare-privacy-previews.ps1
@@ -254,7 +264,6 @@ src-tauri/Cargo.toml
 src-tauri/build.rs
 src-tauri/capabilities/annotation.json
 src-tauri/capabilities/main.json
-src-tauri/capabilities/performance.json
 src-tauri/capabilities/session.json
 src-tauri/icons/128x128.png
 src-tauri/icons/32x32.png
@@ -343,7 +352,6 @@ src/pages/PairingPage.vue
 src/pages/QuickAppsPage.vue
 src/pages/SessionAnnotationToolbar.vue
 src/pages/SessionPanel.vue
-src/pages/SessionPerformance.vue
 src/pages/SettingsPage.vue
 src/pages/SetupPage.vue
 src/preview.ts

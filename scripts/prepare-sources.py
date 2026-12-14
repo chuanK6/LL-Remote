@@ -5,13 +5,13 @@ root = Path(__file__).resolve().parent.parent
 notices = root / 'notices'
 sources = notices / 'sources'
 sources.mkdir(parents=True, exist_ok=True)
-sunshine_license = 'https://raw.githubusercontent.com/LizardByte/Sunshine/v2026.914.233613/LICENSE'
+sunshine_license = 'https://raw.githubusercontent.com/SunshineStream/Sunshine/v2026.1214.917/LICENSE'
 request = urllib.request.Request(sunshine_license, headers={'User-Agent': 'LLRemote-Development'})
 if not (notices / 'Sunshine-GPLv3.txt').exists():
     (notices / 'Sunshine-GPLv3.txt').write_bytes(urllib.request.urlopen(request, timeout=30).read())
-archive = sources / 'Sunshine-v2026.914.233613.zip'
+archive = sources / 'Sunshine-v2026.1214.917.zip'
 if not archive.exists():
-    url = 'https://codeload.github.com/LizardByte/Sunshine/zip/refs/tags/v2026.914.233613'
+    url = 'https://codeload.github.com/SunshineStream/Sunshine/zip/refs/tags/v2026.1214.917'
     request = urllib.request.Request(url, headers={'User-Agent': 'LLRemote-Development'})
     with urllib.request.urlopen(request, timeout=60) as response, archive.open('wb') as output:
         while chunk := response.read(1024 * 1024): output.write(chunk)

@@ -2,11 +2,11 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.20**（2026-12-14）新增双向剪贴板和双栏文件传输。请完整升级控制端和被控端。[发布说明](docs/releases/0.1.20.md)
+**0.1.21 大幅提升启动速度，开启「接受控制」从约半分钟缩短到约 3 秒。** 本机实测 Sunshine 就绪耗时从 27.55 秒降至平均 2.82 秒。另修复了全屏打开性能监测时控制端任务栏弹出的问题。[发布说明](docs/releases/0.1.21.md)
 
-**两项共享默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
+**剪贴板与文件传输默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-Portable-x64-0.1.20.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-Portable-x64-0.1.20.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.20)
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.21/LLRemote-Portable-x64-0.1.21.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.21/LLRemote-Portable-x64-0.1.21.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.21)
 
 ## 功能
 
@@ -53,10 +53,10 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.20 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.21 --reference . --require-clean-data
 ```
 
-0.1.20 正式包沿用实机测试通过的 v8 程序。[发布校验](docs/validation/0.1.20.json) · [构建与测试](docs/validation/0.1.20-v8.json)
+[发布校验](docs/validation/0.1.21.json) · [启动计时](docs/validation/0.1.20-sunshine-startup-v9.json) · [性能监测验证](docs/validation/0.1.20-performance-v10.json)
 
 ## 项目资料
 
