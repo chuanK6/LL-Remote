@@ -1,0 +1,14 @@
+{
+  "candidate": "v9",
+  "archiveSha256": "4071bf8f52d62264ea8575fda8fc351e23fd9847703642146bead6508f142320",
+  "archiveBytes": 180916820,
+  "filesVerified": 1659,
+  "sha256AndCrcVerified": true,
+  "cleanData": true,
+  "localDataAndConfigFiles": 347,
+  "originalFilesVerified": 2012,
+  "sunshineFilesVerified": 138,
+  "nativeBinariesChecked": 142,
+  "missingDependencies": 0,
+  "githubPublished": false
+}

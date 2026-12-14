@@ -1,5 +1,7 @@
 # LL远程 AI 接手指南
 
+2026-12-14 启动优化试用包 v9 位于分支 `perf/sunshine-startup`。运行 `python scripts/package-sunshine-v9.py` 从已发布的 0.1.20 干净 ZIP 在 `.work/package-current/v9` 生成候选，保留原开发内核及正式包。只为候选更新随包 Sunshine 至预发布版 2026.1214.917。上游修正了 Windows 未安装 libvirtualhid_broker 时的重复等待。本机隔离四接口就绪从 27.55 秒降到平均 2.82 秒。管理员服务及双机待验。见 `docs/validation/0.1.20-sunshine-startup-v9.json`。
+
 2026-12-14 已合并到 `main` 并发布 [v0.1.20](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.20)，标签对应 `0f92928`。三个附件及最新版本入口已核对，见[发布回执](releases/0.1.20-publication.json)。正式版 0.1.20 沿用用户实机测试通过的 v8 主程序与 Moonlight。两端均需完整升级。「设置 → 通用 → 远控共享」的剪贴板与文件传输默认开启，已配对控制端无需逐次确认。正式目录及 ZIP 基名为 `LLRemote-Portable-x64-0.1.20`。本机沿用 v8 的 Data 和 config，分发包的 Data 为空。见[发布说明](releases/0.1.20.md)、[发布校验](validation/0.1.20.json)和[构建记录](validation/0.1.20-v8.json)。
 
 2026-12-14 本机试用 v8（0.1.20）沿用 v7 的 Data、config 和配对。两端更新完整包。通用设置默认开启剪贴板与文件传输，取代 v7 的逐次确认。悬浮球「文件传输」直接打开双栏文件窗口，可访问本地磁盘和常用目录。关闭文件窗口不影响独立的双向剪贴板。实机与双机验收由用户负责。见[正式版说明](releases/0.1.20.md)和[构建记录](validation/0.1.20-v8.json)。
