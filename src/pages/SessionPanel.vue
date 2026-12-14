@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Check, Image as ImageIcon, MonitorOff, RefreshCw } from 'lucide-vue-next'
+import { Check, FolderSync, Image as ImageIcon, MonitorOff, RefreshCw } from 'lucide-vue-next'
 import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, Shield, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { normalizeError } from '../domain'
@@ -21,6 +21,7 @@ const menu = [
   { id: 'sound', label: '声音', icon: Volume2 },
   { id: 'peripherals', label: '外设', icon: Mouse },
   { id: 'tools', label: '工具', icon: Wrench },
+  { id: 'sharing', label: '文件传输', icon: FolderSync },
   { id: 'security', label: '安全', icon: Shield },
   { id: 'more', label: '更多', icon: LayoutGrid },
 ] as const
@@ -96,6 +97,12 @@ function openPage(next: Page['id']) {
   if (next === 'quality' && preferences) qualityDraft.value = { ...preferences }
   if (next === 'sound' && preferences) volume.value = preferences.volume
   error.value = ''
+  if (next === 'sharing') {
+    if (session.value.viewing) error.value = '请先关闭观看模式。'
+    else if (!session.value.sharing?.available) error.value = session.value.sharing?.error || '文件传输尚未就绪，请检查两端版本和被控端的通用设置。'
+    else void apply({ kind: 'sharing', open: true }).then(ok => { if (ok) void layout(false) })
+    return
+  }
   page.value = next
   if (next === 'security' && privacyEnabled.value) {
     privacyMode.value = privacy.value?.mode === 'off' ? 'off' : 'wallpaper'
@@ -253,7 +260,7 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
             :disabled="item.id === 'quality' && !session.preferences" @click="openPage(item.id)">
             <component :is="item.icon" class="row-icon" :size="17" aria-hidden="true" />
             <span>{{ item.label }}</span>
-            <ChevronRight class="row-arrow" :size="15" aria-hidden="true" />
+            <ChevronRight v-if="item.id !== 'sharing'" class="row-arrow" :size="15" aria-hidden="true" />
           </button>
           <div class="exit-group">
             <button type="button" class="menu-row exit-row" :disabled="disconnecting || !session.id" @click="disconnect">

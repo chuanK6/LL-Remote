@@ -198,10 +198,30 @@ describe('悬浮球设置菜单', () => {
       kind: 'privacyScreen', mode: 'wallpaper', wallpaper: 4,
     })
   })
-  it('按顺序显示八项，更多为空，最后一项退出当前会话', async () => {
+  it('观看模式不能开启共享', async () => {
+    await openPanel({ viewing: true, sharing: { available: true, open: false, error: '' } })
+    await openPage('sharing')
+    expect(panel!.get('.panel-body').text()).toContain('关闭观看模式')
+    expect(panel!.find('.menu-list').exists()).toBe(true)
+    expect(bridge.updateSession).not.toHaveBeenCalled()
+  })
+  it('文件传输从菜单直接打开并收起面板', async () => {
+    const session = await openPanel({ sharing: { available: true, open: false, error: '' } })
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce(session)
+    await openPage('sharing')
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'sharing', open: true })
+    expect(panel!.find('.menu-list').exists()).toBe(false)
+  })
+  it('禁用传输时留在菜单并提示', async () => {
+    await openPanel({ sharing: { available: false, open: false, error: '被控端已关闭文件传输' } })
+    await openPage('sharing')
+    expect(panel!.text()).toContain('被控端已关闭文件传输')
+    expect(bridge.updateSession).not.toHaveBeenCalled()
+  })
+  it('按顺序显示九项，更多为空，最后一项退出当前会话', async () => {
     const session = await openPanel()
     const labels = panel!.get('.menu-list').findAll('.menu-row').map(button => button.text())
-    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '安全', '更多', '退出远控'])
+    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '文件传输', '安全', '更多', '退出远控'])
     await openPage('more')
     expect(panel!.get('.panel-body').text()).toBe('')
     await backToMenu()

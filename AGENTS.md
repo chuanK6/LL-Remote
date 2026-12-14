@@ -1,5 +1,11 @@
 # LL远程工作区约定
 
+2026-12-14 正式版 0.1.20 沿用用户实机测试通过的 v8 主程序与 Moonlight。两端均需完整升级。「设置 → 通用 → 远控共享」的剪贴板与文件传输默认开启，已配对控制端无需逐次确认。正式目录及 ZIP 基名为 `LLRemote-Portable-x64-0.1.20`。本机沿用 v8 的 Data 和 config，分发包的 Data 为空。见[发布说明](docs/releases/0.1.20.md)、[发布校验](docs/validation/0.1.20.json)和[构建记录](docs/validation/0.1.20-v8.json)。
+
+2026-12-14 本机试用 v8（0.1.20）沿用 v7 的 Data、config 和配对。两端更新完整包。通用设置默认开启剪贴板与文件传输，取代 v7 的逐次确认。悬浮球「文件传输」直接打开双栏文件窗口，可访问本地磁盘和常用目录。关闭文件窗口不影响独立的双向剪贴板。实机与双机验收由用户负责。见[正式版说明](docs/releases/0.1.20.md)和[构建记录](docs/validation/0.1.20-v8.json)。
+
+2026-12-14 试用包 v7 对应 0.1.20，分支 `feature/session-sharing`。悬浮球新增「剪贴板与文件」，须被控端逐次授权。用户负责实机测试，交付以构建及包校验为准。保留 0.1.19，复制其本机 Data 和 config 到 release/v7，分发 v7.zip 不含个人配置。见 [正式版说明](docs/releases/0.1.20.md) 和 [构建记录](docs/validation/0.1.20-v7.json)。
+
 2026-12-13 用户确认 UAC／Sunshine 启动修复完成，认为此前断流可能与自身网络有关，授权将源码推送到 GitHub 并更新同版本附件。版本保持 0.1.19，沿用 v6 EXE，不重编或重跑功能测试；本机验证的 UAC 平台矩阵仍按原记录保留边界。正式目录／ZIP 基名 `LLRemote-Portable-x64-0.1.19`，保留原 `v0.1.19` 标签和链接。本次修订见 [记录](docs/validation/0.1.19-uac-release.json)，发布回执见 [回执](docs/releases/0.1.19-uac-publication.json)。
 
 2026-12-13 UAC v6 修正 v5 Sunshine 启动失败。正式版 Tauri 资源路径带 `\\?\`，D3DCompileFromFile 相对 include 失败；启动 Sunshine 前规整盘符及 UNC 路径。路径回归和包资源校验完成。Windows 管理员授权返回已取消，正式包启动实测尚未执行；`release/v6` 保留本机 Data 与配对，`v6.zip` 为干净分发包。实际 UAC 画面、点击及双机恢复仍待验。见 [v6 记录](docs/validation/0.1.19-uac-v6.json) 和 [交付回执](docs/validation/0.1.19-uac-v6-delivery.json)。

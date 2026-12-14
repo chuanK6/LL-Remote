@@ -18,7 +18,7 @@ def replace(file, old, new):
 
 addon = source / 'app' / 'llremote'
 addon.mkdir(parents=True, exist_ok=True)
-for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp', 'llprivacyscreen.h', 'llprivacyscreen.cpp']:
+for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp', 'llprivacyscreen.h', 'llprivacyscreen.cpp', 'llsharing.h', 'llsharing.cpp', 'lltransfer.h']:
     shutil.copyfile(extension / name, addon / name)
 replace('app/app.pro', 'SOURCES += \\\n    backend/nvaddress.cpp', 'SOURCES += llremote/llremotebridge.cpp\nHEADERS += llremote/llremotebridge.h\n\nSOURCES += \\\n    backend/nvaddress.cpp')
 replace('app/app.pro', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$$shell_quote($$system_path($$PWD/Moonlight.exe.manifest))')
@@ -41,6 +41,14 @@ replace('app/main.cpp', '    if (QFile(QDir::currentPath() + "/portable.dat").ex
         Path::initialize(true);
     }
     else if (QFile(QDir::currentPath() + "/portable.dat").exists()) {''')
+replace('app/main.cpp', '#include <QGuiApplication>', '#include <QGuiApplication>\n#include <QApplication>\n#include "llremote/llsharing.h"')
+replace('app/main.cpp', '    QGuiApplication app(argc, argv);', '''    if (qgetenv("LLREMOTE_SHARE_CLIENT") == "1" || qgetenv("LLREMOTE_ANNOTATION_HOST") == "1") {
+        QApplication helper(argc, argv);
+        if (QCoreApplication::arguments().contains(QStringLiteral("--ll-share-client"))) return LLSharing::runClient();
+        if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();
+        return 2;
+    }
+    QGuiApplication app(argc, argv);''')
 replace('app/main.cpp', '    QGuiApplication app(argc, argv);', '    QGuiApplication app(argc, argv);\n    LLRemoteBridge::start();')
 replace('app/main.cpp', '        initialView = "qrc:/gui/PcView.qml";', '        initialView = llSettings ? "qrc:/gui/SettingsView.qml" : "qrc:/gui/PcView.qml";')
 replace('app/main.cpp', '    bool hasGUI = true;', '    bool hasGUI = true;\n    ComputerManager* llCliManager = nullptr;')
@@ -367,7 +375,7 @@ project_path = source / 'app/app.pro'
 project_text = project_path.read_text(encoding='utf-8')
 project_marker = '\n# LLRemote shared annotation sources\n'
 project_text = project_text.split(project_marker, 1)[0].rstrip() + '\n'
-project_path.write_text(project_text + project_marker + 'SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp llremote/llprivacyscreen.cpp\nHEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h llremote/llprivacyscreen.h\n', encoding='utf-8', newline='\n')
+project_path.write_text(project_text + project_marker + 'QT += widgets\nSOURCES += llremote/llsharing.cpp llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp llremote/llprivacyscreen.cpp\nHEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h llremote/llprivacyscreen.h\n', encoding='utf-8', newline='\n')
 replace('app/main.cpp', '#include "llremote/llremotebridge.h"', '#include "llremote/llremotebridge.h"\n#include "llremote/llannotationhost.h"')
 replace('app/main.cpp', '    LLRemoteBridge::start();', '    LLRemoteBridge::start();\n    if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();')
 replace('app/streaming/session.cpp', '#include <memory>', '#include <memory>\n#include "../llremote/llannotation.h"')

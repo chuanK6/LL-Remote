@@ -296,7 +296,12 @@ impl Runtime {
         if let Some(pid) = service.child.as_ref().and_then(Child::id) {
             let response = self.moonlight.ipc(
                 &service.pipe, &service.token, "privacyLease",
-                json!({ "active": active_stream }), pid,
+                {
+                    let (clipboard, files) = self.store().map(|s| {
+                        (s.preferences.accept_clipboard, s.preferences.accept_file_transfer)
+                    }).unwrap_or_default();
+                    json!({ "active": active_stream, "clipboard": clipboard, "files": files })
+                }, pid,
             ).await;
             if let Ok(response) = response {
                 service.display_preflight = response["displayPreflight"] == true;

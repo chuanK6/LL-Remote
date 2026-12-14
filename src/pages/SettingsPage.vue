@@ -15,7 +15,7 @@ import VirtualDisplaySettings from '../components/VirtualDisplaySettings.vue'
 const app = useAppStore()
 const router = useRouter()
 const categories = [
-  { id: 'general', label: '通用', detail: '启动、托盘与账号' },
+  { id: 'general', label: '通用', detail: '启动、共享与账号' },
   { id: 'remote', label: '远控', detail: '接入、连接与快捷键' },
   { id: 'display', label: '电源与屏幕', detail: '休眠、常亮与虚拟显示器' },
   { id: 'components', label: '组件与存储', detail: '运行环境与数据目录' },
@@ -57,6 +57,15 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     </SettingRow>
     <SettingRow label="关闭窗口进入托盘" detail="通过托盘菜单可以完全退出。">
       <ToggleSwitch :model-value="app.snapshot.preferences.keepRunningInTrayOnClose" label="关闭窗口进入托盘" :disabled="app.loading" @update:model-value="save('keepRunningInTrayOnClose', $event)"/>
+    </SettingRow>
+  </section>
+  <section class="page-section">
+    <h2>远控共享</h2>
+    <SettingRow label="接受剪贴板共享" detail="普通远控连接后自动双向同步新复制的文字和图片，可能包含密码。任一端关闭即可停止同步。">
+      <ToggleSwitch :model-value="app.snapshot.preferences.acceptClipboard" label="接受剪贴板共享" :disabled="app.loading" @update:model-value="save('acceptClipboard', $event)"/>
+    </SettingRow>
+    <SettingRow label="接受文件传输" detail="本机被控时，已配对的控制端可直接浏览本地磁盘、桌面和文档，上传或下载文件，无需再次确认。">
+      <ToggleSwitch :model-value="app.snapshot.preferences.acceptFileTransfer" label="接受文件传输" :disabled="app.loading" @update:model-value="save('acceptFileTransfer', $event)"/>
     </SettingRow>
   </section>
   <section class="page-section">

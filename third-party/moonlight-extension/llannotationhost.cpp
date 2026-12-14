@@ -1,6 +1,7 @@
 #include "llannotationhost.h"
 #include "llannotationmodel.h"
 #include "llprivacyscreen.h"
+#include "llsharing.h"
 #include <QGuiApplication>
 #include <QWindow>
 #include <QBackingStore>
@@ -126,6 +127,7 @@ public:
 
 struct Peer {
     QPointer<QSslSocket> socket;
+    QPointer<QSslSocket> transfer, clipboard;
     QString session;
     QString clientSession;
     QString host;
@@ -147,6 +149,27 @@ public:
     bool privacyAllowed = false;
     bool annotationAvailable = true;
     bool displayPreflightEnabled = false;
+    std::function<void(QSslSocket*, bool)> share;
+    bool allowClipboard = false, allowFiles = false;
+    bool sharingActive() const {
+        if (!share || privacyUntil <= clock.elapsed()) return false;
+        int ready = 0;
+        for (const auto& peer : peers) if (peer->ready) ++ready;
+        return ready == 1;
+    }
+    bool clipboardAvailable() const { return allowClipboard && sharingActive(); }
+    bool filesAvailable() const { return allowFiles && sharingActive(); }
+    void setSharing(bool clipboard, bool files) {
+        allowClipboard = clipboard;
+        allowFiles = files;
+        for (const auto& peer : peers) {
+            if (!clipboardAvailable() && peer->clipboard) peer->clipboard->abort();
+            if (!filesAvailable() && peer->transfer) peer->transfer->abort();
+        }
+    }
+    QJsonObject capabilities() const {
+        return {{"sharingV2", bool(share)}, {"files", filesAvailable()}, {"clipboard", clipboardAvailable()}};
+    }
     std::weak_ptr<Peer> displayPeer;
     qint64 displayDeadline = 0;
     PrivacyScreen privacy;
@@ -165,6 +188,8 @@ public:
             const auto current = peers;
             for (const auto& peer : current) {
                 const bool waitingForDisplay = displayPeer.lock() == peer && displayDeadline > clock.elapsed();
+                if (peer->clipboard && !clipboardAvailable()) peer->clipboard->abort();
+                if (peer->transfer && !filesAvailable()) peer->transfer->abort();
                 if (!peer->socket || (!waitingForDisplay && clock.elapsed() - peer->lastSeen > 10000) ||
                     (peer->ready && (!trustedCertificate(peer->socket->peerCertificate(), state) || peer->host != hostId(state)))) {
                     if (peer->socket) peer->socket->abort();
@@ -191,6 +216,7 @@ public:
         heartbeat.stop(); close();
         const auto current = peers;
         for (const auto& peer : current) if (peer->socket) {
+            stopSharing(peer);
             QObject::disconnect(peer->socket, nullptr, nullptr, nullptr);
             peer->socket->abort();
         }
@@ -225,11 +251,20 @@ public:
             privacyUntil = clock.elapsed() + 5000;
         } else if (privacyUntil) {
             privacyUntil = 0;
+            for (const auto& peer : peers) stopSharing(peer);
             privacyLocallyReleased = false;
             clearPrivacy("inactive");
         }
     }
+    void stopSharing(const std::shared_ptr<Peer>& peer) {
+        if (peer->clipboard) peer->clipboard->abort();
+        if (auto socket = peer->transfer.data()) {
+            peer->transfer.clear();
+            socket->abort();
+        }
+    }
     void disconnectPeer(const std::shared_ptr<Peer>& peer) {
+        stopSharing(peer);
         if (displayPeer.lock() == peer) displayPeer.reset();
         if (privacyOwner.lock() == peer) clearPrivacy();
         peers.removeAll(peer);
@@ -258,11 +293,42 @@ public:
         peer->lastSeen = clock.elapsed();
         if (!peer->ready) {
             const auto session = message["session"].toString();
-            if (message["op"] != QJsonValue("hello") || message["seq"] != QJsonValue(0) ||
+            const bool transfer = message["op"] == QJsonValue("share");
+            if ((!transfer && message["op"] != QJsonValue("hello")) || message["seq"] != QJsonValue(0) ||
                 !validId(session)) { peer->socket->abort(); return; }
             if (message["host"].toString().compare(hostId(state), Qt::CaseInsensitive) != 0) {
                 channelEvent("HOST");
                 peer->socket->abort(); return;
+            }
+            if (transfer) {
+                auto socket = peer->socket.data();
+                const bool clipboard = message["channel"] == QJsonValue("clipboard");
+                if ((!clipboard && message["channel"] != QJsonValue("files")) ||
+                    !(clipboard ? clipboardAvailable() : filesAvailable()) || !peer->buffer.isEmpty()) {
+                    socket->abort(); return;
+                }
+                std::shared_ptr<Peer> parent;
+                for (const auto& other : peers) {
+                    if ((clipboard ? other->clipboard : other->transfer) ||
+                        (other->ready && other->clientSession != session)) { socket->abort(); return; }
+                    if (other->ready && other->clientSession == session && other->socket &&
+                        other->socket->peerAddress() == socket->peerAddress() &&
+                        other->socket->peerCertificate().toDer() == socket->peerCertificate().toDer()) parent = other;
+                }
+                if (!parent) { socket->abort(); return; }
+                // Hand off only this socket. The authenticated parent retains
+                // the lease, revocation checks, and its original document.
+                QObject::disconnect(socket, nullptr, socket, nullptr);
+                peers.removeAll(peer);
+                peer->socket.clear();
+                (clipboard ? parent->clipboard : parent->transfer) = socket;
+                QObject::connect(socket, &QSslSocket::disconnected, this, [parent, socket] {
+                    if (parent->clipboard == socket) parent->clipboard.clear();
+                    if (parent->transfer == socket) parent->transfer.clear();
+                    socket->deleteLater();
+                });
+                share(socket, clipboard);
+                return;
             }
             // One document owner per certificate; replacement clears the prior
             // owner's strokes and cannot inherit its network session.
@@ -276,10 +342,11 @@ public:
             peer->session = QUuid::createUuid().toString(QUuid::WithoutBraces);
             peer->clientSession = session; peer->host = hostId(state); peer->ready = true;
             peer->followsDisplay = message["dynamicOutput"].toBool();
+            if (!sharingActive()) for (const auto& other : peers) stopSharing(other);
             channelEvent("READY");
             write(peer, {{"op", "ready"}, {"host", hostId(state)}, {"session", session}, {"owner", peer->session},
                 {"renderMode", hostCaptured ? "captured" : "local"}, {"annotationAvailable", annotationAvailable},
-                {"privacyScreen", privacyAllowed}, {"displayPreflight", displayPreflightEnabled}}, true);
+                {"sharingPolicy", capabilities()}, {"privacyScreen", privacyAllowed}, {"displayPreflight", displayPreflightEnabled}}, true);
             replay(peer); return;
         }
         if (!message["seq"].isDouble() || message["seq"].toDouble() != double(peer->nextInput++)) { peer->socket->abort(); return; }
@@ -287,7 +354,8 @@ public:
         if (peer->bucket != bucket) { peer->bucket = bucket; peer->messages = 0; }
         if (++peer->messages > 160) { peer->socket->abort(); return; }
         const auto op = message["op"].toString();
-        if (op == "ping") { write(peer, {{"op", "pong"}}); return; }
+        if (op == "ping") { write(peer, {{"op", "pong"}, {"sharingPolicy", capabilities()}}); return; }
+        if (op == "endSharing") { stopSharing(peer); return; }
         if (op == "prepareDisplay" && displayPreflightEnabled) {
             if (displayPending()) {
                 write(peer, {{"op", "displayPrepared"}});
@@ -368,7 +436,7 @@ protected:
                     peer->buffer.remove(0, newline + 1);
                     if (error.error != QJsonParseError::NoError || !parsed.isObject()) { peer->socket->abort(); return; }
                     receive(peer, parsed.object());
-                    if (peer->socket->state() != QAbstractSocket::ConnectedState) return;
+                    if (!peer->socket || peer->socket->state() != QAbstractSocket::ConnectedState) return;
                 }
                 if (peer->buffer.size() > MaxMessageBytes) { peer->socket->abort(); return; }
             }
@@ -424,6 +492,7 @@ int runHost() {
     if (address.isNull() || address.isMulticast() || address == QHostAddress::Any || address == QHostAddress::AnyIPv6 || !validPort || port <= 0 || port > 65535) return fail("BIND");
     auto output = qEnvironmentVariable("LLREMOTE_ANNOTATION_OUTPUT");
     Server server; server.statePath = statePath;
+    server.share = LLSharing::accept;
     server.privacyAllowed = true;
     server.displayPreflightEnabled = qEnvironmentVariable("LLREMOTE_DISPLAY_PREFLIGHT") == "1";
     std::unique_ptr<PenWindow> window;
@@ -495,7 +564,10 @@ int runHost() {
                     (action == "status" || action == "disconnect" || action == "displayPrepared" ||
                     (action == "privacyLease" && active.isBool()) ||
                     (action == "annotationOutput" && newOutput.isString() && newOutput.toString().size() <= 256));
-                if (ok && action == "privacyLease") server.renewPrivacy(active.toBool());
+                if (ok && action == "privacyLease") {
+                    server.setSharing(payload["clipboard"].toBool(), payload["files"].toBool());
+                    server.renewPrivacy(active.toBool());
+                }
                 if (ok && action == "displayPrepared") server.displayPrepared();
                 if (ok && action == "annotationOutput") {
                     output = newOutput.toString();

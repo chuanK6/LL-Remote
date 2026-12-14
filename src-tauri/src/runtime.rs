@@ -916,6 +916,7 @@ impl Runtime {
             if stage == "reconnecting" {
                 session.snapshot.annotation = Default::default();
                 session.snapshot.privacy_screen = Default::default();
+                session.snapshot.sharing = Default::default();
                 session.annotation_width_picker = false;
             }
             if stage != "pairing" {
@@ -1532,7 +1533,8 @@ impl Runtime {
             }
             if !changing {
                 if let Some((pipe, token, pid)) = ipc {
-                    let status = self.moonlight.ipc(&pipe, &token, "status", json!({}), pid);
+                    let clipboard = self.store()?.preferences.accept_clipboard;
+                    let status = self.moonlight.ipc(&pipe, &token, "status", json!({ "clipboard": clipboard }), pid);
                     let response = tokio::select! {
                         _ = cancel.cancelled() => return Ok(()),
                         response = status => response,
@@ -1562,6 +1564,7 @@ impl Runtime {
                         {
                             session.snapshot.privacy_screen = privacy;
                         }
+                        session.snapshot.sharing = serde_json::from_value(response["sharing"].clone()).unwrap_or_default();
                         self.emit_session(&session.snapshot);
                     }
                 }
@@ -2054,6 +2057,7 @@ impl Runtime {
         let annotation_action = matches!(&patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. });
         let toolbar_toggle = matches!(&patch, SessionPatch::AnnotationToolbar { .. });
         let privacy_change = matches!(&patch, SessionPatch::PrivacyScreen { .. });
+        let sharing_change = matches!(&patch, SessionPatch::Sharing { .. });
         let (preferences, address, app, pipe, token, pid, device_id, cancel) =
             {
                 let mut session = self.session.lock().await;
@@ -2068,6 +2072,9 @@ impl Runtime {
                 }
                 if session.changing {
                     return Err(AppError::new(ErrorCode::Busy, "上一次会话设置正在应用。"));
+                }
+                if sharing_change && session.snapshot.viewing {
+                    return Err(AppError::new(ErrorCode::InvalidInput, "观看模式下不能共享剪贴板或传输文件。"));
                 }
                 if (annotation_action || toolbar_toggle) && !session.snapshot.viewing {
                     return Err(AppError::new(ErrorCode::InvalidInput, "请先切换至观看模式再使用标注和画面浏览。"));
@@ -2153,6 +2160,11 @@ impl Runtime {
                     if let Some(annotation) = response.get("annotation") {
                         self.session.lock().await.snapshot.annotation = serde_json::from_value(annotation.clone()).unwrap_or_default();
                     }
+                    if sharing_change {
+                        let sharing = serde_json::from_value(response["sharing"].clone())
+                            .map_err(|_| AppError::new(ErrorCode::ProtocolUnsupported, "请更新两端完整程序后再共享。"))?;
+                        self.session.lock().await.snapshot.sharing = sharing;
+                    }
                     if privacy_change {
                         let privacy = response.get("privacyScreen")
                             .and_then(|value| serde_json::from_value(value.clone()).ok())
@@ -2199,7 +2211,7 @@ impl Runtime {
                 }
                 self.await_stream(&cancel).await?;
             }
-            if let Some(device_id) = device_id.filter(|_| !privacy_change && !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
+            if let Some(device_id) = device_id.filter(|_| !sharing_change && !privacy_change && !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
                 let mut store = self.store()?;
                 if let Some(device) = store
                     .account_data

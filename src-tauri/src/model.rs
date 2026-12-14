@@ -100,7 +100,7 @@ impl StreamPreferences {
     pub fn patched(&self, patch: &SessionPatch) -> Result<Self> {
         let mut value = self.clone();
         match patch {
-            SessionPatch::Viewing { .. } | SessionPatch::AnnotationToolbar { .. } => {}
+            SessionPatch::Viewing { .. } | SessionPatch::AnnotationToolbar { .. } | SessionPatch::Sharing { .. } => {}
             SessionPatch::Annotation {
                 action,
                 color,
@@ -181,6 +181,7 @@ impl StreamPreferences {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionPatch {
+    Sharing { open: bool },
     PrivacyScreen {
         mode: String,
         wallpaper: u8,
@@ -250,6 +251,8 @@ pub struct Preferences {
     pub keep_running_in_tray_on_close: bool,
     pub remember_login: bool,
     pub auto_retry: bool,
+    pub accept_clipboard: bool,
+    pub accept_file_transfer: bool,
     pub always_accept_control: bool,
     pub automatic_role_switch: bool,
     #[serde(skip_deserializing)]
@@ -278,6 +281,8 @@ impl Default for Preferences {
             keep_running_in_tray_on_close: true,
             remember_login: true,
             auto_retry: true,
+            accept_clipboard: true,
+            accept_file_transfer: true,
             always_accept_control: false,
             automatic_role_switch: false,
             accept_control: false,
@@ -303,6 +308,8 @@ pub struct GeneralPreferencesPatch {
     pub keep_running_in_tray_on_close: Option<bool>,
     pub remember_login: Option<bool>,
     pub auto_retry: Option<bool>,
+    pub accept_clipboard: Option<bool>,
+    pub accept_file_transfer: Option<bool>,
     pub always_accept_control: Option<bool>,
     pub automatic_role_switch: Option<bool>,
     pub show_float_ball: Option<bool>,
@@ -321,6 +328,8 @@ impl GeneralPreferencesPatch {
             ),
             (&mut preferences.remember_login, self.remember_login),
             (&mut preferences.auto_retry, self.auto_retry),
+            (&mut preferences.accept_clipboard, self.accept_clipboard),
+            (&mut preferences.accept_file_transfer, self.accept_file_transfer),
             (
                 &mut preferences.always_accept_control,
                 self.always_accept_control,
@@ -566,6 +575,16 @@ pub struct SessionSnapshot {
     pub annotation: AnnotationState,
     #[serde(default)]
     pub privacy_screen: PrivacyScreenState,
+    #[serde(default)]
+    pub sharing: SharingState,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SharingState {
+    pub available: bool,
+    pub open: bool,
+    pub error: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -759,6 +778,21 @@ impl Drop for ConnectRequest {
 #[cfg(test)]
 mod viewing_tests {
     use super::*;
+
+    #[test]
+    fn sharing_settings_upgrade_and_persist_independently() {
+        let mut p: Preferences = serde_json::from_str("{}").unwrap();
+        assert!(p.accept_clipboard && p.accept_file_transfer);
+        for (patch, expected) in [
+            (r#"{"acceptClipboard":false}"#, (false, true)),
+            (r#"{"acceptFileTransfer":false}"#, (false, false)),
+            (r#"{"acceptClipboard":true}"#, (true, false)),
+        ] {
+            serde_json::from_str::<GeneralPreferencesPatch>(patch).unwrap().apply(&mut p);
+            p = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+            assert_eq!((p.accept_clipboard, p.accept_file_transfer), expected);
+        }
+    }
 
     #[test]
     fn annotation_and_view_actions_are_validated_and_never_saved_as_stream_preferences() {

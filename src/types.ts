@@ -13,7 +13,7 @@ export interface StreamPreferences {
 }
 export interface GeneralPreferences {
   preventSleep: boolean; keepDisplayAwake: boolean; autostart: boolean; keepRunningInTrayOnClose: boolean
-  rememberLogin: boolean; autoRetry: boolean; alwaysAcceptControl: boolean; automaticRoleSwitch: boolean; showFloatBall: boolean; reuseExisting: boolean
+  rememberLogin: boolean; autoRetry: boolean; acceptClipboard: boolean; acceptFileTransfer: boolean; alwaysAcceptControl: boolean; automaticRoleSwitch: boolean; showFloatBall: boolean; reuseExisting: boolean
 }
 export interface Preferences extends GeneralPreferences {
   virtualDisplay: boolean; virtualDisplayWidth: number; virtualDisplayHeight: number; virtualDisplayRefreshRate: number
@@ -67,6 +67,7 @@ export interface SessionSnapshot {
   viewing: boolean
   annotation: AnnotationState
   privacyScreen?: PrivacyScreenState
+  sharing?: { available: boolean; open: boolean; error: string }
 }
 export type PrivacyMode = 'disabled' | 'wallpaper' | 'off'
 export interface PrivacyScreenState {
@@ -93,6 +94,7 @@ export interface AppSnapshot {
 export interface DeviceEdit { deviceId: string; displayName: string; favorite: boolean; note: string; wallpaperPath: string | null; resetWallpaper: boolean }
 export interface ConnectRequest { deviceId?: string; peerCode?: string; password?: string; app?: string; address?: string; direct?: boolean; viewing?: boolean }
 export type SessionPatch =
+  | { kind: 'sharing'; open: boolean }
   | { kind: 'privacyScreen'; mode: PrivacyMode | 'query' | 'retry'; wallpaper: number }
   | { kind: 'annotation'; action: 'pen' | 'pan' | 'clear' | 'undo' | 'retry'; color?: string; width?: number }
   | { kind: 'view'; action: 'zoomIn' | 'zoomOut' | 'reset' }
@@ -114,7 +116,7 @@ export interface VirtualDisplayStatus {
 }
 
 export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 1080, fps: 60, bitrateKbps: 15000, codec: 'auto', windowMode: 'windowed', windowAspect: 'stream', mouseMode: 'office', audioConfig: 'stereo', hostAudio: false, volume: 75, muted: false, audioDevice: '', captureKeys: 'fullscreen', gamepad: true, vsync: true })
-export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, virtualDisplay: false, virtualDisplayWidth: 1920, virtualDisplayHeight: 1080, virtualDisplayRefreshRate: 60, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
+export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, virtualDisplay: false, virtualDisplayWidth: 1920, virtualDisplayHeight: 1080, virtualDisplayRefreshRate: 60, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptClipboard: true, acceptFileTransfer: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
 export const defaultAnnotation = (): AnnotationState => ({ available: false, toolbarOpen: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
 export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation() })

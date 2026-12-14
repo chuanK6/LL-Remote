@@ -1,4 +1,5 @@
 #include "llannotation.h"
+#include "llsharing.h"
 #include "llannotationmodel.h"
 #include "llremoteinputgate.h"
 #include "../backend/nvcomputer.h"
@@ -34,6 +35,10 @@ bool privacyMonitoring = false, privacyAvailable = false, privacyPending = false
 QString privacyMode = "disabled", privacyError;
 int privacyWallpaper = 1;
 QJsonObject privacyRequest;
+bool sharingAvailable = false, sharingOpen = false;
+std::atomic_bool clipboardEnabled{false};
+int sharingRequest = 0;
+QString sharingError;
 
 QString privacyMessage(const QString& error) {
     if (error == "localRelease") return QStringLiteral("被控端已紧急解除隐私屏。");
@@ -149,6 +154,16 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
     QString owner;
     qint64 nextInput = 1, nextOutput = 1, lastReceived = 0, lastAttempt = -3000, lastPing = 0, privacySent = -1;
     bool ready = false, compact = false, retryCompact = false, attemptFailed = false;
+    bool peerClipboard = false;
+    qint64 nextClipboard = 0;
+    auto policy = [&](const QJsonObject& packet) {
+        const auto permissions = packet["sharingPolicy"].toObject();
+        peerClipboard = permissions["clipboard"].toBool();
+        sharingAvailable = permissions["files"].toBool();
+        sharingError = sharingAvailable ? QString() : permissions["sharingV2"].toBool()
+            ? QStringLiteral("请确认被控端已开启「接受文件传输」，并等待远控连接就绪。")
+            : QStringLiteral("文件传输需要两端更新到 v8 或更高版本。");
+    };
     QString attemptPhase = "tcp";
     const auto host = address.address().contains(':') ? "[" + address.address() + "]" : address.address();
     const auto endpoint = QStringLiteral("%1:%2").arg(host).arg(address.port() + PortOffset);
@@ -181,7 +196,9 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
     });
     QObject::connect(&socket, &QSslSocket::disconnected, &socket, [&] {
         ready = false; buffer.clear(); privacySent = -1;
+        LLSharing::closeClient();
         std::lock_guard<std::recursive_mutex> guard(stateLock);
+        sharingAvailable = sharingOpen = false; sharingRequest = 0;
         if (!attemptFailed && connectionPhase != "failed") {
             const bool wanted = LLRemoteInput::watching.load() || privacyMonitoring;
             const auto reason = attemptPhase == "hello"
@@ -248,6 +265,7 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
                         hostCaptured = renderMode == "captured";
                         message = connected ? QString() : QStringLiteral("被控端当前显示输出无法提供标注窗口。");
                         document.clear(); dirty = true;
+                        policy(packet);
                         privacyAvailable = packet["privacyScreen"].toBool();
                         privacyError = privacyAvailable ? QString() : privacyMessage("disabled");
                         if (!privacyAvailable) {
@@ -260,8 +278,8 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
                 }
                 if (!packet["seq"].isDouble() || packet["seq"].toDouble() != double(nextInput++)) { socket.abort(); return; }
                 const auto op = packet["op"].toString();
-                if (op == "pong") continue;
                 std::lock_guard<std::recursive_mutex> guard(stateLock);
+                if (op == "pong") { policy(packet); continue; }
                 if (op == "annotationDisplay") {
                     const auto mode = packet["renderMode"].toString();
                     if ((mode != "local" && mode != "captured") || !packet["available"].isBool()) { socket.abort(); return; }
@@ -323,6 +341,36 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
             socket.abort(); privacySent = -1; return;
         }
         if (!ready) return;
+        int request;
+        {
+            std::lock_guard<std::recursive_mutex> guard(stateLock);
+            request = sharingRequest;
+            sharingRequest = 0;
+        }
+        LLSharing::tick();
+        const bool watching = LLRemoteInput::watching.load();
+        auto launch = [&](bool clipboard) {
+            LLSharing::launch({{"host", expectedHost}, {"address", address.address()},
+                {"port", address.port() + PortOffset}, {"session", owner}, {"clipboard", clipboard},
+                {"certificate", QString::fromLatin1(pinned.toDer().toBase64())}});
+        };
+        if (watching && (LLSharing::running() || LLSharing::clipboardRunning())) {
+            write({{"op", "endSharing"}});
+            LLSharing::closeClient();
+        } else if (!watching) {
+            if (request < 0 || !sharingAvailable) LLSharing::closeFiles();
+            else if (request > 0) launch(false);
+            if (!peerClipboard || !clipboardEnabled.load()) LLSharing::closeClipboard();
+            else if (!LLSharing::clipboardRunning() && clock.elapsed() >= nextClipboard) {
+                nextClipboard = clock.elapsed() + 3500;
+                launch(true);
+            }
+        }
+        {
+            std::lock_guard<std::recursive_mutex> guard(stateLock);
+            sharingOpen = LLSharing::running();
+            if (sharingAvailable) sharingError = LLSharing::lastError();
+        }
         if (clock.elapsed() - lastPing >= 3000) { write({{"op", "ping"}}); lastPing = clock.elapsed(); }
         std::deque<QJsonObject> pending;
         {
@@ -338,6 +386,7 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
     // QThread::quit can end this loop before the timer aborts the socket.
     // Disconnect callbacks while their captured stack state still exists.
     timer.stop(); QObject::disconnect(&socket, nullptr, nullptr, nullptr); socket.abort();
+    LLSharing::closeClient();
 }
 }
 
@@ -432,6 +481,8 @@ void stopSession() {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
     setToolbarOpen(false);
     windowId = 0; connected = false; dirty = true; panning = false; hostCaptured = false;
+    clipboardEnabled.store(false);
+    sharingRequest = 0; sharingOpen = sharingAvailable = false; sharingError.clear();
     privacyMonitoring = privacyAvailable = privacyPending = false;
     privacyMode = "disabled"; privacyError.clear(); privacyWallpaper = 1; privacyRequest = {};
     if (pointerCaptured) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
@@ -440,6 +491,7 @@ void stopSession() {
 }
 void viewingChanged(bool enabled) {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (enabled && sharingAvailable) sharingRequest = -1;
     if (!enabled) setToolbarOpen(false);
     endStroke(); tool = "pan"; view.reset(); ++revision; dirty = true;
     if (!enabled) {
@@ -450,6 +502,17 @@ void viewingChanged(bool enabled) {
     }
     else if (!connected && !privacyAvailable) { progress("tcp", QStringLiteral("正在连接被控端标注服务…")); reconnectRequested.store(true); }
     redraw();
+}
+void setClipboardEnabled(bool enabled) { clipboardEnabled.store(enabled); }
+QJsonObject sharingStatus() {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    return {{"available", sharingAvailable}, {"open", sharingOpen}, {"error", sharingError}};
+}
+bool applySharing(bool open) {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (!worker || LLRemoteInput::watching.load() || !sharingAvailable) return false;
+    sharingRequest = open ? 1 : -1;
+    return true;
 }
 QJsonObject privacyStatus() {
     std::lock_guard<std::recursive_mutex> guard(stateLock);

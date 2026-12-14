@@ -1,8 +1,8 @@
 # LL远程 Git 上传清单
 
-整理日期：2026-12-13，当前公开发布为 0.1.19（含同版本 UAC／Sunshine 启动修订）。目标是上传继续开发所需的源码、配置、文档和脚本；运行包、依赖、SDK、缓存和个人数据留在本地。当前规则已写入根目录 [.gitignore](../.gitignore)。忽略文件不等于删除文件，已有本机开发资源继续保留。
+整理日期：2026-12-14，当前版本为 0.1.20。目标是上传继续开发所需的源码、配置、文档和脚本；运行包、依赖、SDK、缓存和个人数据留在本地。当前规则已写入根目录 [.gitignore](../.gitignore)。忽略文件不等于删除文件，已有本机开发资源继续保留。
 
-本轮整理时，Git 范围包含 **288 个文件，约 3.29 MiB**，最大单文件约 790 KiB。逐文件路径见 [Git 上传文件列表](Git上传文件列表.txt)。该列表是本次快照，新增发布回执后以 Git 实际候选为准。
+0.1.20 的共享功能源码和测试位于 `third-party/moonlight-extension/` 等目录。逐文件路径见 [Git 上传文件列表](Git上传文件列表.txt)。该列表是本次快照，新增发布回执后以 Git 实际候选为准。
 
 2026-12-12 虚拟显示器候选新增的 C#／PowerShell 源码、两份固定包清单、MIT 许可证和评估文档可以上传。`component-tools/VirtualDisplayDriver/` 及其 `Windows10/` 子目录的签名 INF／CAT／DLL 是本机准备的驱动输入，整个目录由 `.gitignore` 明确排除；克隆后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-virtual-display.ps1` 同时重建 Windows 11 的 26.12.3 和 Windows 10 的 24.12.24。该脚本只下载／校验固定版本和准备资源，不安装驱动，也不修改显示器或注册表。
 
@@ -69,7 +69,7 @@ DOCX、截图及源码内的图片有实际设计用途，保留在仓库中。�
 
 发布软件时，GPL 组件对应源码和许可证仍需按要求提供。把生成的源码 ZIP 从普通 Git 排除，不会取消实际交付时准备对应源码材料的要求。皎月连的专有资源继续单独管理，不把本机资源上传视为公开再分发授权。
 
-应用 ZIP 使用 [GitHub Releases](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.19) 附件分发，不加入普通 Git 提交。发布前检查最终 ZIP 的实际内容，确保 Data 为空并排除根目录 config、私钥和缓存；不能只相信清单的 cleanData 标记。本次发现本机原 ZIP 已含运行数据，保留原包并制作了单独的干净下载副本。
+应用 ZIP 使用 [GitHub Releases](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.20) 附件分发，不加入普通 Git 提交。发布前检查最终 ZIP 的实际内容，确保 Data 为空并排除根目录 config、私钥和缓存；不能只相信清单的 cleanData 标记。
 
 ## 4. 从 Git 克隆后恢复开发环境
 

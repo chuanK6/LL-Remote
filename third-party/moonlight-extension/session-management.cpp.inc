@@ -23,6 +23,9 @@ bool Session::llRemoteRequest(const QJsonObject& request)
         LLAnnotation::refresh(m_Window, m_OverlayManager);
         return true;
     }
+    if (kind == "sharing") {
+        return patch["open"].isBool() && LLAnnotation::applySharing(patch["open"].toBool());
+    }
     if (kind == "privacyScreen") {
         return LLAnnotation::applyPrivacy(patch);
     }

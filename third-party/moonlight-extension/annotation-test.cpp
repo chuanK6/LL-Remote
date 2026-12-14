@@ -13,6 +13,7 @@
 #include <openssl/rsa.h>
 #define SDL_MAIN_HANDLED
 // Exercise the production TLS server without a desktop window or Sunshine.
+#include "app/llremote/llsharing.cpp"
 #include "app/llremote/llannotationhost.cpp"
 #include "app/llremote/llprivacyscreen.cpp"
 // Also exercise the production client thread; identity/rendering boundaries use
@@ -62,7 +63,9 @@ bool waitFor(const std::function<bool()>& condition, int milliseconds = 5000) {
 QString id() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
 int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv);
+    QApplication app(argc, argv);
+    assert(app.platformName() == "offscreen");
+    app.setQuitOnLastWindowClosed(false);
     using namespace LLAnnotation;
 #ifdef Q_OS_WIN32
     {
@@ -206,6 +209,9 @@ int main(int argc, char** argv) {
     write({{"op", "privacyScreen"}, {"mode", "wallpaper"}, {"wallpaper", 14}}, 4);
     assert(waitFor([&] { return replies.size() == 5; }));
     assert(replies.last().toObject()["error"] == QJsonValue("invalid"));
+    {
+#include "sharing-test.cpp.inc"
+    }
     server.renewPrivacy(false);
     server.privacyAllowed = false;
 

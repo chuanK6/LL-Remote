@@ -1,5 +1,5 @@
 diff --git a/app/app.pro b/app/app.pro
-index 1c0661b..9793aee 100644
+index 1c0661b..4b6e082 100644
 --- a/app/app.pro
 +++ b/app/app.pro
 @@ -165,6 +165,9 @@ macx {
@@ -21,13 +21,14 @@ index 1c0661b..9793aee 100644
  }
  macx {
      # Create Info.plist in object dir with the correct version string
-@@ -580,3 +583,7 @@ macx {
+@@ -580,3 +583,8 @@ macx {
  
  VERSION = "$$cat(version.txt)"
  DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"
 +
 +# LLRemote shared annotation sources
-+SOURCES += llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp llremote/llprivacyscreen.cpp
++QT += widgets
++SOURCES += llremote/llsharing.cpp llremote/llannotation.cpp llremote/llannotationhost.cpp llremote/llannotationmodel.cpp llremote/llprivacyscreen.cpp
 +HEADERS += llremote/llannotation.h llremote/llannotationhost.h llremote/llannotationmodel.h llremote/llremoteinput.h llremote/llremoteinputgate.h llremote/llprivacyscreen.h
 diff --git a/app/backend/computermanager.cpp b/app/backend/computermanager.cpp
 index 96177da..2412273 100644
@@ -184,10 +185,17 @@ index 574098a..1b1d850 100644
      emit errorTimeout();
  }
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d7..c30b01d 100644
+index 2b701d7..d678526 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
-@@ -45,6 +45,8 @@
+@@ -1,4 +1,6 @@
+ #include <QGuiApplication>
++#include <QApplication>
++#include "llremote/llsharing.h"
+ #include <QStyleHints>
+ #include <QQmlApplicationEngine>
+ #include <QQmlContext>
+@@ -45,6 +47,8 @@
  #include "cli/pair.h"
  #include "cli/commandlineparser.h"
  #include "path.h"
@@ -196,7 +204,7 @@ index 2b701d7..c30b01d 100644
  #include "utils.h"
  #include "gui/computermodel.h"
  #include "gui/appmodel.h"
-@@ -420,6 +422,14 @@ void configureSignalHandlers()
+@@ -420,6 +424,14 @@ void configureSignalHandlers()
  
  int main(int argc, char *argv[])
  {
@@ -211,7 +219,7 @@ index 2b701d7..c30b01d 100644
      SDL_SetMainReady();
  
      // Set the app version for the QCommandLineParser's showVersion() command
-@@ -432,7 +442,15 @@ int main(int argc, char *argv[])
+@@ -432,7 +444,15 @@ int main(int argc, char *argv[])
      QCoreApplication::setOrganizationDomain("moonlight-stream.com");
      QCoreApplication::setApplicationName("Moonlight");
  
@@ -228,16 +236,23 @@ index 2b701d7..c30b01d 100644
          QSettings::setDefaultFormat(QSettings::IniFormat);
          QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::currentPath());
          QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, QDir::currentPath());
-@@ -754,6 +772,8 @@ int main(int argc, char *argv[])
+@@ -753,7 +773,15 @@ int main(int argc, char *argv[])
+         SDL_SetHint("SDL_VIDEO_WAYLAND_MODE_SCALING", "aspect");
      }
  
++    if (qgetenv("LLREMOTE_SHARE_CLIENT") == "1" || qgetenv("LLREMOTE_ANNOTATION_HOST") == "1") {
++        QApplication helper(argc, argv);
++        if (QCoreApplication::arguments().contains(QStringLiteral("--ll-share-client"))) return LLSharing::runClient();
++        if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();
++        return 2;
++    }
      QGuiApplication app(argc, argv);
 +    LLRemoteBridge::start();
 +    if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();
  
  #ifdef Q_OS_DARWIN
      // macOS defaults "Keyboard navigation" to text fields and lists only, which
-@@ -986,10 +1006,11 @@ int main(int argc, char *argv[])
+@@ -986,10 +1014,11 @@ int main(int argc, char *argv[])
      QQmlApplicationEngine engine;
      QString initialView;
      bool hasGUI = true;
@@ -250,7 +265,7 @@ index 2b701d7..c30b01d 100644
          break;
      case GlobalCommandLineParser::StreamRequested:
          {
-@@ -1019,6 +1040,13 @@ int main(int argc, char *argv[])
+@@ -1019,6 +1048,13 @@ int main(int argc, char *argv[])
              pairParser.parse(app.arguments());
              auto launcher = new CliPair::Launcher(pairParser.getHost(), pairParser.getPredefinedPin(), &app);
              engine.rootContext()->setContextProperty("launcher", launcher);
@@ -264,7 +279,7 @@ index 2b701d7..c30b01d 100644
              break;
          }
      case GlobalCommandLineParser::ListRequested:
-@@ -1026,7 +1054,8 @@ int main(int argc, char *argv[])
+@@ -1026,7 +1062,8 @@ int main(int argc, char *argv[])
              ListCommandLineParser listParser;
              listParser.parse(app.arguments());
              auto launcher = new CliListApps::Launcher(listParser.getHost(), listParser, &app);
@@ -274,7 +289,7 @@ index 2b701d7..c30b01d 100644
              hasGUI = false;
              break;
          }
-@@ -1034,12 +1063,13 @@ int main(int argc, char *argv[])
+@@ -1034,12 +1071,13 @@ int main(int argc, char *argv[])
  
      if (hasGUI) {
          engine.rootContext()->setContextProperty("initialView", initialView);
@@ -289,7 +304,7 @@ index 2b701d7..c30b01d 100644
      }
  
      int err = app.exec();
-@@ -1047,6 +1077,9 @@ int main(int argc, char *argv[])
+@@ -1047,6 +1085,9 @@ int main(int argc, char *argv[])
      // Give worker tasks time to properly exit. Fixes PendingQuitTask
      // sometimes freezing and blocking process exit.
      QThreadPool::globalInstance()->waitForDone(30000);
@@ -714,7 +729,7 @@ index 0ddc778..9088789 100644
  #include <QtMath>
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..13d0807 100644
+index 40c1e59..b3699d2 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,4 +1,8 @@
@@ -885,7 +900,7 @@ index 40c1e59..13d0807 100644
      m_InputHandler->setCaptureActive(false);
      SDL_EnableScreenSaver();
      SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "0");
-@@ -2377,3 +2440,118 @@ DispatchDeferredCleanup:
+@@ -2377,3 +2440,121 @@ DispatchDeferredCleanup:
      // reference.
      QThreadPool::globalInstance()->start(new DeferredSessionCleanupTask(this));
  }
@@ -914,6 +929,9 @@ index 40c1e59..13d0807 100644
 +        LLAnnotation::viewingChanged(patch["enabled"].toBool());
 +        LLAnnotation::refresh(m_Window, m_OverlayManager);
 +        return true;
++    }
++    if (kind == "sharing") {
++        return patch["open"].isBool() && LLAnnotation::applySharing(patch["open"].toBool());
 +    }
 +    if (kind == "privacyScreen") {
 +        return LLAnnotation::applyPrivacy(patch);

@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-14",
+  "version": "0.1.20",
+  "candidate": "v7",
+  "branch": "feature/session-sharing",
+  "build": "Windows x64 Tauri Release",
+  "executableSha256": "842c66d65b871c707a8ac712014fedb1f225d19b5d58bd0229891ae199ab56b2",
+  "moonlightSha256": "e67a06921f4e9842a7f9fef8a4f97ca0a71472ccdcb7afec625bee17cfa0aa91",
+  "moonlightSourcesSha256": "78173c37afb701f63d9f8e67f6da5fce990767d8f2279395277da3060b607f4c",
+  "unitTests": { "suite": "tests/unit/session-viewing.test.ts", "passed": 13 },
+  "hardwareTests": "Deferred to user, including packaged startup, two-machine sharing consent, clipboard, transfers and disconnects.",
+  "distribution": "Local candidate only"
+}

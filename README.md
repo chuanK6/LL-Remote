@@ -2,14 +2,16 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.19**（2026-12-13，同版本修订）新增隐私屏，改进辅助通道、实体屏恢复和退出流程；修正 UAC 安全桌面采集权限和 Sunshine 正式包启动路径。请完整更新两端。[发布说明](docs/releases/0.1.19.md)
+**0.1.20**（2026-12-14）新增双向剪贴板和双栏文件传输。请完整升级控制端和被控端。[发布说明](docs/releases/0.1.20.md)
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.19/LLRemote-Portable-x64-0.1.19.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.19)
+**两项共享默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
+
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-Portable-x64-0.1.20.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-Portable-x64-0.1.20.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.20)
 
 ## 功能
 
+- 普通远控时双向同步文字和图片。打开悬浮球「文件传输」，在本地和远端之间发送文件或文件夹，支持暂停、继续和限速。关闭文件窗口会中断当前传输，剪贴板仍可同步。进入观看模式或断开远控时停止两项共享。
 - 悬浮球「安全」可选择显示壁纸或请求支持 DDC/CI 的显示器待机。壁纸模式下被控端仍可能看到鼠标、开始菜单和任务栏。本机按 `Ctrl+Alt+Shift+F12` 可紧急解除。
-
 - 通过皎月连访问同账号设备、识别码或已有连接；支持局域网和公网 IP 直连。
 - 在设备详情「输入与声音」右侧进入观看模式；悬浮球切换正常/观看。观看保留实时画面和声音，禁止向被控端发送键盘、鼠标、触摸、手柄和粘贴输入。
 - 观看模式下打开「工具 → 标注」，在远控窗口下方选择画笔、颜色、线宽、拖拽及缩放。笔粗滑块在工具栏上方展开，画面内右键撤销，Esc 清空本次笔迹。
@@ -26,9 +28,9 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 1. 完整解压便携包，运行 `LLRemote.exe`，接受 Windows 管理员授权。界面使用系统 Evergreen WebView2，未安装时按提示安装微软官方运行时。
 2. 被控端完成 Sunshine 账号设置，在「开始协助」开启接受控制。首次配对会唤起主界面确认 PIN。已有配对的设备接入时，主界面保持在后台。
 3. 双方标注需要两端使用带标注功能的完整包，并在被控端运行 LL 接受控制。控制端进入观看模式，在悬浮球打开「工具 → 标注」。工具栏图标悬停显示操作提示。退出观看、断线或画质内部重连会清除本次笔迹。
-4. **升级前保存旧版整个 Data 文件夹，并从托盘完全退出旧程序。** 将原 Data 复制到新版 EXE 同级目录，替换下载包的空 Data。同机同 Windows 用户可保留账号、配置、收藏和配对；跨电脑或 Windows 用户需重新认证 DPAPI 凭据。不要形成 Data/Data。
+4. **升级前保存旧版整个 Data 文件夹，并从托盘完全退出旧程序。** 每台电脑将自己的 Data 和根目录 config 文件（如有）复制到新版 EXE 同级目录，替换下载包的空 Data。同机同 Windows 用户可保留账号、配置、收藏和配对；跨电脑或 Windows 用户需重新认证 DPAPI 凭据。不要形成 Data/Data。
 
-公网经路由器连接时，除串流端口外，隐私屏和双方标注还需转发 **TCP 48020**，即 Sunshine 串流 HTTP 端口 +31；自定义端口按相同偏移计算。Sunshine 管理网页保留在本机。[连接说明](docs/连接流程与组网地址.md) · [观看与标注说明](docs/观看模式与标注方案.md)
+公网经路由器连接时，除串流端口外，剪贴板、文件传输、隐私屏和双方标注还需转发 **TCP 48020**，即 Sunshine 串流 HTTP 端口 +31；自定义端口按相同偏移计算。Sunshine 管理网页保留在本机。[连接说明](docs/连接流程与组网地址.md) · [观看与标注说明](docs/观看模式与标注方案.md)
 
 启动时检查 GitHub 最新正式版。发现较新版本后，皎月连账号名左侧显示「升级」按钮，点击打开发布页查看说明和下载。
 
@@ -51,10 +53,10 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.19 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.20 --reference . --require-clean-data
 ```
 
-本次同版本修订沿用用户确认修复完成的 v6 主程序，未重新编译或重跑功能测试。用户认为此前断流可能与自身网络有关，未提供逐项硬件与双机 UAC 验证矩阵。[本次修订记录](docs/validation/0.1.19-uac-release.json) · [原版构建记录](docs/validation/0.1.19.json)
+0.1.20 正式包沿用实机测试通过的 v8 程序。[发布校验](docs/validation/0.1.20.json) · [构建与测试](docs/validation/0.1.20-v8.json)
 
 ## 项目资料
 

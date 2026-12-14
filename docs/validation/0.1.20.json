@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-14",
+  "version": "0.1.20",
+  "tag": "v0.1.20",
+  "buildRecord": "0.1.20-v8.json",
+  "candidateDelivery": "0.1.20-v8-delivery.json",
+  "acceptance": "User confirmed real-machine testing passed on v8. No per-platform or per-scenario matrix supplied.",
+  "releaseScope": "Reused verified v8 binaries without rebuilding or rerunning functional tests. Updated documentation and archive root.",
+  "executableSha256": "9557c11871e5c0831086d437fa0fdfccf103d6016920c0b56862edd07ed69d42",
+  "moonlightSha256": "a86682f82a22b631910c198921709293ee1ef4a337fdc8ebbb458a0a48d9d68d",
+  "moonlightSourcesSha256": "6efa219b99ecdffc015c983d1d8ef97f20beb819b414403cc11826e1ce1e2444",
+  "extensionSourceFilesMatched": 25,
+  "sourceManifestHashesMatch": true,
+  "checkedNativeBinaries": 142,
+  "resourceFilesCompared": 1611,
+  "missingDependencies": 0,
+  "pinnedComponentHashesMatch": true,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false,
+  "archive": "LLRemote-Portable-x64-0.1.20.zip"
+}

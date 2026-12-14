@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-14",
+  "version": "0.1.20",
+  "candidate": "v8",
+  "branch": "feature/session-sharing",
+  "build": "Windows x64 Tauri Release",
+  "executableSha256": "9557c11871e5c0831086d437fa0fdfccf103d6016920c0b56862edd07ed69d42",
+  "moonlightSha256": "a86682f82a22b631910c198921709293ee1ef4a337fdc8ebbb458a0a48d9d68d",
+  "moonlightSourcesSha256": "6efa219b99ecdffc015c983d1d8ef97f20beb819b414403cc11826e1ce1e2444",
+  "sourceManifestHashesMatch": true,
+  "extensionSourcesMatch": true,
+  "frontend": {
+    "session-viewing": 14,
+    "virtual-display-settings": 7
+  },
+  "rust": "cargo check and sharing_settings_upgrade_and_persist_independently passed",
+  "native": "Offscreen paired TLS loopback passed for independent channels, policy revocation, location listing, text, image, folder upload and download, pause, cancellation, resume, packaged Moonlight helpers and disconnect. Synthetic identity and temporary data.",
+  "preview": "Qt offscreen 1200x740, Windows fonts",
+  "hardwareTests": "Deferred to user. No desktop streaming or two-machine test.",
+  "githubPublished": false
+}

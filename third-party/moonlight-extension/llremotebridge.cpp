@@ -47,6 +47,7 @@ void respond(QLocalSocket* socket, bool ok) {
         response["viewing"] = LLRemoteInput::watching.load();
         response["annotation"] = LLAnnotation::status();
         response["privacyScreen"] = LLAnnotation::privacyStatus();
+        response["sharing"] = LLAnnotation::sharingStatus();
         std::lock_guard<std::mutex> guard(metricsLock);
         response["metrics"] = metrics;
     }
@@ -88,6 +89,10 @@ void LLRemoteBridge::start() {
                     const auto action = request["action"].toString();
                     const bool authorized = request["version"].toInt() == 1 &&
                         tokenMatches(token, request["token"].toString().toUtf8());
+                    if (authorized && action == "status") {
+                        const auto clipboard = request.value("payload").toObject().value("clipboard");
+                        if (clipboard.isBool()) LLAnnotation::setClipboardEnabled(clipboard.toBool());
+                    }
                     if (!authorized || action == "status") {
                         respond(socket, authorized);
                         return;
