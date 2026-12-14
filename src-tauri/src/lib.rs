@@ -132,7 +132,6 @@ pub fn run() {
             commands::cancel_connection,
             commands::disconnect_device,
             commands::get_session,
-            commands::get_session_performance,
             commands::show_remote_window,
             commands::get_incoming_control,
             commands::disconnect_incoming_control,

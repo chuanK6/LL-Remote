@@ -932,7 +932,6 @@ impl Runtime {
         let _ = self.app.emit_to("main", "ll:session", snapshot);
         let _ = self.app.emit_to("session-controls", "ll:session", snapshot);
         let _ = self.app.emit_to(controls::ANNOTATION_TOOLBAR_LABEL, "ll:session", snapshot);
-        let _ = self.app.emit_to("session-performance", "ll:performance", &snapshot.metrics);
     }
     pub async fn connect(self: &Arc<Self>, request: ConnectRequest) -> Result<SessionSnapshot> {
         self.require_sunshine_account().await?;
@@ -1481,9 +1480,6 @@ impl Runtime {
                 tracing::warn!(code = ?error.code, "Session controls unavailable");
             }
         }
-        if let Err(error) = controls::show_performance(self).await {
-            tracing::warn!(code = ?error.code, "Session performance window unavailable");
-        }
         if let Ok(snapshot) = self.snapshot().await {
             let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
         }
@@ -1533,8 +1529,15 @@ impl Runtime {
             }
             if !changing {
                 if let Some((pipe, token, pid)) = ipc {
-                    let clipboard = self.store()?.preferences.accept_clipboard;
-                    let status = self.moonlight.ipc(&pipe, &token, "status", json!({ "clipboard": clipboard }), pid);
+                    // Reapply both preferences to the current Moonlight process after reconnects.
+                    let payload = {
+                        let store = self.store()?;
+                        json!({
+                            "clipboard": store.preferences.accept_clipboard,
+                            "performance": store.preferences.show_performance_monitor,
+                        })
+                    };
+                    let status = self.moonlight.ipc(&pipe, &token, "status", payload, pid);
                     let response = tokio::select! {
                         _ = cancel.cancelled() => return Ok(()),
                         response = status => response,
@@ -2175,9 +2178,6 @@ impl Runtime {
             }
             if restart {
                 self.stage("reconnecting", None).await;
-                if let Err(error) = controls::detach_performance(&self.app).await {
-                    tracing::warn!(code = ?error.code, "Could not detach the performance window before reconnecting");
-                }
                 self.kill_stream().await;
                 if self.session.lock().await.child.is_some() {
                     return Err(AppError::new(
@@ -2252,9 +2252,6 @@ impl Runtime {
                 if let Err(error) = controls::show_remote_window(self, &owner).await {
                     tracing::warn!(code = ?error.code, "Could not activate the reconnected stream window");
                 }
-            }
-            if let Err(error) = controls::show_performance(self).await {
-                tracing::warn!(code = ?error.code, "Session performance window unavailable after reconnecting");
             }
         }
         if self.session.lock().await.snapshot.viewing {

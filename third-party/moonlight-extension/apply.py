@@ -384,6 +384,12 @@ replace('app/streaming/session.cpp', '    QString rtspSessionUrl;\n\n    try {\n
 replace('app/streaming/session.cpp', '    LLRemoteBridge::setConnected(false);', '    LLAnnotation::stopSession();\n    LLRemoteBridge::setConnected(false);')
 replace('app/streaming/session.cpp', '        switch (event.type) {', '        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;\n        switch (event.type) {')
 replace('app/streaming/video/overlaymanager.h', '    OverlayStatusUpdate,', '    OverlayStatusUpdate,\n    OverlayAnnotation,')
+replace('app/streaming/video/overlaymanager.h', '    OverlayAnnotation,', '    OverlayAnnotation,\n    OverlayPerformance,')
+replace('app/streaming/session.cpp', '        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;', '''        if (event.type == SDL_USEREVENT && event.user.code == LLRemoteBridge::PerformanceEvent) {
+            LLRemoteBridge::refreshPerformance(m_Window, m_OverlayManager);
+            continue;
+        }
+        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;''')
 replace('app/streaming/video/overlaymanager.h', '    void setOverlayRenderer(IOverlayRenderer* renderer);', '    void setOverlayRenderer(IOverlayRenderer* renderer);\n    void setOverlayPixels(OverlayType type, SDL_Surface* surface);')
 replace('app/streaming/video/overlaymanager.cpp', '#include "overlaymanager.h"', '#include "overlaymanager.h"\n#include "../../llremote/llannotation.h"')
 replace('app/streaming/video/overlaymanager.cpp', '    m_Renderer = renderer;', '    m_Renderer = renderer;\n    if (renderer) LLAnnotation::redraw();')
@@ -431,6 +437,21 @@ replace('app/streaming/video/ffmpeg-renderers/sdlvid.cpp', '    SDL_RenderCopy(m
 replace('app/streaming/video/ffmpeg-renderers/d3d11va.cpp', '    renderRect.w = width;\n    renderRect.h = height;', '    renderRect.w = type == Overlay::OverlayAnnotation ? m_DisplayWidth : width;\n    renderRect.h = type == Overlay::OverlayAnnotation ? m_DisplayHeight : height;')
 replace('app/streaming/video/ffmpeg-renderers/dxva2.cpp', '    renderRect.w = newSurface->w;\n    renderRect.h = newSurface->h;', '    renderRect.w = type == Overlay::OverlayAnnotation ? m_DisplayWidth : newSurface->w;\n    renderRect.h = type == Overlay::OverlayAnnotation ? m_DisplayHeight : newSurface->h;')
 replace('app/streaming/video/ffmpeg-renderers/sdlvid.cpp', '            m_OverlayRects[type].h = newSurface->h;', '            m_OverlayRects[type].h = newSurface->h;\n            if (type == Overlay::OverlayAnnotation) SDL_GetRendererOutputSize(m_Renderer, &m_OverlayRects[type].w, &m_OverlayRects[type].h);')
+
+# D3D11 uses a bottom-left origin. DXVA2 and SDL use a top-left origin.
+for renderer, position in [
+    ('d3d11va', 'renderRect.x = m_DisplayWidth - width;\n        renderRect.y = 0;'),
+    ('dxva2', 'renderRect.x = m_DisplayWidth - newSurface->w;\n        renderRect.y = m_DisplayHeight - newSurface->h;'),
+    ('sdlvid', '''int w, h;
+                SDL_GetRendererOutputSize(m_Renderer, &w, &h);
+                m_OverlayRects[type].x = w - newSurface->w;
+                m_OverlayRects[type].y = h - newSurface->h;'''),
+]:
+    indent = '            ' if renderer == 'sdlvid' else '    '
+    anchor = indent + 'else if (type == Overlay::OverlayDebug) {'
+    replace(f'app/streaming/video/ffmpeg-renderers/{renderer}.cpp', anchor,
+            indent + 'else if (type == Overlay::OverlayPerformance) {\n' +
+            indent + '    ' + position + '\n' + indent + '}\n' + anchor)
 
 patch = subprocess.check_output(['git', '-C', str(source), 'diff', '--binary'], text=True, encoding='utf-8')
 (extension / 'moonlight-v6.2.0.patch').write_text(patch, encoding='utf-8', newline='\n')

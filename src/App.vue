@@ -11,7 +11,6 @@ import ConnectionBanner from './components/ConnectionBanner.vue'
 import FeedbackMessage from './components/FeedbackMessage.vue'
 import SessionPanel from './pages/SessionPanel.vue'
 import SessionAnnotationToolbar from './pages/SessionAnnotationToolbar.vue'
-import SessionPerformance from './pages/SessionPerformance.vue'
 import MainSidebar from './components/MainSidebar.vue'
 import IncomingControlPanel from './components/IncomingControlPanel.vue'
 import RoleSwitchDialog from './components/RoleSwitchDialog.vue'
@@ -21,9 +20,8 @@ const app = useAppStore()
 const route = useRoute()
 const router = useRouter()
 const windowLabel = native ? getCurrentWindow().label : ''
-const performanceWindow = windowLabel === 'session-performance'
 const annotationWindow = windowLabel === 'session-annotation'
-const overlay = performanceWindow || annotationWindow || windowLabel === 'session-controls' || new URLSearchParams(location.search).get('window') === 'session'
+const overlay = annotationWindow || windowLabel === 'session-controls' || new URLSearchParams(location.search).get('window') === 'session'
 const latestVersion = ref<string | null>(null)
 const pairingDialog = ref<HTMLDialogElement>()
 const pairingInput = ref<HTMLInputElement>()
@@ -187,8 +185,7 @@ watch(() => route.fullPath, () => {
 })
 </script>
 <template>
-  <SessionPerformance v-if="performanceWindow" />
-  <SessionAnnotationToolbar v-else-if="annotationWindow" />
+  <SessionAnnotationToolbar v-if="annotationWindow" />
   <SessionPanel v-else-if="overlay" />
   <div v-else class="shell" :class="{ 'incoming-expanded': incomingExpanded }">
     <header class="topbar">

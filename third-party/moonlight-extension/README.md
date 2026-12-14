@@ -1,5 +1,7 @@
 # Moonlight 管理扩展
 
+2026-12-15 控制端 v10 在已认证的 `status` 请求中接收 `payload.performance`。开关变化和指标更新触发 SDL 事件，在会话线程生成独立的 `OverlayPerformance` 纹理。D3D11、DXVA2 和 SDL 将它绘制在画面右下角。关闭时只清空此纹理。性能监测不创建 Windows 顶层窗口。运行 `node scripts/test-annotation.mjs` 可检查开关、透明边缘、指标更新及与标注的隔离。
+
 2026-12-10 窗口比例可通过 `windowAspect` 请求在 SDL 会话线程调整。所选比例由 LL 保存并在启动时通过 `LLREMOTE_WINDOW_ASPECT` 传入。窗口模式继续使用原 Window/Fullscreen 路径，返回窗口时按已有比例和屏幕工作区域调整大小。
 
 2026-12-10 `annotationToolbar` 管理观看工具开关，`status.annotation.toolbarOpen` 返回实际状态。打开后按选定工具处理左键画笔或平移、滚轮缩放和右键撤销。Esc 清空当前笔迹。关闭时释放指针并停用工具，笔迹与缩放继续随本次观看会话显示。SDL dummy 与隔离 TLS 回归覆盖快捷键、关闭及模式切换。

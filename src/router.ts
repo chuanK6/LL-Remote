@@ -43,7 +43,7 @@ export const router = createRouter({
 let initialNavigation = true
 let navigationGeneration = 0
 router.beforeEach(async to => {
-  if ((isTauri() && ['session-controls', 'session-annotation', 'session-performance'].includes(getCurrentWindow().label)) || new URLSearchParams(location.search).get('window') === 'session') return true
+  if ((isTauri() && ['session-controls', 'session-annotation'].includes(getCurrentWindow().label)) || new URLSearchParams(location.search).get('window') === 'session') return true
   const initial = initialNavigation
   initialNavigation = false
   const generation = ++navigationGeneration

@@ -1,0 +1,18 @@
+{
+  "candidate": "v10",
+  "archiveSha256": "b920d8ae5a4c471f696bd4a2104e9456d1e3ad36b130e9d1ca02a70842326797",
+  "archiveBytes": 179876699,
+  "filesVerified": 1661,
+  "sha256AndCrcVerified": true,
+  "cleanData": true,
+  "v9IdenticalFiles": 1651,
+  "sunshineFilesUnchanged": 138,
+  "moonlightSourceFilesVerified": 1143,
+  "nativeBinariesChecked": 142,
+  "missingDependencies": 0,
+  "packagedHelperLoopbackPassed": true,
+  "githubPublished": false,
+  "localDataAndConfigFilesVerified": 347,
+  "localWebView2Copied": true,
+  "localWebView2Reason": "v9 WebView2 files available"
+}

@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QDir>
 #include <QImage>
+#include <QFontDatabase>
 #include <QThread>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
@@ -27,7 +28,14 @@ IdentityManager* IdentityManager::get() { static IdentityManager identity; retur
 QSslConfiguration IdentityManager::getSslConfig() { return fixtureClientSsl; }
 Overlay::OverlayManager::OverlayManager() {}
 Overlay::OverlayManager::~OverlayManager() {}
-void Overlay::OverlayManager::setOverlayPixels(Overlay::OverlayType, SDL_Surface* pixels) { if (pixels) SDL_FreeSurface(pixels); }
+static QImage performanceFrame;
+void Overlay::OverlayManager::setOverlayPixels(Overlay::OverlayType type, SDL_Surface* pixels) {
+    if (type == Overlay::OverlayPerformance) {
+        performanceFrame = pixels ? QImage(static_cast<uchar*>(pixels->pixels), pixels->w, pixels->h,
+            pixels->pitch, QImage::Format_ARGB32).copy() : QImage();
+    }
+    if (pixels) SDL_FreeSurface(pixels);
+}
 
 struct Credentials {
     QByteArray certificate, key;
@@ -65,6 +73,12 @@ QString id() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     assert(app.platformName() == "offscreen");
+#ifdef Q_OS_WIN32
+    // The Qt offscreen plugin doesn't enumerate installed Windows fonts.
+    const auto fonts = qEnvironmentVariable("WINDIR") + "/Fonts/";
+    QFontDatabase::addApplicationFont(fonts + "msyh.ttc");
+    QFontDatabase::addApplicationFont(fonts + "msyhbd.ttc");
+#endif
     app.setQuitOnLastWindowClosed(false);
     using namespace LLAnnotation;
 #ifdef Q_OS_WIN32
@@ -291,16 +305,49 @@ int main(int argc, char** argv) {
     qputenv("LLREMOTE_PIPE_NAME",fixturePipe.toUtf8()); qputenv("LLREMOTE_SESSION_TOKEN",fixtureToken);
     qputenv("LLREMOTE_VIEWING","1"); qunsetenv("LLREMOTE_ANNOTATION_HOST");
     LLRemoteBridge::start();
-    const auto ipcStatus=[&] {
-        QLocalSocket pipe; pipe.connectToServer(fixturePipe);
-        assert(pipe.waitForConnected(5000));
-        pipe.write(QJsonDocument(QJsonObject{{"version",1},{"token",QString::fromUtf8(fixtureToken)},{"action","status"}}).toJson(QJsonDocument::Compact)+'\n');
+    const auto ipcStatus=[&](QJsonObject payload = {}) {
+        QLocalSocket pipe;
+        assert(waitFor([&] {
+            if (pipe.state() == QLocalSocket::ConnectedState) return true;
+            if (pipe.state() == QLocalSocket::UnconnectedState) pipe.connectToServer(fixturePipe);
+            return pipe.waitForConnected(100);
+        }));
+        pipe.write(QJsonDocument(QJsonObject{{"version",1},{"token",QString::fromUtf8(fixtureToken)},{"action","status"},{"payload",payload}}).toJson(QJsonDocument::Compact)+'\n');
         pipe.flush(); assert(pipe.waitForReadyRead(5000));
         QByteArray response=pipe.readAll();
         while(!response.contains('\n')) { assert(pipe.waitForReadyRead(5000)); response+=pipe.readAll(); }
         const auto value=QJsonDocument::fromJson(response.split('\n')[0]).object();
         assert(value["ok"]==QJsonValue(true)); return value["annotation"].toObject();
     };
+    {
+        Overlay::OverlayManager renderer;
+        const auto update = [&] {
+            SDL_Event event{};
+            do {
+                assert(SDL_WaitEventTimeout(&event, 2000) == 1);
+            } while (event.type != SDL_USEREVENT || event.user.code != LLRemoteBridge::PerformanceEvent);
+            LLRemoteBridge::refreshPerformance(window, renderer);
+        };
+        const auto windows = QApplication::topLevelWindows();
+        ipcStatus({{"performance", true}});
+        update();
+        assert(!performanceFrame.isNull() && performanceFrame.pixelColor(15, 15).alpha() > 0);
+        assert(performanceFrame.pixelColor(performanceFrame.width()-1, performanceFrame.height()-1).alpha() == 0);
+        const auto empty = performanceFrame;
+        LLRemoteBridge::setConnected(true);
+        VIDEO_STATS sample{};
+        sample.renderedFps = 59.9f;
+        LLRemoteBridge::publishMetrics(sample, 15.7);
+        update();
+        assert(performanceFrame != empty);
+        renderer.setOverlayPixels(Overlay::OverlayAnnotation, nullptr);
+        assert(!performanceFrame.isNull());
+        assert(performanceFrame.save("performance-preview.png"));
+        ipcStatus({{"performance", false}});
+        update();
+        assert(performanceFrame.isNull() && QApplication::topLevelWindows() == windows);
+        LLRemoteBridge::setConnected(false);
+    }
     // Discovery prefers an unreachable alternate route; the LL-selected route
     // must still authenticate and exchange strokes with the requested endpoint.
     NvComputer computer; computer.activeAddress = NvAddress("192.0.2.10", 47989);

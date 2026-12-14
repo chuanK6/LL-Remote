@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-15",
+  "version": "0.1.20",
+  "candidate": "v10",
+  "branch": "perf/sunshine-startup",
+  "base": "v9",
+  "baseArchiveSha256": "4071bf8f52d62264ea8575fda8fc351e23fd9847703642146bead6508f142320",
+  "issue": "打开性能监测后全屏远控露出控制端任务栏",
+  "change": "控制端 Moonlight 在 D3D11、DXVA2、SDL 画面右下角绘制独立的性能纹理。移除性能 WebView。悬浮面板收起时检查前台窗口再尝试恢复焦点。",
+  "sha256": {
+    "LLRemote.exe": "9f5f09cf1c8c4bc0b887ad7fb1b999d8cc095c44b9c876a63393290ad65f04dc",
+    "engines/Moonlight/Moonlight.exe": "952e624275edbdfe2cc7ee1e415683c12ac54f3d6f6c2531f88064eb4ebc69eb",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc"
+  },
+  "passed": [
+    "Tauri 和 Moonlight Release 构建",
+    "tests/unit/session-viewing.test.ts 的 14 项测试",
+    "Rust controls::tests 的 2 项标注工具栏布局测试",
+    "node scripts/test-annotation.mjs 使用离屏 Qt、SDL 和模拟的纹理接收端检查开关、透明边距、指标刷新、清除标注、关闭后顶层窗口列表及既有标注回归"
+  ],
+  "pending": [
+    "双机全屏打开性能监测，收起菜单后观察任务栏和指标连续更新，再关闭监测",
+    "Alt+Tab 切出切回，窗口与全屏切换，实际显卡渲染和重连"
+  ],
+  "githubPublished": false
+}

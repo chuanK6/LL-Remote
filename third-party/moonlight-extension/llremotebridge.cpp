@@ -2,6 +2,9 @@
 #include "llremoteinputgate.h"
 #include "llannotation.h"
 #include "../streaming/video/decoder.h"
+#include "../streaming/video/overlaymanager.h"
+#include <QPainter>
+#include <QImage>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEventLoop>
@@ -29,6 +32,14 @@ std::atomic<bool> enabled{false};
 std::atomic<bool> settingsVisible{false};
 std::mutex metricsLock;
 QJsonObject metrics;
+std::atomic<bool> performanceEnabled{false};
+
+void schedulePerformance() {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = LLRemoteBridge::PerformanceEvent;
+    SDL_PushEvent(&event);
+}
 
 enum class RequestState { Pending, Running, Succeeded, Failed };
 struct Request {
@@ -90,8 +101,13 @@ void LLRemoteBridge::start() {
                     const bool authorized = request["version"].toInt() == 1 &&
                         tokenMatches(token, request["token"].toString().toUtf8());
                     if (authorized && action == "status") {
-                        const auto clipboard = request.value("payload").toObject().value("clipboard");
+                        const auto payload = request.value("payload").toObject();
+                        const auto clipboard = payload.value("clipboard");
                         if (clipboard.isBool()) LLAnnotation::setClipboardEnabled(clipboard.toBool());
+                        const auto performance = payload.value("performance");
+                        if (performance.isBool() && performanceEnabled.exchange(performance.toBool()) != performance.toBool()) {
+                            schedulePerformance();
+                        }
                     }
                     if (!authorized || action == "status") {
                         respond(socket, authorized);
@@ -144,6 +160,7 @@ void LLRemoteBridge::start() {
 void LLRemoteBridge::setConnected(bool value) {
     transportConnected.store(value);
     if (!value) {
+        performanceEnabled.store(false);
         std::lock_guard<std::mutex> guard(requestLock);
         connected.store(false);
         for (const auto& request : requests) request->state.store(RequestState::Failed);
@@ -185,8 +202,73 @@ void LLRemoteBridge::publishMetrics(const _VIDEO_STATS& stats, double bitrateMbp
     data["renderMs"] = stats.renderedFrames ? QJsonValue(double(stats.totalRenderTimeUs) / stats.renderedFrames / 1000) : QJsonValue(QJsonValue::Null);
     data["droppedPercent"] = stats.totalFrames ? QJsonValue(double(stats.networkDroppedFrames + stats.pacerDroppedFrames) / stats.totalFrames * 100) : QJsonValue(QJsonValue::Null);
     data["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    std::lock_guard<std::mutex> guard(metricsLock);
-    metrics = data;
+    {
+        std::lock_guard<std::mutex> guard(metricsLock);
+        metrics = data;
+    }
+    if (performanceEnabled.load()) schedulePerformance();
+}
+
+// Only the SDL event thread touches the window and the renderer. The transparent
+// right and bottom margins are part of the texture, keeping each backend aligned.
+void LLRemoteBridge::refreshPerformance(SDL_Window* window, Overlay::OverlayManager& overlay) {
+    if (!performanceEnabled.load()) {
+        overlay.setOverlayPixels(Overlay::OverlayPerformance, nullptr);
+        return;
+    }
+    if (!window) return;
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(window, &width, &height);
+    if (width <= 0 || height <= 0) return;
+    float dpi = 96;
+    if (SDL_GetDisplayDPI(SDL_GetWindowDisplayIndex(window), nullptr, &dpi, nullptr) != 0) dpi = 96;
+    const double scale = qMin(qBound(1.0, dpi / 96.0, 4.0), qMin(width / 208.0, height / 161.0));
+    auto surface = SDL_CreateRGBSurfaceWithFormat(0, qMax(1, qRound(208 * scale)),
+        qMax(1, qRound(161 * scale)), 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) return;
+    QJsonObject snapshot;
+    {
+        std::lock_guard<std::mutex> guard(metricsLock);
+        snapshot = metrics;
+    }
+    QImage image(static_cast<uchar*>(surface->pixels), surface->w, surface->h, surface->pitch, QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.scale(scale, scale);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QColor(255, 255, 255, 40));
+    painter.setBrush(QColor(32, 36, 42, 160));
+    painter.drawRoundedRect(QRectF(0.5, 0.5, 191, 144), 8, 8);
+    QFont font(QStringLiteral("Microsoft YaHei UI"));
+    font.setPixelSize(13);
+    font.setWeight(QFont::DemiBold);
+    painter.setFont(font);
+    painter.setPen(Qt::white);
+    painter.drawText(QRect(12, 6, 168, 20), Qt::AlignVCenter, QStringLiteral("远控性能"));
+    font.setPixelSize(11);
+    font.setWeight(QFont::Normal);
+    painter.setFont(font);
+    static const struct { const char* key; QString label, unit; } rows[] = {
+        {"fps", QStringLiteral("帧率"), QStringLiteral(" FPS")},
+        {"bitrateMbps", QStringLiteral("实际码率"), QStringLiteral(" Mbps")},
+        {"networkMs", QStringLiteral("网络延迟"), QStringLiteral(" ms")},
+        {"decodeMs", QStringLiteral("解码延迟"), QStringLiteral(" ms")},
+        {"renderMs", QStringLiteral("渲染延迟"), QStringLiteral(" ms")},
+        {"droppedPercent", QStringLiteral("丢帧"), QStringLiteral("%")},
+    };
+    int y = 29;
+    for (const auto& row : rows) {
+        const auto value = snapshot.value(QLatin1String(row.key));
+        const auto text = value.isDouble() ? QString::number(value.toDouble(), 'f', 1) + row.unit : QStringLiteral("—");
+        const QRect line(12, y, 168, 18);
+        painter.setPen(QColor(255, 255, 255, 190));
+        painter.drawText(line, Qt::AlignLeft | Qt::AlignVCenter, row.label);
+        painter.setPen(Qt::white);
+        painter.drawText(line, Qt::AlignRight | Qt::AlignVCenter, text);
+        y += 18;
+    }
+    painter.end();
+    overlay.setOverlayPixels(Overlay::OverlayPerformance, surface);
 }
 
 bool LLRemoteBridge::applyAudio(int volume, bool muted) {

@@ -35,7 +35,6 @@ impl Rect {
 #[derive(Clone, Copy)]
 struct Area {
     bounds: Rect,
-    client: Rect,
     monitor: Rect,
     work_area: Rect,
     window_bottom: i32,
@@ -250,12 +249,6 @@ fn stream_area(pid: u32, foreground_owner: Option<&AppHandle>) -> Option<Area> {
         let width = (origin.x + client.right).min(info.rcMonitor.right) - left;
         let height = (origin.y + client.bottom).min(info.rcMonitor.bottom) - top;
         (width > 0 && height > 0).then_some(Area {
-            client: Rect {
-                left: origin.x,
-                top: origin.y,
-                width: client.right - client.left,
-                height: client.bottom - client.top,
-            },
             bounds: Rect {
                 left,
                 top,
@@ -363,7 +356,6 @@ fn session_window_builder<'a>(
     config: &tauri::utils::config::WindowConfig,
 ) -> Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
     let (title, width, height) = match config.label.as_str() {
-        "session-performance" => ("LL远程 · 性能监测", 192.0, 145.0),
         ANNOTATION_TOOLBAR_LABEL => ("LL远程 · 画笔工具", ANNOTATION_TOOLBAR_WIDTH, ANNOTATION_TOOLBAR_HEIGHT),
         _ => ("LL远程 · 本次连接", BALL_DIAMETER, BALL_DIAMETER),
     };
@@ -372,7 +364,7 @@ fn session_window_builder<'a>(
         .title(title)
         .decorations(false)
         .transparent(true)
-        .always_on_top(config.label != "session-performance")
+        .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
         .shadow(false)
@@ -381,7 +373,6 @@ fn session_window_builder<'a>(
         .min_inner_size(1.0, 1.0)
         .inner_size(width, height);
     Ok(match config.label.as_str() {
-        "session-performance" => builder.focusable(false),
         ANNOTATION_TOOLBAR_LABEL => builder.closable(false),
         _ => builder,
     })
@@ -653,7 +644,7 @@ pub async fn activate(runtime: &Runtime) -> Result<()> {
 }
 
 pub fn close(app: &AppHandle) {
-    for label in ["session-controls", ANNOTATION_TOOLBAR_LABEL, "session-performance"] {
+    for label in ["session-controls", ANNOTATION_TOOLBAR_LABEL] {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.destroy();
         }
@@ -708,7 +699,6 @@ mod tests {
         let client = Rect { left: -2130, top: 80, width: 1200, height: 900 };
         let area = Area {
             bounds: client,
-            client,
             monitor,
             work_area: Rect { height: 1380, ..monitor },
             window_bottom: 987,
@@ -725,7 +715,6 @@ mod tests {
         let monitor = Rect { left: 0, top: 0, width: 1920, height: 1080 };
         let area = Area {
             bounds: monitor,
-            client: monitor,
             monitor,
             work_area: Rect { height: 1040, ..monitor },
             window_bottom: 1080,
@@ -807,157 +796,6 @@ pub async fn prepare_annotation_toolbar(runtime: &Arc<Runtime>, id: &str) -> Res
     Ok(())
 }
 
-#[cfg(windows)]
-unsafe fn position_owned_performance(
-    window: windows_sys::Win32::Foundation::HWND,
-    owner: windows_sys::Win32::Foundation::HWND,
-    rect: Rect,
-) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindow, SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT, GW_OWNER, SWP_NOACTIVATE,
-        HWND_TOP, SWP_NOOWNERZORDER, SWP_SHOWWINDOW,
-    };
-    if GetWindow(window, GW_OWNER) != owner {
-        SetWindowLongPtrW(window, GWLP_HWNDPARENT, owner as isize);
-    }
-    GetWindow(window, GW_OWNER) == owner
-        && SetWindowPos(window, HWND_TOP, rect.left, rect.top, rect.width, rect.height,
-            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW) != 0
-}
-
-#[cfg(windows)]
-fn place_performance(window: &WebviewWindow, pid: u32, rect: Rect) -> Result<()> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-    let overlay = window.clone();
-    window.run_on_main_thread(move || {
-        let Ok(hwnd) = overlay.hwnd() else { return };
-        let hwnd = hwnd.0 as _;
-        unsafe {
-            if !stream_window(pid).is_some_and(|owner| position_owned_performance(hwnd, owner, rect)) {
-                ShowWindow(hwnd, SW_HIDE);
-            }
-        }
-    }).map_err(window_error)
-}
-
-#[cfg(not(windows))]
-fn place_performance(window: &WebviewWindow, _: u32, rect: Rect) -> Result<()> {
-    set_bounds(window, rect, None)?;
-    window.show().map_err(window_error)
-}
-
-pub async fn detach_performance(app: &AppHandle) -> Result<()> {
-    #[cfg(windows)]
-    if let Some(window) = app.get_webview_window("session-performance") {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetWindow, SetWindowLongPtrW, ShowWindow, GWLP_HWNDPARENT, GW_OWNER, SW_HIDE,
-        };
-        let (done, completed) = tokio::sync::oneshot::channel();
-        let overlay = window.clone();
-        window.run_on_main_thread(move || {
-            let detached = match overlay.hwnd() {
-                Ok(hwnd) => unsafe {
-                    let hwnd = hwnd.0 as _;
-                    ShowWindow(hwnd, SW_HIDE);
-                    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
-                    GetWindow(hwnd, GW_OWNER).is_null()
-                },
-                Err(_) => true,
-            };
-            let _ = done.send(detached);
-        }).map_err(window_error)?;
-        if !matches!(tokio::time::timeout(Duration::from_secs(1), completed).await, Ok(Ok(true))) {
-            return Err(AppError::new(ErrorCode::SystemFailed, "无法分离性能监测窗口。"));
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = app;
-    Ok(())
-}
-
-pub async fn show_performance(runtime: &Arc<Runtime>) -> Result<()> {
-    if !runtime.store()?.preferences.show_performance_monitor {
-        return Ok(());
-    }
-    if runtime
-        .app
-        .get_webview_window("session-performance")
-        .is_some()
-    {
-        return Ok(());
-    }
-    let (id, cancel) = {
-        let session = runtime.session.lock().await;
-        (session.snapshot.id.clone(), session.cancel.clone())
-    };
-    if cancel.is_cancelled() {
-        return Ok(());
-    }
-    let window = create_session_window(runtime, "session-performance").await?;
-    if !runtime.store()?.preferences.show_performance_monitor {
-        let _ = window.destroy();
-        return Ok(());
-    }
-    if let Err(error) = window.set_ignore_cursor_events(true) {
-        let _ = window.destroy();
-        return Err(window_error(error));
-    }
-    let runtime = runtime.clone();
-    tokio::spawn(async move {
-        let mut current = None;
-        let mut tick = tokio::time::interval(Duration::from_millis(250));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tokio::select! {
-                _ = cancel.cancelled() => break,
-                _ = tick.tick() => {}
-            }
-            let pid = {
-                let session = runtime.session.lock().await;
-                if session.snapshot.id != id
-                    || !["streaming", "reconnecting"].contains(&session.snapshot.stage.as_str())
-                {
-                    break;
-                }
-                (session.snapshot.stage == "streaming").then(|| {
-                    session.child.as_ref().and_then(tokio::process::Child::id)
-                }).flatten()
-            };
-            let enabled = runtime
-                .store()
-                .is_ok_and(|store| store.preferences.show_performance_monitor);
-            if !enabled {
-                let _ = window.hide();
-                let _ = window.destroy();
-                break;
-            }
-            let Some((pid, area)) = pid.and_then(|pid| stream_area(pid, Some(&runtime.app)).map(|area| (pid, area))) else {
-                if current.is_some() && window.hide().is_ok() {
-                    current = None;
-                }
-                continue;
-            };
-            let margin = (16.0 * area.scale).round() as i32;
-            let width = ((192.0 * area.scale).round() as i32).min(area.client.width);
-            let height = ((145.0 * area.scale).round() as i32).min(area.client.height);
-            let rect = Rect {
-                left: area.client.left + (area.client.width - width - margin).max(0),
-                top: area.client.top + (area.client.height - height - margin).max(0),
-                width,
-                height,
-            };
-            if current != Some((pid, rect)) {
-                if place_performance(&window, pid, rect).is_err() {
-                    let _ = window.destroy();
-                    break;
-                }
-                current = Some((pid, rect));
-            }
-        }
-    });
-    Ok(())
-}
-
 pub async fn layout(runtime: &Runtime, expanded: bool) -> Result<()> {
     let mut overlay = runtime.overlay.lock().await;
     let window = overlay_window(runtime)?;
@@ -972,6 +810,10 @@ pub async fn layout(runtime: &Runtime, expanded: bool) -> Result<()> {
     let area = stream
         .as_ref()
         .and_then(|(_, _, pid)| stream_area(*pid, Some(&runtime.app)));
+    #[cfg(windows)]
+    let return_focus = stream.as_ref().and_then(|(_, _, pid)| {
+        (overlay.expanded && !expanded && area.is_some()).then_some(*pid)
+    });
     if expanded {
         let (pipe, token, pid) =
             stream.ok_or_else(|| AppError::new(ErrorCode::SessionEnded, "Moonlight 已退出。"))?;
@@ -990,47 +832,26 @@ pub async fn layout(runtime: &Runtime, expanded: bool) -> Result<()> {
     overlay.expanded = expanded;
     overlay.pointer_down = expanded && mouse_button_down();
     overlay.drag_position = None;
-    position(&window, &mut overlay, area)
-}
-
-#[cfg(all(test, windows))]
-#[test]
-fn performance_overlay_stays_above_its_owner_and_below_another_app() {
-    use windows_sys::{core::w, Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindow, GetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-        GW_HWNDNEXT, GW_OWNER, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_POPUP,
-    }};
-    unsafe {
-        let make_window = || CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("LL native window fixture"),
-            WS_POPUP, -10000, -10000, 40, 40, std::ptr::null_mut(), std::ptr::null_mut(),
-            std::ptr::null_mut(), std::ptr::null());
-        let owner = make_window();
-        let overlay = make_window();
-        let cover = make_window();
-        assert!(!owner.is_null() && !overlay.is_null() && !cover.is_null());
-        let show = |window| SetWindowPos(window, HWND_TOP, -10000, -10000, 40, 40, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        assert_ne!(show(owner), 0);
-        assert!(position_owned_performance(overlay, owner, Rect { left: -10000, top: -10000, width: 40, height: 40 }));
-        assert_ne!(show(cover), 0);
-        let above = |upper, lower| {
-            let mut candidate = GetWindow(upper, GW_HWNDNEXT);
-            while !candidate.is_null() {
-                if candidate == lower { return true; }
-                candidate = GetWindow(candidate, GW_HWNDNEXT);
+    position(&window, &mut overlay, area)?;
+    #[cfg(windows)]
+    if let Some(pid) = return_focus {
+        let panel = window.clone();
+        window.run_on_main_thread(move || {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                GetForegroundWindow, IsIconic, SetForegroundWindow,
+            };
+            let Ok(hwnd) = panel.hwnd() else { return };
+            let Some(stream) = stream_window(pid) else { return };
+            // Alt+Tab and outside clicks also dismiss the panel. Only hand back
+            // focus if the panel itself still owns it when this callback runs.
+            unsafe {
+                if IsIconic(stream) == 0 && GetForegroundWindow() == hwnd.0 as _ {
+                    SetForegroundWindow(stream);
+                }
             }
-            false
-        };
-        let owned = GetWindow(overlay, GW_OWNER) == owner;
-        let topmost = GetWindowLongPtrW(overlay, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
-        let above_owner = above(overlay, owner);
-        let below_cover = above(cover, overlay);
-        DestroyWindow(cover);
-        DestroyWindow(overlay);
-        DestroyWindow(owner);
-        assert!(owned && !topmost && above_owner && below_cover,
-            "owned={owned}, topmost={topmost}, above_owner={above_owner}, below_cover={below_cover}");
+        }).map_err(window_error)?;
     }
+    Ok(())
 }
 
 pub async fn drag(runtime: &Runtime, finished: bool) -> Result<&'static str> {

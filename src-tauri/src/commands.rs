@@ -705,19 +705,6 @@ pub async fn get_session(window: WebviewWindow, runtime: Backend<'_>) -> Result<
     Ok(runtime.session.lock().await.snapshot.clone())
 }
 #[tauri::command]
-pub async fn get_session_performance(
-    window: WebviewWindow,
-    runtime: Backend<'_>,
-) -> Result<Metrics> {
-    if window.label() != "session-performance" {
-        return Err(AppError::new(
-            ErrorCode::PermissionDenied,
-            "仅性能监测窗口可读取此状态。",
-        ));
-    }
-    Ok(runtime.session.lock().await.snapshot.metrics.clone())
-}
-#[tauri::command]
 pub async fn show_remote_window(window: WebviewWindow, runtime: Backend<'_>) -> Result<()> {
     main_only(&window)?;
     controls::show_remote_window(&runtime, &window).await
@@ -846,7 +833,7 @@ pub async fn set_session_performance_enabled(
             "仅悬浮球面板可更改性能监测开关。",
         ));
     }
-    let previous = {
+    {
         let session = runtime.session.lock().await;
         if session.snapshot.id.as_deref() != Some(session_id.as_str())
             || !matches!(
@@ -869,20 +856,6 @@ pub async fn set_session_performance_enabled(
                 return Err(error);
             }
         }
-        previous
-    };
-    if enabled {
-        if let Err(error) = controls::show_performance(runtime.inner()).await {
-            let mut store = runtime.store()?;
-            store.preferences.show_performance_monitor = previous;
-            store.save_preferences()?;
-            return Err(error);
-        }
-    } else if let Some(performance) = runtime.app.get_webview_window("session-performance") {
-        let _ = performance.hide();
-        performance.destroy().map_err(|error| AppError::new(
-            ErrorCode::SystemFailed, format!("无法关闭性能监测窗口：{error}"),
-        ))?;
     }
     Ok(())
 }

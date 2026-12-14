@@ -729,7 +729,7 @@ index 0ddc778..9088789 100644
  #include <QtMath>
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..b3699d2 100644
+index 40c1e59..cdf733e 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,4 +1,8 @@
@@ -870,15 +870,19 @@ index 40c1e59..b3699d2 100644
  
      QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
      QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
-@@ -1995,6 +2049,7 @@ void Session::exec()
+@@ -1995,6 +2049,11 @@ void Session::exec()
              continue;
          }
  #endif
++        if (event.type == SDL_USEREVENT && event.user.code == LLRemoteBridge::PerformanceEvent) {
++            LLRemoteBridge::refreshPerformance(m_Window, m_OverlayManager);
++            continue;
++        }
 +        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;
          switch (event.type) {
          case SDL_QUIT:
              SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-@@ -2003,6 +2058,12 @@ void Session::exec()
+@@ -2003,6 +2062,12 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -891,7 +895,7 @@ index 40c1e59..b3699d2 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2313,6 +2374,8 @@ DispatchDeferredCleanup:
+@@ -2313,6 +2378,8 @@ DispatchDeferredCleanup:
  
      // Uncapture the mouse and hide the window immediately,
      // so we can return to the Qt GUI ASAP.
@@ -900,7 +904,7 @@ index 40c1e59..b3699d2 100644
      m_InputHandler->setCaptureActive(false);
      SDL_EnableScreenSaver();
      SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "0");
-@@ -2377,3 +2440,121 @@ DispatchDeferredCleanup:
+@@ -2377,3 +2444,121 @@ DispatchDeferredCleanup:
      // reference.
      QThreadPool::globalInstance()->start(new DeferredSessionCleanupTask(this));
  }
@@ -1045,7 +1049,7 @@ index 53ac9e0..7367ab3 100644
  
      bool startConnectionAsync();
 diff --git a/app/streaming/video/ffmpeg-renderers/d3d11va.cpp b/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
-index fed027f..8ad7c2c 100644
+index fed027f..ff43fdf 100644
 --- a/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
 +++ b/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
 @@ -2,6 +2,7 @@
@@ -1097,7 +1101,17 @@ index fed027f..8ad7c2c 100644
          };
  
          D3D11_BUFFER_DESC vbDesc = {};
-@@ -1193,8 +1198,8 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
+@@ -1187,14 +1192,18 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
+         renderRect.x = 0;
+         renderRect.y = 0;
+     }
++    else if (type == Overlay::OverlayPerformance) {
++        renderRect.x = m_DisplayWidth - width;
++        renderRect.y = 0;
++    }
+     else if (type == Overlay::OverlayDebug) {
+         // Top left
+         renderRect.x = 0;
          renderRect.y = m_DisplayHeight - height;
      }
  
@@ -1121,7 +1135,7 @@ index 864ad59..9ebe131 100644
      // Only valid if !m_BindDecoderOutputTextures
      Microsoft::WRL::ComPtr<ID3D11Texture2D> m_VideoTexture;
 diff --git a/app/streaming/video/ffmpeg-renderers/dxva2.cpp b/app/streaming/video/ffmpeg-renderers/dxva2.cpp
-index e438615..cd6499e 100644
+index e438615..bff1edf 100644
 --- a/app/streaming/video/ffmpeg-renderers/dxva2.cpp
 +++ b/app/streaming/video/ffmpeg-renderers/dxva2.cpp
 @@ -4,6 +4,7 @@
@@ -1132,7 +1146,17 @@ index e438615..cd6499e 100644
  #include "dxutil.h"
  #include "utils.h"
  #include "../ffmpeg.h"
-@@ -669,8 +670,8 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
+@@ -663,14 +664,18 @@ void DXVA2Renderer::notifyOverlayUpdated(Overlay::OverlayType type)
+         renderRect.x = 0;
+         renderRect.y = m_DisplayHeight - newSurface->h;
+     }
++    else if (type == Overlay::OverlayPerformance) {
++        renderRect.x = m_DisplayWidth - newSurface->w;
++        renderRect.y = m_DisplayHeight - newSurface->h;
++    }
+     else if (type == Overlay::OverlayDebug) {
+         // Top left
+         renderRect.x = 0;
          renderRect.y = 0;
      }
  
@@ -1143,7 +1167,7 @@ index e438615..cd6499e 100644
  
      // The surface is no longer required
      SDL_FreeSurface(newSurface);
-@@ -919,7 +920,9 @@ void DXVA2Renderer::renderFrame(AVFrame *frame)
+@@ -919,7 +924,9 @@ void DXVA2Renderer::renderFrame(AVFrame *frame)
      dst.h = m_DisplayHeight;
  
      StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
@@ -1154,7 +1178,7 @@ index e438615..cd6499e 100644
      sample.DstRect.right = dst.x + dst.w;
      sample.DstRect.top = dst.y;
 diff --git a/app/streaming/video/ffmpeg-renderers/sdlvid.cpp b/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
-index 1faf3c4..143dc76 100644
+index 1faf3c4..50fc555 100644
 --- a/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
 +++ b/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
 @@ -1,4 +1,5 @@
@@ -1163,7 +1187,20 @@ index 1faf3c4..143dc76 100644
  
  #include "streaming/session.h"
  #include "streaming/streamutils.h"
-@@ -249,6 +250,7 @@ void SdlRenderer::renderOverlay(Overlay::OverlayType type)
+@@ -241,6 +242,12 @@ void SdlRenderer::renderOverlay(Overlay::OverlayType type)
+                 m_OverlayRects[type].x = 0;
+                 m_OverlayRects[type].y = viewportRect.h - newSurface->h;
+             }
++            else if (type == Overlay::OverlayPerformance) {
++                int w, h;
++                SDL_GetRendererOutputSize(m_Renderer, &w, &h);
++                m_OverlayRects[type].x = w - newSurface->w;
++                m_OverlayRects[type].y = h - newSurface->h;
++            }
+             else if (type == Overlay::OverlayDebug) {
+                 // Top left
+                 m_OverlayRects[type].x = 0;
+@@ -249,6 +256,7 @@ void SdlRenderer::renderOverlay(Overlay::OverlayType type)
  
              m_OverlayRects[type].w = newSurface->w;
              m_OverlayRects[type].h = newSurface->h;
@@ -1171,7 +1208,7 @@ index 1faf3c4..143dc76 100644
  
              m_OverlayTextures[type] = SDL_CreateTextureFromSurface(m_Renderer, newSurface);
              SDL_FreeSurface(newSurface);
-@@ -574,12 +576,14 @@ ReadbackRetry:
+@@ -574,12 +582,14 @@ ReadbackRetry:
      dst.x = dst.y = 0;
      SDL_GetRendererOutputSize(m_Renderer, &dst.w, &dst.h);
      StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
@@ -1243,18 +1280,19 @@ index ab1da16..e60f44f 100644
 +    if (old) SDL_FreeSurface(old);
 +}
 diff --git a/app/streaming/video/overlaymanager.h b/app/streaming/video/overlaymanager.h
-index 8f8a60b..84dd5e9 100644
+index 8f8a60b..a7bbb5f 100644
 --- a/app/streaming/video/overlaymanager.h
 +++ b/app/streaming/video/overlaymanager.h
-@@ -10,6 +10,7 @@ namespace Overlay {
+@@ -10,6 +10,8 @@ namespace Overlay {
  enum OverlayType {
      OverlayDebug,
      OverlayStatusUpdate,
 +    OverlayAnnotation,
++    OverlayPerformance,
      OverlayMax
  };
  
-@@ -38,6 +39,7 @@ public:
+@@ -38,6 +40,7 @@ public:
      SDL_Surface* getUpdatedOverlaySurface(OverlayType type);
  
      void setOverlayRenderer(IOverlayRenderer* renderer);
