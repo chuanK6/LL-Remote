@@ -1,0 +1,57 @@
+{
+  "version": "0.1.20",
+  "tag": "v0.1.20",
+  "published": true,
+  "releaseId": 481347078,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.20",
+  "sourceCommit": "0f929284692aaf1c0261073222840a7e6f4ea364",
+  "assets": [
+    {
+      "id": 878784592,
+      "name": "LLRemote-Portable-x64-0.1.20.zip",
+      "label": "",
+      "bytes": 196896561,
+      "sha256": "5bff1bdf0baf1a4cf105bfef6b571f2a0242114bc7488fdd3a3ddae9e3e2a011",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-Portable-x64-0.1.20.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "anonymousZipPrefixBytesVerified": 1024,
+      "contentRange": "bytes 0-1023/196896561"
+    },
+    {
+      "id": 878795505,
+      "name": "LLRemote-Portable-x64-0.1.20.zip.sha256.txt",
+      "label": "",
+      "bytes": 99,
+      "sha256": "b80057abfaaf17fd6cfc8024911f068f80f5a792ecce80998a36ecdaf789a605",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-Portable-x64-0.1.20.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 878795676,
+      "name": "LLRemote-0.1.20-release-notes.md",
+      "label": "",
+      "bytes": 2983,
+      "sha256": "620256b76f6f9bcd186b3c2e5f8a2a18d0b10de67755480e30ce9de0cf0d9e3c",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.20/LLRemote-0.1.20-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-14T09:13:37Z",
+  "archiveFilesVerified": 1665,
+  "archiveCrcAndHashesMatch": true,
+  "localDataAndConfigFilesPreserved": 347,
+  "v8OriginalFilesUnchanged": 2010,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.20",
+  "latestReleaseVerified": true,
+  "releaseBodyVerified": true,
+  "previous019AssetsUnchanged": true,
+  "taggedSourceCommit": "0f929284692aaf1c0261073222840a7e6f4ea364",
+  "archiveDataFiles": 0,
+  "archiveRootConfig": false,
+  "temporaryPackageDirectoryCleaned": true
+}
