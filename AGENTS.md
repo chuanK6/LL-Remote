@@ -1,6 +1,6 @@
 # LL远程工作区约定
 
-2026-12-15 用户确认 v10 测试通过，合并到 `main`，版本升至 0.1.21。开启「接受控制」从约半分钟缩短至约 3 秒，修复全屏性能监测弹出本地任务栏。主程序用新版本号重编，沿用 v10 的 Sunshine 2026.1214.917 与 Moonlight。正式包基名 `LLRemote-Portable-x64-0.1.21`，本机沿用 v10 的 Data 和 config。见[发布说明](docs/releases/0.1.21.md)和[发布校验](docs/validation/0.1.21.json)。
+2026-12-15 用户确认 v10 测试通过，已合并到 `main` 并发布 [v0.1.21](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.21)，标签对应 `977e771`。已核对三个附件及最新版本入口，见[发布回执](docs/releases/0.1.21-publication.json)。开启「接受控制」从约半分钟缩短至约 3 秒，修复全屏性能监测弹出本地任务栏。主程序用新版本号重编，沿用 v10 的 Sunshine 2026.1214.917 与 Moonlight。正式包基名 `LLRemote-Portable-x64-0.1.21`，本机沿用 v10 的 Data 和 config。见[发布说明](docs/releases/0.1.21.md)和[发布校验](docs/validation/0.1.21.json)。
 
 2026-12-15 控制端试用包 v10 继续使用 `perf/sunshine-startup` 和 0.1.20。用户反馈 v9 启动优化基本成功，v10 沿用 v9 的 Sunshine。性能监测改为 Moonlight 画面内绘制，移除独立性能窗口。收起悬浮菜单时仅在面板仍为前台且串流窗口可见、未最小化时尝试交还焦点。控制端需完整换包。构建及离屏回归已通过，双机全屏任务栏仍待实测。运行 `python scripts/package-performance-v10.py` 从干净 v9 ZIP 制作候选。见 `docs/validation/0.1.20-performance-v10.json`。
 

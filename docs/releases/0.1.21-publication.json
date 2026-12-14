@@ -1,0 +1,57 @@
+{
+  "version": "0.1.21",
+  "tag": "v0.1.21",
+  "published": true,
+  "releaseId": 481979116,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.21",
+  "sourceCommit": "977e77129ebf244f266b18f637d37b913b1faed2",
+  "assets": [
+    {
+      "id": 880690524,
+      "name": "LLRemote-Portable-x64-0.1.21.zip",
+      "label": "",
+      "bytes": 179955964,
+      "sha256": "53b662773c1c57288f3c3b5f7620c65fedc0831c7e71ef4aeced77bf8c79bb7c",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.21/LLRemote-Portable-x64-0.1.21.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "anonymousZipPrefixBytesVerified": 1024,
+      "contentRange": "bytes 0-1023/179955964"
+    },
+    {
+      "id": 880710821,
+      "name": "LLRemote-Portable-x64-0.1.21.zip.sha256.txt",
+      "label": "",
+      "bytes": 99,
+      "sha256": "4f5900b3b0cbe379e18183c5facaf3f595fab63c2afbdf380e69407377ca5fdd",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.21/LLRemote-Portable-x64-0.1.21.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 880714018,
+      "name": "LLRemote-0.1.21-release-notes.md",
+      "label": "",
+      "bytes": 2298,
+      "sha256": "fbb01431eadc01b856569fe32cbc9037d4ac5b58d6f896b4245c9b6d5a714f98",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.21/LLRemote-0.1.21-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-14T16:55:27Z",
+  "archiveFilesVerified": 1656,
+  "archiveCrcAndHashesMatch": true,
+  "localDataAndConfigFilesPreserved": 349,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.21",
+  "archiveDataFiles": 0,
+  "archiveRootConfig": false,
+  "latestReleaseVerified": true,
+  "releaseBodyVerified": true,
+  "taggedSourceCommit": "977e77129ebf244f266b18f637d37b913b1faed2",
+  "previous020AssetsUnchanged": true,
+  "temporaryPackageDirectoryCleaned": true,
+  "trialV10MovedToRecycleBin": true
+}
