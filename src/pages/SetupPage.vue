@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
 import PageHeading from '../components/PageHeading.vue'
+import { Check, ArrowRight, LockKeyhole } from 'lucide-vue-next'
+import PasswordField from '../components/PasswordField.vue'
+import SegmentedControl from '../components/SegmentedControl.vue'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 const app = useAppStore()
 const route = useRoute()
@@ -11,6 +14,16 @@ const router = useRouter()
 const login = computed(() => route.name === 'login')
 const returnToDirect = computed(() => !login.value && route.query.from === 'direct')
 const mode = ref(app.snapshot.sunshine.accountInitialized ? 'existing' : 'create')
+const modes = computed(() => [
+  { id: 'create', label: '创建管理账号' },
+  { id: 'existing', label: '使用已有账号' },
+  ...(app.snapshot.sunshine.credentialValid ? [{ id: 'change', label: '修改管理账号' }] : []),
+])
+const steps = computed(() => [
+  { label: 'Sunshine 管理账号', complete: app.snapshot.preferences.setupComplete, current: !login.value },
+  { label: '皎月连登录', complete: app.snapshot.account.authenticated, current: login.value },
+  { label: '设备连接', complete: !app.needsOnboarding, current: false },
+])
 const username = ref(login.value ? app.snapshot.account.username || '' : app.snapshot.preferences.sunshineUsername || 'sunshine')
 const reusingLogin = computed(() => login.value && app.snapshot.account.authenticated && username.value.trim() === app.snapshot.account.username)
 const password = ref('')
@@ -23,6 +36,16 @@ const webPassword = ref('')
 const validation = ref('')
 const localAuthorization = ref(false)
 const localPassword = ref('')
+const invalid = ref('')
+watch([mode, username, password, confirm], () => { validation.value = ''; invalid.value = '' })
+function report(field: string, message: string) {
+  invalid.value = field
+  validation.value = message
+  document.getElementById(field)?.focus()
+}
+watch(localAuthorization, async needed => {
+  if (needed) { await nextTick(); document.getElementById('natWebPassword')?.focus() }
+})
 let active = true
 let passwordsLoading = false, lastConnectionPassword = '', lastWebPassword = ''
 async function readPasswords() {
@@ -45,8 +68,9 @@ async function continueLogin() {
 }
 async function submit() {
   validation.value = ''
-  if (!username.value.trim() || (!reusingLogin.value && !password.value)) { validation.value = '请填写用户名和密码。'; return }
-  if (!login.value && mode.value !== 'existing' && password.value !== confirm.value) { validation.value = '两次输入的密码不一致。'; return }
+  if (!username.value.trim()) return report('setupUser', '请输入用户名。')
+  if (!reusingLogin.value && !password.value) return report('setupPassword', '请输入密码。')
+  if (!login.value && mode.value !== 'existing' && password.value !== confirm.value) return report('setupConfirm', '两次输入的密码不一致。')
   const result = await app.run(() => login.value ? reusingLogin.value ? bridge.refresh() : bridge.login(username.value.trim(), password.value, remember.value) : bridge.sunshineAccount(username.value.trim(), password.value, confirm.value, mode.value))
   if (!active) return
   if (!result) {
@@ -78,16 +102,109 @@ async function authorize() {
 }
 onBeforeUnmount(() => { active = false; password.value = ''; confirm.value = ''; localPassword.value = ''; connectionPassword.value = ''; webPassword.value = '' })
 </script>
-<template><div class="setup-stepper"><span :class="{ current: !login, complete: app.snapshot.preferences.setupComplete }">1 Sunshine 管理账号{{ app.snapshot.preferences.setupComplete ? ' ✓' : '' }}</span><span :class="{ current: login, complete: app.snapshot.account.authenticated }">2 皎月连登录{{ app.snapshot.account.authenticated ? ' ✓' : '' }}</span><span>3 设备连接</span></div><PageHeading :title="login ? '登录皎月连' : app.snapshot.preferences.setupComplete ? 'Sunshine 管理账号' : '首次使用 · 设置 Sunshine 账号'" :description="login ? '使用皎月连账号获取在线主机，已有登录状态会自动复用。' : '创建或验证本机管理账号；高级设置中的账号状态会自动同步。'"/>
-  <FeedbackMessage v-if="!login && app.snapshot.preferences.setupComplete" message="Sunshine 管理账号已设置，可以继续登录皎月连。在 LL 内确认 PIN 或修改采集设置时，可在此验证并保存管理凭据。" kind="success"/>
-  <div v-if="!login && app.snapshot.preferences.setupComplete" class="page-actions start"><button type="button" class="primary" :disabled="app.loading" @click="continueLogin">{{ returnToDirect ? '返回 IP 直连' : app.snapshot.account.authenticated ? '进入设备列表' : '继续登录皎月连' }}</button></div>
-  <FeedbackMessage v-if="login && app.snapshot.preferences.setupComplete" message="第一步已完成，已同步 Sunshine 的实际账号状态。" kind="success"/>
-  <div v-if="login && !app.snapshot.preferences.setupComplete" class="inline-confirm"><span>Sunshine 管理账号尚未设置。</span><button type="button" class="tiny-button" @click="router.push('/setup')">设置 Sunshine 管理账号</button></div>
-  <FeedbackMessage v-if="!login && app.snapshot.sunshine.external && !app.snapshot.sunshine.running" message="Sunshine 服务尚未启动，保存或验证账号时会由 LL远程请求 Windows 授权并完成启动。"/>
-  <div v-if="!login" class="inline-tabs"><button type="button" :class="{ active: mode === 'create' }" @click="mode = 'create'">创建管理账号</button><button type="button" :class="{ active: mode === 'existing' }" @click="mode = 'existing'">使用已有账号</button><button v-if="app.snapshot.sunshine.credentialValid" type="button" :class="{ active: mode === 'change' }" @click="mode = 'change'">修改管理账号</button></div>
-  <form class="setup-form" @submit.prevent="submit"><label class="form-label" for="setupUser">{{ login ? '皎月连账号' : '用户名' }}</label><input id="setupUser" v-model="username" class="text-input" required autocomplete="username" maxlength="128"/><label class="form-label" for="setupPassword">{{ mode === 'change' && !login ? '新密码' : '密码' }}</label><input id="setupPassword" v-model="password" class="text-input" type="password" :required="!reusingLogin" :autocomplete="login || mode === 'existing' ? 'current-password' : 'new-password'" maxlength="1024"/><template v-if="!login && mode !== 'existing'"><label class="form-label" for="setupConfirm">确认密码</label><input id="setupConfirm" v-model="confirm" class="text-input" type="password" required autocomplete="new-password" maxlength="1024"/></template>
-    <template v-if="login"><label class="checkbox-row"><input v-model="remember" type="checkbox"/>在本机记住登录</label><div class="role-choice"><span class="form-label">本机用途</span><label><input v-model="acceptAfterLogin" type="radio" :value="false"/>仅控制其他电脑</label><label><input v-model="acceptAfterLogin" type="radio" :value="true"/>本机也接受控制</label></div><template v-if="acceptAfterLogin && !app.snapshot.account.serverRunning"><label class="form-label" for="localConnectionPassword">本机连接密码</label><input id="localConnectionPassword" v-model="connectionPassword" class="text-input" type="password" placeholder="已有有效配置时可留空" autocomplete="new-password"/></template></template>
-    <template v-if="login && acceptAfterLogin && !app.snapshot.account.serverRunning"><label class="form-label" for="setupWebPassword">组网页面访问密码（可选）</label><input id="setupWebPassword" v-model="webPassword" class="text-input" type="password" autocomplete="new-password" minlength="6" maxlength="20" placeholder="留空时使用已有页面密码或本机连接密码"/><p class="form-note">页面访问密码需要 6–20 位。本机连接密码较长时，请单独设置页面密码。</p></template>
-    <p class="form-note">{{ login ? '记住登录使用当前 Windows 用户的加密凭据存储。' : 'Sunshine 管理密码、皎月连密码、连接密码和四位 PIN 分别使用。' }}</p><FeedbackMessage :message="validation" kind="error"/><div class="page-actions start"><button class="primary" type="submit" :disabled="app.loading || (login && !app.snapshot.preferences.setupComplete)">{{ app.loading ? '正在验证…' : login ? '登录并继续' : mode === 'existing' ? '验证并继续' : '保存并继续' }}</button><button type="button" class="tiny-button" @click="router.push('/diagnostics')">连接诊断</button></div></form>
-  <form v-if="localAuthorization" class="setup-form" @submit.prevent="authorize"><FeedbackMessage message="皎月连的本地管理接口设有访问密码，请验证后继续。" kind="warning"/><label class="form-label" for="natWebPassword">本地管理访问密码</label><input id="natWebPassword" v-model="localPassword" type="password" class="text-input" autocomplete="current-password"/><div class="page-actions start"><button class="secondary" type="submit" :disabled="app.loading">验证访问密码</button></div></form>
+<template>
+  <div class="setup-page">
+    <ol class="setup-stepper" aria-label="首次连接步骤">
+      <li v-for="(step, i) in steps" :key="step.label" :class="{ complete: step.complete }"
+        :aria-current="step.current ? 'step' : undefined">
+        <span><Check v-if="step.complete" :size="14" aria-label="已完成" /><template v-else>{{ i + 1 }}</template></span>
+        {{ step.label }}
+      </li>
+    </ol>
+    <section class="panel setup-main">
+      <PageHeading
+        :title="login ? '登录皎月连' : app.snapshot.preferences.setupComplete ? 'Sunshine 管理账号' : '首次使用 · 设置 Sunshine 账号'"
+        :description="login ? '登录后可以查看同账号在线设备，或使用访问码连接。' : '用于管理本机的远程服务和确认首次配对请求。'" />
+      <FeedbackMessage v-if="!login && app.snapshot.preferences.setupComplete" message="Sunshine 管理账号已设置。验证账号后可在 LL 内确认 PIN 或修改采集设置。" kind="success" />
+      <button v-if="!login && app.snapshot.preferences.setupComplete" type="button" class="secondary continue" :disabled="app.loading" @click="continueLogin">
+        {{ returnToDirect ? '返回 IP 直连' : app.snapshot.account.authenticated ? '开始协助' : '继续登录皎月连' }}<ArrowRight :size="16" />
+      </button>
+      <FeedbackMessage v-if="login && app.snapshot.preferences.setupComplete" message="前一步已完成，已同步 Sunshine 账号状态。" kind="success" />
+      <div v-if="login && !app.snapshot.preferences.setupComplete" class="inline-confirm">
+        <span>Sunshine 管理账号尚未设置。</span>
+        <button type="button" class="tiny-button" @click="router.push('/setup')">设置 Sunshine 管理账号</button>
+      </div>
+      <FeedbackMessage v-if="!login && app.snapshot.sunshine.external && !app.snapshot.sunshine.running" message="Sunshine 服务尚未启动。保存或验证账号时，LL远程会请求 Windows 授权并启动服务。" />
+      <SegmentedControl v-if="!login" v-model="mode" label="管理账号操作" :options="modes" />
+
+      <form class="setup-form" @submit.prevent="submit">
+        <label class="form-label" for="setupUser">{{ login ? '皎月连账号' : '用户名' }}</label>
+        <input id="setupUser" v-model="username" class="text-input" required autocomplete="username" maxlength="128"
+          :aria-invalid="invalid === 'setupUser'" :aria-describedby="invalid === 'setupUser' ? 'setupError' : undefined" />
+        <label class="form-label" for="setupPassword">{{ mode === 'change' && !login ? '新密码' : '密码' }}</label>
+        <PasswordField id="setupPassword" v-model="password" label="密码" :required="!reusingLogin"
+          :autocomplete="login || mode === 'existing' ? 'current-password' : 'new-password'" maxlength="1024"
+          :placeholder="reusingLogin ? '已登录，将复用现有登录状态' : ''" :aria-invalid="invalid === 'setupPassword'" />
+        <template v-if="!login && mode !== 'existing'">
+          <label class="form-label" for="setupConfirm">确认密码</label>
+          <PasswordField id="setupConfirm" v-model="confirm" label="确认密码" required autocomplete="new-password"
+            maxlength="1024" :aria-invalid="invalid === 'setupConfirm'" :aria-describedby="invalid === 'setupConfirm' ? 'setupError' : undefined" />
+        </template>
+
+        <template v-if="login">
+          <label class="checkbox-row"><input v-model="remember" type="checkbox" />在本机记住登录</label>
+          <fieldset class="role-choice">
+            <legend>本机用途</legend>
+            <label class="radio-row"><input v-model="acceptAfterLogin" type="radio" name="role" :value="false" />仅控制其他电脑</label>
+            <label class="radio-row"><input v-model="acceptAfterLogin" type="radio" name="role" :value="true" />本机也接受控制</label>
+          </fieldset>
+          <template v-if="acceptAfterLogin && !app.snapshot.account.serverRunning">
+            <label class="form-label" for="localConnectionPassword">本机连接密码</label>
+            <PasswordField id="localConnectionPassword" v-model="connectionPassword" label="本机连接密码" placeholder="已有有效配置时可留空" autocomplete="new-password" />
+            <label class="form-label" for="setupWebPassword">组网页面访问密码（可选）</label>
+            <PasswordField id="setupWebPassword" v-model="webPassword" label="页面访问密码" autocomplete="new-password"
+              minlength="6" maxlength="20" placeholder="留空时使用已有页面密码或本机连接密码" />
+            <p class="form-note">页面访问密码需要 6–20 位。本机连接密码较长时，请单独设置页面密码。</p>
+          </template>
+        </template>
+        <p class="form-note password-help">
+          <LockKeyhole :size="14" aria-hidden="true" />{{ login ? '登录凭据由当前 Windows 用户加密保存。' : '管理密码仅供本机使用。皎月连密码、连接密码和配对 PIN 需分别填写。' }}
+        </p>
+        <FeedbackMessage id="setupError" :message="validation" kind="error" />
+        <div class="page-actions start">
+          <button class="primary" type="submit" :disabled="app.loading || (login && !app.snapshot.preferences.setupComplete)">
+            <span v-if="app.loading" class="spinner" />
+            {{ app.loading ? '正在验证…' : login ? '登录并继续' : mode === 'existing' ? '验证并继续' : '保存并继续' }}
+            <ArrowRight v-if="!app.loading" :size="16" />
+          </button>
+          <button type="button" class="tiny-button" @click="router.push('/diagnostics')">连接诊断</button>
+        </div>
+      </form>
+      <form v-if="localAuthorization" class="setup-form authorization" @submit.prevent="authorize">
+        <FeedbackMessage message="皎月连的本地管理接口设有访问密码，请验证后继续。" kind="warning" />
+        <label class="form-label" for="natWebPassword">本地管理访问密码</label>
+        <PasswordField id="natWebPassword" v-model="localPassword" label="本地管理访问密码" autocomplete="current-password" />
+        <div class="page-actions start"><button class="secondary" type="submit" :disabled="app.loading">验证访问密码</button></div>
+      </form>
+    </section>
+  </div>
 </template>
+
+<style scoped>
+.setup-page { max-width: 610px; margin: 0 auto; }
+.setup-main { padding: clamp(20px, 4cqw, 34px); }
+.setup-main :deep(.page-title) { font-size: 22px; }
+.setup-stepper { display: flex; align-items: center; justify-content: space-between; padding: 0; list-style: none; margin: 0 0 22px; }
+.setup-stepper li { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: var(--small); }
+.setup-stepper li:not(:last-child) { flex: 1; }
+.setup-stepper li:not(:last-child)::after { content: ""; height: 1px; flex: 1; margin: 0 16px 0 8px; background: var(--control-border); }
+.setup-stepper span {
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; background: var(--hover);
+  border: 1px solid var(--control-border); border-radius: 50%; font-weight: var(--strong);
+}
+.setup-stepper .complete span { color: var(--positive); background: var(--positive-soft); border-color: transparent; }
+.setup-stepper li[aria-current] { color: var(--accent); font-weight: var(--strong); }
+.setup-stepper li[aria-current] span { color: white; background: var(--accent); border-color: transparent; }
+.continue { margin-bottom: 16px; }
+.setup-form .primary { flex: 1; min-height: var(--control-lg); }
+.setup-form .checkbox-row { margin-block: 8px; }
+.role-choice { display: flex; gap: 4px 20px; flex-wrap: wrap; margin: 0; padding: 0; border: none; min-width: 0; }
+.role-choice legend { font-size: var(--small); color: var(--muted); padding: 0; }
+.password-help { display: flex; align-items: flex-start; gap: 7px; }
+.password-help svg { margin-top: 3px; }
+.authorization { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 20px; }
+@container content (max-width: 470px) {
+  .setup-stepper li { font-size: var(--caption); }
+  .setup-stepper li:not(:last-child)::after { margin: 0 6px; }
+}
+</style>

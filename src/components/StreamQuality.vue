@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { StreamPreferences } from '../types'
 
 defineProps<{ compact?: boolean; disabled?: boolean }>()
@@ -26,15 +26,21 @@ const bitrate = computed({
   set: (mbps: number) => { stream.value = { ...stream.value, bitrateKbps: Math.round(mbps * 1000) } },
 })
 let bitrateAtFocus: number | undefined
+const bitrateHint = ref('')
 
 function editBitrate(event: Event) {
   const value = (event.target as HTMLInputElement).valueAsNumber
+  bitrateHint.value = ''
   if (value >= minBitrate && value <= maxBitrate) bitrate.value = value
 }
 
 async function commitBitrate(event: Event) {
   const input = event.target as HTMLInputElement
-  if (Number.isFinite(input.valueAsNumber)) {
+  const value = input.valueAsNumber
+  if (!Number.isFinite(value) || value < minBitrate || value > maxBitrate) {
+    bitrateHint.value = '码率范围为 1–500 Mbps，已恢复为有效值。'
+  }
+  if (Number.isFinite(value)) {
     bitrate.value = Math.min(maxBitrate, Math.max(minBitrate, input.valueAsNumber))
   }
   await nextTick()
@@ -69,32 +75,34 @@ async function commitQuality() {
       <label for="quality-bitrate">码率</label>
       <div class="bitrate-control">
         <input id="quality-bitrate" v-model.number="bitrate" type="range" :min="minBitrate" :max="maxBitrate" step="any"
-          :aria-valuetext="`${bitrate} Mbps`" :disabled="disabled" @change="commitQuality" />
+          :aria-valuetext="`${bitrate} Mbps`" :disabled="disabled" @input="bitrateHint = ''" @change="commitQuality" />
         <input class="bitrate-number" type="number" :min="minBitrate" :max="maxBitrate" step="1"
-          aria-label="码率数值（Mbps）" :value="bitrate" :disabled="disabled"
+          aria-label="码率数值（Mbps）" title="1–500 Mbps" :value="bitrate" :disabled="disabled"
           @focus="bitrateAtFocus = bitrate" @input="editBitrate" @blur="commitBitrate" @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()" />
         <span class="bitrate-unit" aria-hidden="true">Mbps</span>
       </div>
     </div>
+    <p v-if="bitrateHint" class="quality-hint" role="status">{{ bitrateHint }}</p>
   </div>
 </template>
 
 <style scoped>
-.quality-row {
-  display: grid;
-  grid-template-columns: minmax(4em, 1fr) minmax(0, 245px);
-  align-items: center;
-  gap: 10px;
-  min-height: 60px;
-  border-bottom: 1px solid #e8edf1;
-  font-size: 14px;
+.quality-fields:not(.compact) {
+  display: grid; grid-template-columns: minmax(136px, 1fr) minmax(110px, .8fr) minmax(220px, 1.8fr);
+  gap: var(--space-4); padding: 10px 0 18px;
 }
+.quality-row { display: grid; align-items: center; gap: 8px; min-width: 0; color: var(--text); font-size: var(--small); }
 .quality-row select { width: 100%; min-width: 0; }
-.bitrate-control { display: grid; grid-template-columns: minmax(0, 1fr) 64px auto; align-items: center; gap: 7px; }
+.bitrate-control { display: grid; grid-template-columns: minmax(0, 1fr) 70px auto; align-items: center; gap: 8px; }
 .bitrate-control input { width: 100%; min-width: 0; margin: 0; }
-.bitrate-number { height: 32px; padding: 0 5px; border: 1px solid #d6e0e8; border-radius: 5px; font-size: 12px; color: #314658; }
-.bitrate-unit { font-size: 11px; color: #596674; }
-.compact .quality-row { grid-template-columns: 3em minmax(0, 1fr); min-height: 42px; border-bottom: 0; font-size: 12px; }
-.compact .quality-row select { height: 32px; }
-.compact .bitrate-control { grid-template-columns: minmax(0, 1fr) 53px auto; gap: 5px; }
+.bitrate-control input[type=range] { height: 24px; }
+.bitrate-number { padding-inline: 6px; font-variant-numeric: tabular-nums; }
+.bitrate-unit { font-size: var(--caption); color: var(--muted); }
+.quality-hint { grid-column: 1 / -1; font-size: var(--caption); color: var(--warning); }
+.compact .quality-row { grid-template-columns: 3em minmax(0, 1fr); min-height: 44px; }
+.compact .bitrate-control { grid-template-columns: minmax(0, 1fr) 63px auto; gap: 5px; }
+@container content (max-width: 590px) {
+  .quality-fields:not(.compact) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quality-row:last-of-type { grid-column: 1 / -1; }
+}
 </style>

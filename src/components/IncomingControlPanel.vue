@@ -47,7 +47,7 @@ onUnmounted(() => clearInterval(timer))
     <span><strong>本机被控中</strong><small>{{ connectionLabel }}</small></span>
     <Maximize2 :size="16" class="expand-icon" aria-hidden="true" />
   </button>
-  <main v-else class="controlled-page" aria-labelledby="controlled-title">
+  <main v-else class="controlled-page" tabindex="-1" aria-labelledby="controlled-title">
     <header class="controlled-header">
       <div class="controlled-symbol"><MonitorUp :size="31" aria-hidden="true" /></div>
       <div class="controlled-heading">
@@ -60,13 +60,13 @@ onUnmounted(() => clearInterval(timer))
     <section class="controlled-sessions" aria-label="远程控制连接">
       <div class="controlled-actions">
         <h2>远程控制连接</h2>
-        <button type="button" class="secondary" :disabled="disconnecting" @click="disconnect">{{ disconnecting ? '正在断开…' : '断开所有远控' }}</button>
+        <button v-if="control.count > 1" type="button" class="danger" :disabled="disconnecting" @click="disconnect">{{ disconnecting ? '正在断开…' : '断开所有远控' }}</button>
       </div>
       <FeedbackMessage v-if="error || app.error" :message="error || app.error?.message || ''" kind="error" />
       <div class="controlled-session">
         <Monitor :size="24" aria-hidden="true" />
-        <div><strong>{{ controllerLabel }}</strong><small>连接时长 {{ duration }}</small></div>
-        <button v-if="control.count === 1" type="button" class="small-button" :disabled="disconnecting" @click="disconnect">断开远控</button>
+        <div><strong>{{ controllerLabel }}</strong><small v-if="control.deviceName">{{ control.count === 1 ? '控制端设备' : connectionLabel }}</small></div>
+        <button v-if="control.count === 1" type="button" class="danger" :disabled="disconnecting" @click="disconnect">{{ disconnecting ? '正在断开…' : '断开远控' }}</button>
       </div>
     </section>
   </main>
@@ -75,83 +75,41 @@ onUnmounted(() => clearInterval(timer))
 <style scoped>
 .controlled-page {
   grid-area: 2 / 1 / 3 / -1;
-  min-width: 0;
-  overflow: auto;
-  padding: clamp(20px, 4vw, 52px);
-  background: #f5f8fd;
+  min-width: 0; overflow: auto; padding: var(--gutter);
 }
+.controlled-page:focus { outline: none; }
+.controlled-header, .controlled-sessions { max-width: 960px; margin-inline: auto; }
 .controlled-header {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  position: relative;
-  padding: 28px 66px 28px 28px;
-  border: 1px solid #c6d9f9;
-  border-radius: 14px;
-  color: #183452;
-  background: linear-gradient(120deg, #e4efff, #f8fbff);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--gap); position: relative;
+  padding: var(--panel-padding) 64px var(--panel-padding) var(--panel-padding);
+  border: 1px solid var(--accent-border); border-radius: var(--radius-lg);
+  background: var(--accent-soft);
 }
 .controlled-symbol {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  flex: none;
-  border-radius: 12px;
-  background: #286fdb;
-  color: white;
+  display: grid; place-items: center; width: 52px; height: 52px; flex: none;
+  border-radius: var(--radius-lg); background: var(--accent); color: white;
 }
-.controlled-heading h1 { margin: 0; font-size: clamp(23px, 3vw, 32px); }
-.controlled-heading p { margin: 6px 0 0; color: #49617d; font-size: 14px; }
-.controlled-timer {
-  margin-left: auto;
-  color: #225ba5;
-  font-size: clamp(23px, 3vw, 34px);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
+.controlled-heading p { margin-top: 4px; color: var(--text); font-size: var(--small); }
+.controlled-timer { margin-left: auto; color: var(--accent-pressed); font-size: var(--title); font-weight: var(--strong); font-variant-numeric: tabular-nums; }
 .collapse-button {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  color: #225ba5;
-  border-radius: 7px;
+  position: absolute; top: 12px; right: 12px; display: grid; place-items: center;
+  width: 34px; height: 34px; color: var(--accent); border-radius: var(--radius);
 }
-.collapse-button:hover { background: #dceaff; }
-.controlled-sessions { margin-top: 24px; }
-.controlled-actions, .controlled-session { display: flex; align-items: center; gap: 15px; }
+.collapse-button:hover { background: var(--accent-border); }
+.controlled-sessions { margin-top: var(--space-6); }
+.controlled-actions, .controlled-session { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; }
 .controlled-actions { justify-content: space-between; margin-bottom: 12px; }
-.controlled-actions h2 { margin: 0; font-size: 17px; }
-.controlled-session {
-  padding: 16px 20px;
-  border: 1px solid #dce6f1;
-  border-radius: 10px;
-  background: white;
-  color: #214b77;
-}
-.controlled-session > div { min-width: 0; overflow-wrap: anywhere; }
-.controlled-session small { display: block; margin-top: 5px; color: #637c90; }
-.controlled-session .small-button { margin-left: auto; flex: none; }
+.controlled-session { padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.controlled-session > div { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.controlled-session small { display: block; margin-top: 4px; color: var(--muted); }
 .controlled-card {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 10px;
-  margin: 8px 10px 12px;
-  padding: 13px;
-  border-radius: 10px;
-  text-align: left;
-  color: #fff;
-  background: #245aaf;
+  display: flex; align-items: center; gap: 8px; flex: none;
+  margin: 8px 10px 12px; padding: 12px; border-radius: var(--radius);
+  text-align: left; color: white; background: var(--accent-hover);
 }
-.controlled-card:hover { background: #1d4d9a; }
-.controlled-card > svg { flex: none; }
+.controlled-card:hover { background: var(--accent-pressed); }
 .controlled-card span { flex: 1; }
 .controlled-card strong, .controlled-card small { display: block; }
-.controlled-card small { margin-top: 4px; font-size: 11px; color: #e6efff; }
+.controlled-card small { margin-top: 4px; font-size: var(--caption); color: var(--accent-soft); }
 .expand-icon { align-self: flex-start; }
 </style>

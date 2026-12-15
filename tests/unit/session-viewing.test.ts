@@ -218,12 +218,14 @@ describe('悬浮球设置菜单', () => {
     expect(panel!.text()).toContain('被控端已关闭文件传输')
     expect(bridge.updateSession).not.toHaveBeenCalled()
   })
-  it('按顺序显示九项，更多为空，最后一项退出当前会话', async () => {
+  it('按顺序显示九项，更多展示当前会话的真实设置，最后一项退出当前会话', async () => {
     const session = await openPanel()
     const labels = panel!.get('.menu-list').findAll('.menu-row').map(button => button.text())
     expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '文件传输', '安全', '更多', '退出远控'])
     await openPage('more')
-    expect(panel!.get('.panel-body').text()).toBe('')
+    expect(panel!.get('.session-details').text()).toContain('1920 × 1080 · 60 FPS')
+    expect(panel!.get('.session-details').text()).toContain('15 Mbps')
+    expect(bridge.updateSession).not.toHaveBeenCalled()
     await backToMenu()
     vi.mocked(bridge.disconnect).mockResolvedValueOnce({ ...session, stage: 'disconnected' })
     await panel!.get('.exit-row').trigger('click')

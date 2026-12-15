@@ -39,8 +39,9 @@ async function retry() {
 </template>
 
 <style scoped>
-.annotation-notice, .annotation-ready { margin: 8px 0 12px; }
-.channel-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.annotation-notice, .annotation-ready { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); background: var(--surface); }
+.annotation-ready .channel-row span { color: var(--positive); }
+.channel-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--small); }
 .channel-row span { margin-right: auto; overflow-wrap: anywhere; }
 .channel-row button { display: inline-flex; align-items: center; gap: 4px; }
 </style>

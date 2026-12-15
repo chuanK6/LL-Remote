@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { UserRound, ChevronDown, CircleArrowUp } from 'lucide-vue-next'
+import { UserRound, CalendarCheck, CircleArrowUp, Menu, Monitor, MonitorUp, X, ArrowRight, KeyRound } from 'lucide-vue-next'
 import { bridge, native } from './bridge'
 import { normalizeError } from './domain'
 import { formatShortcut, readShortcut, shortcutActions } from './shortcuts'
@@ -22,6 +22,19 @@ const router = useRouter()
 const windowLabel = native ? getCurrentWindow().label : ''
 const annotationWindow = windowLabel === 'session-annotation'
 const overlay = annotationWindow || windowLabel === 'session-controls' || new URLSearchParams(location.search).get('window') === 'session'
+const smallWindow = window.matchMedia?.('(max-width: 780px)')
+const compact = ref(smallWindow?.matches ?? false)
+const drawer = ref<HTMLDialogElement>()
+const drawerOpen = ref(false)
+function closeDrawer() { if (drawer.value?.open) drawer.value.close() }
+function resizeShell() {
+  compact.value = smallWindow?.matches ?? false
+  if (!compact.value) closeDrawer()
+}
+function showDrawer() {
+  drawer.value?.showModal()
+  drawerOpen.value = true
+}
 const latestVersion = ref<string | null>(null)
 const pairingDialog = ref<HTMLDialogElement>()
 const pairingInput = ref<HTMLInputElement>()
@@ -38,6 +51,17 @@ let stopIncomingListener: UnlistenFn | undefined
 let stopSigninListener: UnlistenFn | undefined
 const incomingControl = ref<IncomingControl | null>(null)
 const incomingExpanded = ref(false)
+watch(incomingExpanded, async expanded => {
+  closeDrawer()
+  await nextTick()
+  if (document.querySelector('dialog[open]')) return
+  if (expanded) document.querySelector<HTMLElement>('.controlled-page')?.focus({ preventScroll: true })
+  else if (incomingControl.value) document.querySelector<HTMLElement>('.controlled-card, .controlled-link')?.focus({ preventScroll: true })
+})
+function visit(path: string) {
+  incomingExpanded.value = false
+  void router.push(path)
+}
 const routeDeviceId = computed(() => route.name === 'history-device'
   ? app.snapshot.history.find(entry => entry.id === route.params.id)?.deviceId
   : ['device', 'saved-history-device', 'favorite-device'].includes(String(route.name)) ? route.params.id : null)
@@ -52,7 +76,7 @@ async function openReleasePage() {
 }
 
 function handleShortcut(event: KeyboardEvent) {
-  if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable]'))) return
+  if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], dialog[open]'))) return
   const shortcut = readShortcut(event)
   if (!shortcut) return
   const binding = formatShortcut(shortcut)
@@ -79,6 +103,7 @@ function updateIncomingControl(control: IncomingControl) {
 async function showPairingDialog() {
   await nextTick()
   if (overlay || !incomingPairing.value || !pairingDialog.value || pairingDialog.value.open) return
+  closeDrawer()
   pairingDialog.value.showModal()
   pairingInput.value?.focus()
 }
@@ -93,10 +118,12 @@ function clearPairingInput() {
 }
 async function confirmIncomingPin() {
   if (!/^\d{4}$/.test(incomingPin.value)) {
+    pairingInput.value?.focus()
     pairingError.value = '请输入控制端显示的四位数字 PIN。'
     return
   }
   if (!incomingName.value.trim()) {
+    document.getElementById('incomingPairingName')?.focus()
     pairingError.value = '请输入配对设备名称。'
     return
   }
@@ -118,6 +145,13 @@ async function verifySunshine() {
   closePairingDialog()
   await router.push('/setup')
 }
+// A request may arrive while bootstrap still disables the form.
+watch(() => app.loading, busy => {
+  const dialog = pairingDialog.value
+  if (!busy && dialog?.open && (document.activeElement === dialog || document.activeElement === document.body)) {
+    pairingInput.value?.focus()
+  }
+}, { flush: 'post' })
 watch(incomingPairingId, clearPairingInput)
 watch(pendingPairings, pairings => {
   if (overlay) return
@@ -140,6 +174,7 @@ onMounted(async () => {
   if (native) {
     void bridge.checkForUpdate().then(version => { latestVersion.value = version }).catch(() => {})
   }
+  smallWindow?.addEventListener('change', resizeShell)
   await app.init()
   if (!native && route.name === 'devices' && app.snapshot.devices[0]) await router.replace(`/device/${app.snapshot.devices[0].id}`)
   if (native) {
@@ -168,6 +203,7 @@ onMounted(async () => {
     }, 4000)
   }
 })
+onBeforeUnmount(() => smallWindow?.removeEventListener('change', resizeShell))
 onBeforeUnmount(() => { globalThis.removeEventListener('keydown', handleShortcut); clearInterval(refreshTimer); stopFocusListener?.(); stopIncomingListener?.(); stopSigninListener?.(); clearPairingInput() })
 watch(() => app.signinAccount, account => {
   if (native && !overlay && account) void app.refreshSigninStatus()
@@ -178,8 +214,9 @@ watch(() => app.snapshot.session.stage, stage => {
   else if (stage === 'streaming' && route.name === 'pairing' && app.snapshot.session.deviceId) router.replace(`/device/${app.snapshot.session.deviceId}`)
 })
 watch(() => route.fullPath, () => {
+  closeDrawer()
   app.error = null
-  document.querySelector('.workspace')?.scrollTo({ top: 0 })
+  document.querySelector('.workspace')?.scrollTo?.({ top: 0 })
   const id = routeDeviceId.value || route.params.id
   if (typeof id === 'string' && app.snapshot.devices.some(device => device.id === id)) app.selectedDeviceId = id
 })
@@ -189,29 +226,51 @@ watch(() => route.fullPath, () => {
   <SessionPanel v-else-if="overlay" />
   <div v-else class="shell" :class="{ 'incoming-expanded': incomingExpanded }">
     <header class="topbar">
+      <button v-if="compact && !incomingExpanded" aria-label="打开导航" class="plain-icon"
+        aria-controls="navDrawer" :aria-expanded="drawerOpen" @click="showDrawer"><Menu :size="20" /></button>
+      <button v-if="compact && incomingControl && !incomingExpanded" type="button" class="tiny-button controlled-link"
+        aria-label="展开本机被控状态" @click="incomingExpanded = true">
+        <MonitorUp :size="16" />本机被控中
+      </button>
+      <div v-else class="local-context">
+        <template v-if="native">
+          <Monitor :size="16" aria-hidden="true" />
+          <span class="truncate" :title="app.snapshot.account.localName || undefined">{{ app.snapshot.account.localName || '本机' }}</span>
+        </template>
+        <span v-else class="preview-note truncate" title="界面预览 · 未连接 Windows 内核">界面预览<span> · 未连接 Windows 内核</span></span>
+      </div>
       <div class="top-actions">
-        <button v-if="app.initialized && app.needsOnboarding" class="onboarding-button" @click="router.push(app.onboardingPath)">完成首次连接</button>
-        <div class="update-notice" aria-live="polite">
-          <button v-if="latestVersion" class="update-button" title="在 GitHub 查看发布说明和下载" @click="openReleasePage">
-            <CircleArrowUp :size="16" />升级 v{{ latestVersion }}
-          </button>
-        </div>
-        <button class="account-button" @click="router.push('/account')">
-          <UserRound class="icon" />
-          <span>{{ app.snapshot.account.username || '皎月连账号' }}</span>
-          <ChevronDown class="chevron-icon" />
+        <button v-if="app.initialized && app.needsOnboarding" class="tiny-button onboarding-button" @click="visit(app.onboardingPath)">
+          完成首次连接<ArrowRight :size="14" />
         </button>
-        <button class="signin-button" :data-signin="app.signinAvailability" @click="app.openSignin">签到</button>
+        <button v-if="latestVersion" class="tiny-button update-button" title="在 GitHub 查看发布说明和下载" @click="openReleasePage">
+          <CircleArrowUp :size="16" />升级<span>v{{ latestVersion }}</span>
+        </button>
+        <button class="account-button" :aria-current="route.name === 'account' ? 'page' : undefined"
+          :aria-label="app.snapshot.account.username || '皎月连账号'"
+          :title="app.snapshot.account.username || '皎月连账号'" @click="visit('/account')">
+          <span class="avatar"><UserRound :size="16" /></span>
+          <span class="truncate">{{ app.snapshot.account.username || '皎月连账号' }}</span>
+        </button>
+        <button class="signin-button" :data-signin="app.signinAvailability" @click="app.openSignin"><CalendarCheck :size="15" />签到</button>
       </div>
     </header>
-    <MainSidebar :hidden="incomingExpanded">
-      <IncomingControlPanel v-if="incomingControl && !incomingExpanded" :control="incomingControl" compact @toggle="incomingExpanded = true" />
-    </MainSidebar>
+    <dialog id="navDrawer" ref="drawer" aria-label="主导航" @close="drawerOpen = false" @click.self="closeDrawer" />
+    <Teleport :to="drawer" :disabled="!compact || !drawer">
+      <MainSidebar :hidden="incomingExpanded" :compact="compact" @close="closeDrawer">
+        <IncomingControlPanel v-if="!compact && incomingControl && !incomingExpanded" :control="incomingControl" compact @toggle="incomingExpanded = true" />
+      </MainSidebar>
+    </Teleport>
     <IncomingControlPanel v-if="incomingControl && incomingExpanded" :control="incomingControl" @toggle="incomingExpanded = false" />
     <main v-show="!incomingExpanded" class="workspace" id="pageContent">
-      <ConnectionBanner v-if="!deviceHasStream" />
+      <div class="workspace-inner">
+      <ConnectionBanner v-if="!deviceHasStream && !(route.name === 'pairing' && app.snapshot.session.stage === 'pairing' && app.snapshot.session.pin)" />
       <FeedbackMessage v-if="app.signinReminder" :message="app.signinReminder" kind="warning" />
-      <FeedbackMessage v-if="app.error" :message="app.error.message" kind="error" />
+      <FeedbackMessage v-if="app.error" class="operation-error" :message="app.error.message" kind="error">
+        <template #action>
+          <button class="plain-icon" type="button" aria-label="关闭错误提示" @click="app.error = null"><X :size="15" /></button>
+        </template>
+      </FeedbackMessage>
       <FeedbackMessage v-if="app.snapshot.storageWarning" :message="app.snapshot.storageWarning" kind="warning" />
       <div v-if="pendingPairings.length" class="connection-banner" role="status"><span>有设备等待本机确认配对 PIN。</span><button class="small-button" @click="showPairingDialog">确认配对 PIN</button></div>
       <div v-if="app.snapshot.sunshine.running && app.snapshot.sunshine.accountInitialized && !app.snapshot.sunshine.credentialValid" class="connection-banner" role="status"><span>验证 Sunshine 管理账号后，可在本机接收并确认配对 PIN。</span><button class="small-button" @click="verifySunshine">验证 Sunshine 管理账号</button></div>
@@ -220,97 +279,111 @@ watch(() => route.fullPath, () => {
           <component :is="Component" />
         </div>
       </RouterView>
-      <div v-else class="loading-page"><span class="spinner"/>正在读取本机配置…</div>
+      <div v-else class="loading-page" role="status"><span class="spinner"/>正在读取本机配置…</div>
+      </div>
     </main>
   </div>
   <RoleSwitchDialog v-if="!overlay" />
-  <dialog v-if="!overlay" ref="pairingDialog" class="pairing-dialog" aria-labelledby="incomingPairingTitle" @close="clearPairingInput" @cancel="app.loading && $event.preventDefault()">
-    <h2 id="incomingPairingTitle">确认远程连接 PIN</h2>
-    <p>有设备请求控制本机。请输入对方 LL远程显示的四位 PIN，确认后对方会自动进入桌面。</p>
-    <form @submit.prevent="confirmIncomingPin">
+  <dialog v-if="!overlay" ref="pairingDialog" class="pairing-dialog app-dialog" aria-labelledby="incomingPairingTitle" @close="clearPairingInput" @cancel="app.loading && $event.preventDefault()">
+    <h2 id="incomingPairingTitle" class="panel-title"><KeyRound :size="20" />确认远程连接 PIN</h2>
+    <p>确认后对方将进入本机桌面。请核对设备，只为信任的连接输入对方显示的四位 PIN。</p>
+    <form @submit.prevent="confirmIncomingPin" novalidate @input="pairingError = ''">
       <label class="form-label" for="incomingPairingDevice">请求连接的设备</label>
       <select id="incomingPairingDevice" v-model="incomingPairingId" :disabled="app.loading"><option v-for="pairing in pendingPairings" :key="pairing.id" :value="pairing.id">{{ pairing.name || '新设备' }} · {{ pairing.id.slice(0, 8) }}</option></select>
-      <label class="form-label" for="incomingPairingPin">控制端显示的四位 PIN</label>
-      <input id="incomingPairingPin" ref="pairingInput" v-model="incomingPin" class="text-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" :disabled="app.loading" placeholder="四位数字 PIN" />
-      <label class="form-label" for="incomingPairingName">配对设备名称</label>
-      <input id="incomingPairingName" v-model="incomingName" class="text-input" maxlength="128" autocomplete="off" required :disabled="app.loading" />
+      <div class="pin-fields">
+        <div>
+          <label class="form-label" for="incomingPairingPin">控制端显示的四位 PIN</label>
+          <input id="incomingPairingPin" ref="pairingInput" v-model="incomingPin" class="text-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" :disabled="app.loading" placeholder="四位数字 PIN" />
+        </div>
+        <div>
+          <label class="form-label" for="incomingPairingName">配对设备名称</label>
+          <input id="incomingPairingName" v-model="incomingName" class="text-input" maxlength="128" autocomplete="off" required :disabled="app.loading" />
+        </div>
+      </div>
       <FeedbackMessage v-if="!app.snapshot.sunshine.credentialValid" message="请先验证本机 Sunshine 管理账号，再确认此次配对。" kind="warning" />
       <FeedbackMessage :message="pairingError" kind="error" />
       <div class="page-actions"><button v-if="!app.snapshot.sunshine.credentialValid" type="button" class="secondary" :disabled="app.loading" @click="verifySunshine">验证管理账号</button><button type="button" class="secondary" :disabled="app.loading" @click="closePairingDialog">稍后处理</button><button type="submit" class="primary" :disabled="app.loading || !app.snapshot.sunshine.credentialValid">{{ app.loading ? '正在确认…' : '确认并允许连接' }}</button></div>
     </form>
   </dialog>
-  <div v-if="!native && !overlay" class="preview-note">界面预览 · 未连接 Windows 内核</div>
   <div v-if="app.notice && !overlay" class="toast visible" role="status">{{ app.notice }}</div>
 </template>
 
 <style scoped>
-.shell { min-width: 0; min-height: 0; }
-.topbar { grid-column: 2; grid-row: 1; }
-.workspace { grid-column: 2; grid-row: 2; }
-.incoming-expanded .topbar { grid-column: 1 / -1; }
-.top-actions { min-width: 0; margin-left: auto; }
-.update-notice:empty { position: absolute; }
-.update-notice { flex-shrink: 0; }
-.update-button {
-  display: inline-flex;
+.shell {
+  --bar-height: 58px;
+  display: grid;
+  grid-template-columns: clamp(198px, 20vw, 236px) minmax(0, 1fr);
+  grid-template-rows: var(--bar-height) minmax(0, 1fr);
+  height: 100%;
+}
+.shell > .sidebar { grid-area: 1 / 1 / -1 / 2; }
+.topbar {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 9px;
-  border: 1px solid #c6dfff;
-  border-radius: 6px;
-  background: #eaf4ff;
-  color: #205ba9;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
+  gap: var(--space-3);
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
-.update-button:hover { background: #d9ebff; }
-.account-button { min-width: 0; max-width: 220px; }
-.account-button .icon { flex-shrink: 0; }
-.account-button span { overflow: hidden; text-overflow: ellipsis; }
-.signin-button { flex-shrink: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .page-content { animation: page-enter 180ms ease-out both; }
+.incoming-expanded .topbar { grid-column: 1 / -1; }
+.local-context, .top-actions, .account-button { display: flex; gap: 9px; align-items: center; min-width: 0; font-size: var(--small); }
+.local-context { color: var(--muted); }
+.controlled-link { flex: none; background: var(--accent-soft); }
+.controlled-link:hover { background: var(--accent-border); }
+.preview-note { font-size: var(--caption); }
+.top-actions { margin-left: auto; }
+.top-actions > :not(.account-button) { flex: none; }
+.onboarding-button { margin-right: 4px; }
+.account-button { padding: 4px 8px; border-radius: var(--radius); max-width: min(20vw, 230px); color: var(--text); }
+.account-button:hover, .account-button[aria-current] { background: var(--hover); color: var(--ink); }
+.avatar { display: grid; place-items: center; flex: none; width: 27px; height: 27px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.workspace {
+  grid-area: 2 / 2 / 3 / 3;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  padding: clamp(20px, 3.4vh, 32px) var(--gutter) 32px;
+  scroll-padding-block: 16px 24px;
 }
-@keyframes page-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+.workspace-inner { max-width: 1080px; margin-inline: auto; container: content / inline-size; }
+#navDrawer {
+  margin: 0; padding: 0; width: min(76vw, 250px); max-height: 100%; height: 100%;
+  border: none; color: var(--ink); box-shadow: var(--shadow-dialog);
 }
-@media (max-width: 900px) {
-  .shell { grid-template-columns: 210px minmax(0, 1fr); }
-  .workspace { padding-inline: 20px; }
+#navDrawer::backdrop { background: var(--scrim); }
+.loading-page { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 48vh; color: var(--muted); }
+.operation-error { position: sticky; top: 0; max-height: 38vh; overflow: auto; z-index: 4; }
+.operation-error button { margin-block: -6px; color: var(--danger); }
+.pin-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+@media (max-height: 500px) {
+  .pairing-dialog { width: min(520px, calc(100vw - 32px)); }
+  .pairing-dialog .form-label { margin-block: 9px 5px; }
 }
-@media (max-width: 700px) {
-  .shell { grid-template-columns: clamp(138px, 29vw, 190px) minmax(0, 1fr); }
-  .workspace { padding-inline: 14px; }
+#incomingPairingPin { font: 19px var(--mono); letter-spacing: .28em; }
+#incomingPairingPin::placeholder { font: var(--body) var(--font); letter-spacing: 0; }
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 10;
+  padding: 11px 18px; max-width: min(90vw, 600px); overflow-wrap: anywhere;
+  pointer-events: none; background: var(--ink); color: white; font-size: var(--small);
+  border-radius: var(--radius); box-shadow: var(--shadow-popup);
 }
-.pairing-dialog {
-  width: min(440px, calc(100vw - 64px));
-  border: 1px solid #d7e4ef;
-  border-radius: 12px;
-  padding: 26px;
-  background: #fff;
-  color: #314b61;
-  box-shadow: 0 12px 48px #17334d30;
+@media (max-width: 960px) {
+  .preview-note span, .update-button span { display: none; }
+  .top-actions { gap: 4px; }
 }
-.pairing-dialog::backdrop {
-  background: #152c4566;
+@media (max-width: 780px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .workspace, .topbar { grid-column: 1; }
+  .topbar { gap: 6px; }
 }
-.pairing-dialog h2 {
-  font-size: 20px;
-  font-weight: 500;
-  margin: 0 0 14px;
+@media (max-width: 560px) {
+  .local-context, .account-button .truncate, .signin-button svg, .onboarding-button svg { display: none; }
+  .account-button { padding-inline: 4px; }
 }
-.pairing-dialog p {
-  font-size: 13px;
-  line-height: 1.8;
-  color: #637c90;
-}
-.pairing-dialog select {
-  width: 100%;
-  height: 38px;
-}
-.pairing-dialog .page-actions {
-  flex-wrap: wrap;
+@media (max-height: 560px) {
+  .shell { --bar-height: 46px; }
+  .workspace { padding-block: 12px 20px; }
 }
 </style>

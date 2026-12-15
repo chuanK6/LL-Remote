@@ -14,6 +14,11 @@
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QLabel>
+#include <QMessageBox>
+#include <QTextDocument>
+#include <QPainter>
+#include <QPainterPath>
+#include <QResizeEvent>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QPushButton>
@@ -98,8 +103,110 @@ struct Task {
     qint64 size = -1;
     QTreeWidgetItem* row = nullptr;
 };
+// Never let a device name, progress message or long filename widen the window.
+class ElidedLabel final : public QLabel {
+public:
+    explicit ElidedLabel(const QString& value) {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        setFullText(value);
+    }
+    void setFullText(const QString& value) {
+        full = value;
+        setToolTip(Qt::convertFromPlainText(full));
+        setAccessibleName(full);
+        updateText();
+    }
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QLabel::resizeEvent(event);
+        updateText();
+    }
+private:
+    void updateText() { setText(fontMetrics().elidedText(full,Qt::ElideMiddle,contentsRect().width())); }
+    QString full;
+};
+
+enum class FolderAction { Back, Up, Refresh, NewFolder };
+QIcon folderIcon(FolderAction action) {
+    // Draw the same strokes on all supported Windows fonts and scale factors.
+    QPixmap pixmap(48,48);
+    pixmap.setDevicePixelRatio(2);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor("#34445c"),1.9,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    QPainterPath path;
+    switch (action) {
+    case FolderAction::Back:
+        path.moveTo(19,12); path.lineTo(5,12);
+        path.moveTo(12,5); path.lineTo(5,12); path.lineTo(12,19);
+        break;
+    case FolderAction::Up:
+        path.moveTo(12,19); path.lineTo(12,5);
+        path.moveTo(5,12); path.lineTo(12,5); path.lineTo(19,12);
+        break;
+    case FolderAction::Refresh:
+        painter.drawArc(QRect(4,4,16,16), 36*16, 292*16);
+        path.moveTo(19,3); path.lineTo(19,8); path.lineTo(14,8);
+        break;
+    case FolderAction::NewFolder:
+        path.moveTo(3,18); path.lineTo(3,6); path.quadTo(3,4,5,4);
+        path.lineTo(10,4); path.lineTo(13,7); path.lineTo(19,7);
+        path.quadTo(21,7,21,9); path.lineTo(21,18); path.quadTo(21,20,19,20);
+        path.lineTo(5,20); path.quadTo(3,20,3,18);
+        path.moveTo(9,13); path.lineTo(15,13); path.moveTo(12,10); path.lineTo(12,16);
+        break;
+    }
+    painter.drawPath(path);
+    painter.end();
+    return QIcon(pixmap);
+}
+
+class Dropdown final : public QComboBox {
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        QComboBox::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(QColor(isEnabled() ? "#5c6c83" : "#8995a8"),1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        const int x=width()-15, y=height()/2;
+        painter.drawPolyline(QPolygon({{x-4,y-2},{x,y+2},{x+4,y-2}}));
+    }
+};
+
+class FileList final : public QTreeWidget {
+public:
+    explicit FileList(QString emptyText) : hint(emptyText) {
+        setTextElideMode(Qt::ElideMiddle);
+        setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        setRootIsDecorated(false);
+        setUniformRowHeights(true);
+        header()->setStretchLastSection(false);
+    }
+    void setHint(QString text) {
+        hint = text;
+        viewport()->update();
+    }
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QTreeWidget::resizeEvent(event);
+        // The transfer queue uses six columns. Only compact the two file panes.
+        if (columnCount()==4) setColumnHidden(1,width()<510);
+    }
+    void paintEvent(QPaintEvent* event) override {
+        QTreeWidget::paintEvent(event);
+        if (topLevelItemCount() || hint.isEmpty()) return;
+        QPainter painter(viewport());
+        painter.setPen(QColor("#5c6c83"));
+        painter.drawText(viewport()->rect().adjusted(8,0,-8,0), Qt::AlignCenter | Qt::TextWordWrap, hint);
+    }
+private:
+    QString hint;
+};
+
 struct Pane {
-    QTreeWidget* list = nullptr;
+    FileList* list = nullptr;
     QComboBox* title = nullptr;
     QPushButton *back = nullptr, *up = nullptr, *create = nullptr, *send = nullptr;
     QCheckBox* all = nullptr;
@@ -123,7 +230,9 @@ public:
     qint64 lastSeen = 0, lastPing = 0, nextWrite = 0, lastProgress = 0, nextScan = 0;
     QTimer timer;
     QComboBox *speed;
-    QLabel *status, *detail, *remoteName;
+    QLabel* status;
+    ElidedLabel *detail, *remoteName;
+    QPointer<QMessageBox> confirmation;
     QTreeWidget* tasks = nullptr;
     QPushButton *resume, *clearFinished;
     QPushButton *pause, *cancel, *copyReceived;
@@ -158,40 +267,50 @@ public:
         setAcceptDrops(!host);
         root = Computer;
         setStyleSheet(R"(
-            QWidget { font: 11pt "Microsoft YaHei UI"; color: #192b45; }
-            QWidget#surface { background: #f1f4f9; }
-            QWidget#card { background: #fbfcfe; border: 1px solid #d6dce5; border-radius: 6px; }
+            QWidget { font: 14px "Microsoft YaHei UI"; color: #162338; }
+            QWidget#surface { background: #f5f7fb; }
+            QWidget#card { background: #fff; border: 1px solid #dfe5ee; border-radius: 10px; }
             QLabel { background: transparent; }
-            QLabel#heading { font-size: 22pt; font-weight: bold; color: #121d32; }
-            QLabel#badge { background: #e2e7ee; color: #445775; border-radius: 4px; padding: 3px 7px; font-size: 10pt; }
-            QLabel#remote { background: #bcefe0; color: #126858; border-radius: 4px; padding: 3px 7px; font-size: 10pt; }
-            QTreeWidget { background: #fbfcfe; border: none; border-top: 1px solid #dce1e8; outline: none; }
-            QTreeWidget::item { height: 36px; padding: 0 5px; }
-            QTreeWidget::item:hover { background: #edf4ff; }
-            QTreeWidget::item:selected { background: #dceaff; color: #124c90; }
-            QHeaderView::section { background: #fbfcfe; color: #485a76; border: none; padding: 7px 6px; font-size: 10pt; }
-            QPushButton { border: none; background: transparent; border-radius: 4px; padding: 6px 9px; color: #3c526d; }
-            QPushButton:hover { background: #e2ecfa; color: #155cbe; }
-            QPushButton:disabled { color: #a9b2c0; }
-            QPushButton#tool { font: 15pt "Segoe UI Symbol"; padding: 2px; min-height: 29px; min-width: 31px; }
-            QPushButton#primary { background: #276cd7; color: white; padding: 6px 15px; }
-            QPushButton#primary:hover { background: #155bc1; }
-            QPushButton#primary:disabled { background: #c7cdd6; }
-            QComboBox { background: white; border: 1px solid #e1e6ee; border-radius: 4px; padding: 5px 9px; }
-            QComboBox::drop-down { border: none; width: 24px; }
-            QProgressBar { border: none; background: #e3e9f0; }
-            QProgressBar::chunk { background: #2677db; }
+            QLabel#heading { font-size: 17px; font-weight: bold; }
+            QLabel#badge, QLabel#remote { background: #eaf1ff; color: #174fc5; border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+            QLabel#remote { background: #e5f7ef; color: #087657; }
+            QLabel#queue { font-weight: bold; font-size: 15px; }
+            QLabel#detail { font-size: 13px; color: #5c6c83; }
+            QTreeWidget { background: #fff; border: none; border-top: 1px solid #e9edf3; outline: none; }
+            QTreeWidget::item { height: 34px; padding: 0 4px; }
+            QTreeWidget::item:hover { background: #f5f7fb; }
+            QTreeWidget::item:selected { background: #eaf1ff; color: #174fc5; }
+            QTreeWidget::item:focus { border: 1px solid #356eed; }
+            QHeaderView::section { background: #f7f9fc; color: #5c6c83; border: none; padding: 7px 6px; font-size: 13px; }
+            QPushButton { border: 1px solid transparent; background: transparent; border-radius: 6px; min-height: 20px; padding: 5px 9px; color: #34445c; }
+            QPushButton:hover { background: #eaf1ff; color: #174fc5; }
+            QPushButton:pressed { background: #d9e7ff; }
+            QPushButton:disabled { color: #8995a8; }
+            QPushButton#tool { padding: 1px; min-height: 28px; min-width: 28px; }
+            QPushButton#primary { background: #205dda; color: white; padding: 6px 14px; }
+            QPushButton#primary:hover { background: #174fc5; }
+            QPushButton#primary:pressed { background: #103fa7; }
+            QPushButton#primary:disabled { background: #e1e7f0; color: #718197; }
+            QPushButton#danger:enabled { color: #b72a39; }
+            QPushButton#danger:hover:enabled { background: #fff0f1; }
+            QPushButton:focus, QPushButton#primary:focus, QComboBox:focus { border: 1px solid #356eed; }
+            QComboBox, QLineEdit { background: white; border: 1px solid #cbd4e1; border-radius: 6px; padding: 5px 8px; }
+            QComboBox::drop-down { border: none; width: 26px; }
+            QComboBox::down-arrow { image: none; }
+            QComboBox:hover { border-color: #94a5bd; }
+            QProgressBar { border: none; background: #e9edf3; }
+            QProgressBar::chunk { background: #205dda; }
             QCheckBox::indicator, QTreeWidget::indicator { width: 16px; height: 16px; }
             QScrollBar:vertical { width: 9px; background: transparent; }
-            QScrollBar::handle:vertical { background: #c6cfdb; border-radius: 4px; min-height: 28px; }
+            QScrollBar::handle:vertical { background: #cbd4e1; border-radius: 4px; min-height: 28px; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
         )");
         setObjectName("surface");
         auto main = new QVBoxLayout(this);
-        main->setContentsMargins(24,14,24,12); main->setSpacing(10);
+        main->setContentsMargins(18,14,18,10); main->setSpacing(8);
         browser = new QWidget;
         auto split = new QSplitter(Qt::Vertical);
-        split->setChildrenCollapsible(false); split->setHandleWidth(18);
+        split->setChildrenCollapsible(false); split->setHandleWidth(14);
         main->addWidget(split,1);
         split->addWidget(browser);
         setupBrowser();
@@ -202,40 +321,49 @@ public:
         queueLayout->setContentsMargins(1,1,1,1); queueLayout->setSpacing(0);
         auto actions = new QHBoxLayout; actions->setContentsMargins(12,6,10,6); actions->setSpacing(4);
         queueLayout->addLayout(actions);
-        auto heading = label("传输列表"); heading->setStyleSheet("font: 12pt 'Microsoft YaHei UI'");
+        auto heading = label("传输列表"); heading->setObjectName("queue"); heading->setWordWrap(false);
         actions->addWidget(heading); actions->addStretch();
-        speed = new QComboBox;
+        speed = new Dropdown;
+        speed->setAccessibleName("传输限速");
         speed->addItems({"限速 1 MB/s", "限速 4 MB/s", "限速 10 MB/s", "不限速"});
+        speed->setMinimumWidth(136);
         speed->setCurrentIndex(1);
         actions->addWidget(speed);
         connect(speed,&QComboBox::currentIndexChanged,this,[this] {
             if (authorized && !host && !clipboardOnly) send({{"op","speed"},{"index",speed->currentIndex()}});
         });
-        pause = button(actions,"Ⅱ 全部暂停",[this] { pauseTransfer(true); });
-        resume = button(actions,"▷ 全部开始",[this] { pauseTransfer(false); });
-        cancel = button(actions,"× 全部取消",[this] { fail("已取消传输"); });
+        pause = button(actions,"全部暂停",[this] { pauseTransfer(true); });
+        resume = button(actions,"全部继续",[this] { pauseTransfer(false); });
+        cancel = button(actions,"全部取消",[this] {
+            confirmInterruption("取消全部传输？","正在传输和排队中的任务都将取消。","取消全部传输",[this] {
+                if (busy()) fail("已取消传输");
+            });
+        });
+        cancel->setObjectName("danger");
         for (auto b : {pause,resume,cancel}) b->setEnabled(false);
-        clearFinished = button(actions,"清除完结任务",[this] {
+        clearFinished = button(actions,"清除已结束",[this] {
             for (int i = tasks->topLevelItemCount()-1; i >= 0; --i)
                 if (tasks->topLevelItem(i)->data(0,Qt::UserRole).toBool()) delete tasks->takeTopLevelItem(i);
             clearFinished->setEnabled(false);
-            if (!busy()) detail->clear();
+            if (!busy()) detail->setFullText({});
         });
         clearFinished->setEnabled(false);
-        tasks = new QTreeWidget; tasks->setRootIsDecorated(false);
+        tasks = new FileList("暂无传输任务。在两侧打开目录，选择文件或文件夹后点击发送。");
+        tasks->setAccessibleName("传输列表");
         tasks->setHeaderLabels({"名称","状态","大小","发送路径","接收路径","操作"});
-        tasks->setUniformRowHeights(true);
-        auto header = tasks->header(); header->setStretchLastSection(false);
+        auto header = tasks->header();
+        header->setMinimumSectionSize(76);
         for (int i : {0,3,4}) header->setSectionResizeMode(i,QHeaderView::Stretch);
-        tasks->setColumnWidth(1,170); tasks->setColumnWidth(2,102); tasks->setColumnWidth(5,112);
+        tasks->setColumnWidth(1,160); tasks->setColumnWidth(2,102); tasks->setColumnWidth(5,78);
         queueLayout->addWidget(tasks,1);
         split->setSizes({440,205});
         progress = new QProgressBar;
+        progress->setAccessibleName("当前任务进度");
         progress->setRange(0,1000); progress->setValue(0); progress->setTextVisible(false); progress->setFixedHeight(3);
         queueLayout->addWidget(progress);
         auto footer = new QHBoxLayout; main->addLayout(footer);
-        status = label("正在连接远端…"); detail = label("");
-        detail->setWordWrap(false); detail->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        status = label("正在连接远端…");
+        detail = new ElidedLabel(""); detail->setObjectName("detail");
         footer->addWidget(status); footer->addWidget(detail,1);
         copyReceived = button(footer,"复制已收文件",[this] {
             if (!authorized || lastReceived.isEmpty() || !plain(lastReceived)) return;
@@ -243,7 +371,7 @@ public:
             mime->setUrls({QUrl::fromLocalFile(lastReceived)});
             QApplication::clipboard()->setMimeData(mime);
             sequence = GetClipboardSequenceNumber();
-            detail->setText("已复制 " + QFileInfo(lastReceived).fileName() + "，可在资源管理器中粘贴");
+            detail->setFullText("已复制 " + QFileInfo(lastReceived).fileName() + "，可在资源管理器中粘贴");
         });
         copyReceived->setEnabled(false);
         setMinimumSize(850,500);
@@ -256,13 +384,40 @@ public:
         timer.start(10);
     }
     bool busy() const { return !currentId.isEmpty() || !queue.isEmpty(); }
+    template<class Fn>
+    void confirmInterruption(QString title, QString message, QString accept, Fn action) {
+        if (confirmation) { confirmation->raise(); return; }
+        auto dialog = new QMessageBox(QMessageBox::Warning,title,message,QMessageBox::NoButton,this);
+        confirmation = dialog;
+        dialog->setTextFormat(Qt::PlainText);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        auto keep = dialog->addButton("继续传输",QMessageBox::RejectRole);
+        auto stop = dialog->addButton(accept,QMessageBox::DestructiveRole);
+        stop->setObjectName("danger");
+        dialog->setDefaultButton(keep);
+        dialog->setEscapeButton(keep);
+        connect(dialog,&QMessageBox::finished,this,[this,dialog,stop,action] {
+            confirmation = nullptr;
+            if (dialog->clickedButton() == stop && !stopped) action();
+        });
+        dialog->open();
+    }
     void closeEvent(QCloseEvent* event) override {
+        if (!host && !clipboardOnly && !stopped && busy()) {
+            event->ignore();
+            confirmInterruption("关闭文件传输？","当前传输将中断。关闭窗口不会关闭剪贴板共享。","关闭窗口",[this] {
+                halt("已结束共享");
+                close();
+            });
+            return;
+        }
         halt("已结束共享");
         QWidget::closeEvent(event);
     }
     void halt(QString reason) {
         if (stopped) return;
         stopped = true; authorized = false; timer.stop();
+        if (confirmation) confirmation->reject();
         if (job && !sending) job->preserve();
         stopRows("已中断");
         queue.clear(); job.reset(); clipIn.clear(); clipOut.clear();
@@ -270,7 +425,8 @@ public:
         if (host) { hide(); deleteLater(); }
         else {
             status->setText(reason); browser->setEnabled(false);
-            detail->setText("共享已结束");
+            local.list->setHint("共享已结束"); remote.list->setHint("共享已结束");
+            detail->setFullText("共享已结束");
             for (auto b : {pause,resume,cancel,copyReceived}) b->setEnabled(false);
             speed->setEnabled(false);
         }
@@ -295,69 +451,77 @@ public:
     }
     void setupBrowser() {
         auto row = new QHBoxLayout(browser);
-        row->setContentsMargins(0,0,0,0); row->setSpacing(24);
+        row->setContentsMargins(0,0,0,0); row->setSpacing(16);
         auto makePane = [&](Pane& pane, bool other) {
             auto col = new QVBoxLayout; col->setSpacing(12);
             row->addLayout(col,1);
             auto top = new QHBoxLayout;
             col->addLayout(top);
-            auto name = label(other ? "远程电脑" : QHostInfo::localHostName());
-            name->setWordWrap(false); name->setObjectName("heading");
-            name->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Preferred);
+            auto name = new ElidedLabel(other ? "远程电脑" : QHostInfo::localHostName());
+            name->setObjectName("heading");
             auto badge = label(other ? "远端" : "本机");
             badge->setObjectName(other ? "remote" : "badge");
-            if (!other) { top->addWidget(name); top->addWidget(badge,0,Qt::AlignVCenter); top->addStretch(); }
+            top->setSpacing(9);
+            top->addWidget(badge,0,Qt::AlignVCenter);
+            top->addWidget(name,1);
             pane.send = button(top,other ? "← 发送" : "发送 →",[this,other] { selected(other); });
             pane.send->setObjectName("primary"); pane.send->setEnabled(false);
-            if (other) { remoteName = name; top->addStretch(); top->addWidget(badge,0,Qt::AlignVCenter); top->addWidget(name); }
+            pane.send->setAccessibleName(other ? "发送到本机" : "发送到远端");
+            pane.send->setToolTip(other ? "将所选内容发送到本机当前目录" : "将所选内容发送到远端当前目录");
+            if (other) remoteName = name;
             auto card = new QWidget; card->setObjectName("card"); col->addWidget(card,1);
             auto body = new QVBoxLayout(card); body->setContentsMargins(1,1,1,1); body->setSpacing(0);
-            auto tools = new QHBoxLayout; tools->setContentsMargins(9,8,12,8); tools->setSpacing(8);
+            auto tools = new QHBoxLayout; tools->setContentsMargins(8,8,10,8); tools->setSpacing(4);
             body->addLayout(tools);
-            auto tool = [&](QString text,QString hint,auto fn) {
-                auto b = button(tools,text,fn); b->setToolTip(hint); b->setAccessibleName(hint);
+            auto tool = [&](FolderAction action,QString hint,auto fn) {
+                auto b = button(tools,"",fn);
+                b->setIcon(folderIcon(action)); b->setIconSize(QSize(19,19));
+                b->setToolTip(hint); b->setAccessibleName(hint);
                 b->setObjectName("tool"); return b;
             };
-            pane.back = tool("←","返回",[this,other] {
+            pane.back = tool(FolderAction::Back,"返回",[this,other] {
                 auto& p = other ? remote : local;
                 if (!p.history.isEmpty()) navigate(other,p.history.takeLast(),false);
             });
-            pane.up = tool("↑","上一级",[this,other] {
+            pane.up = tool(FolderAction::Up,"上一级",[this,other] {
                 navigate(other,parentOf(other ? remote.path : local.path));
             });
-            tool("↻","刷新",[this,other] { refresh(other); });
-            pane.create = tool("⊞","新建文件夹",[this,other] {
+            tool(FolderAction::Refresh,"刷新",[this,other] { refresh(other); });
+            pane.create = tool(FolderAction::NewFolder,"新建文件夹",[this,other] {
                 auto dialog = new QInputDialog(this);
                 dialog->setWindowTitle("新建文件夹"); dialog->setLabelText("文件夹名称");
+                dialog->setOkButtonText("创建"); dialog->setCancelButtonText("取消");
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 connect(dialog,&QInputDialog::textValueSelected,this,[this,other](QString name) {
-                    if (busy() || !authorized || !safeName(name)) { detail->setText("名称无效或已有任务正在进行"); return; }
+                    if (busy() || !authorized || !safeName(name)) { detail->setFullText("名称无效或已有任务正在进行"); return; }
                     const auto path = join(other ? remote.path : local.path,name);
                     if (other) enqueue({{},path,{},true,true});
-                    else if (inside(root,path,true).isEmpty()) detail->setText("无法创建文件夹");
+                    else if (inside(root,path,true).isEmpty()) detail->setFullText("无法创建文件夹");
                     else refresh(false);
                 });
                 dialog->open();
             });
-            tools->addStretch(1);
-            pane.title = new QComboBox;
+            pane.title = new Dropdown;
+            pane.title->setAccessibleName(other ? "远端目录" : "本机目录");
+            pane.title->setMinimumContentsLength(4);
+            pane.title->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
             pane.title->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
             tools->addWidget(pane.title,4);
             connect(pane.title,&QComboBox::activated,this,[this,other](int index) {
                 navigate(other,(other ? remote : local).title->itemData(index).toString());
             });
-            auto list = pane.list = new QTreeWidget;
+            auto list = pane.list = new FileList("等待连接…");
+            list->setAccessibleName(other ? "远端文件" : "本机文件");
             list->setHeaderLabels({"       名称","修改日期","类型","大小"});
-            list->setRootIsDecorated(false); list->setUniformRowHeights(true);
-            list->header()->setStretchLastSection(false);
             list->header()->setSectionResizeMode(0,QHeaderView::Stretch);
-            list->header()->setMinimumSectionSize(72);
-            list->setColumnWidth(1,152); list->setColumnWidth(2,83); list->setColumnWidth(3,94);
+            list->header()->setMinimumSectionSize(68);
+            list->setColumnWidth(1,140); list->setColumnWidth(2,84); list->setColumnWidth(3,92);
             list->setSelectionMode(QAbstractItemView::ExtendedSelection);
             list->setIconSize(QSize(21,21));
             body->addWidget(list,1);
             auto all = pane.all = new QCheckBox(list->header());
             all->setGeometry(6,6,20,21); all->setToolTip("全选");
+            all->setAccessibleName(other ? "全选远端文件" : "全选本机文件");
             connect(all,&QCheckBox::clicked,this,[list](bool checked) {
                 if (checked) list->selectAll(); else list->clearSelection();
             });
@@ -376,7 +540,7 @@ public:
                 if (!column && item->flags().testFlag(Qt::ItemIsUserCheckable))
                     item->setSelected(item->checkState(0)==Qt::Checked);
             });
-            connect(list,&QTreeWidget::itemDoubleClicked,this,[this,other](QTreeWidgetItem* item) {
+            connect(list,&QTreeWidget::itemActivated,this,[this,other](QTreeWidgetItem* item) {
                 if (!item->data(0,Qt::UserRole).toBool()) return;
                 navigate(other,join(other ? remote.path : local.path,item->data(0,Qt::UserRole+1).toString()));
             });
@@ -396,7 +560,7 @@ public:
         }
         const bool upload = selection.first().upload;
         if (atTop(upload ? remote : local) || !(upload ? remote : local).list->hasFocus()) {
-            detail->setText("请在另一栏选好目标目录再粘贴"); return;
+            detail->setFullText("请在另一栏选好目标目录再粘贴"); return;
         }
         while (!selection.isEmpty()) {
             auto t = selection.dequeue();
@@ -415,7 +579,7 @@ public:
     }
     void uploadUrls(const QMimeData* data) {
         if (host || !authorized || clipboardOnly || busy() || !data) return;
-        if (atTop(remote)) { detail->setText("请先打开远端的目标目录"); return; }
+        if (atTop(remote)) { detail->setFullText("请先打开远端的目标目录"); return; }
         const auto urls = data->urls();
         for (const auto& url : urls) {
             if (!url.isLocalFile() || !url.host().isEmpty()) continue;
@@ -424,7 +588,7 @@ public:
             queue.enqueue({info.fileName(),join(remote.path,info.fileName()),info.absolutePath(),true,info.isDir()});
             if (queue.size() >= 10000) break;
         }
-        if (queue.isEmpty()) detail->setText("请先在资源管理器中复制本机文件或文件夹");
+        if (queue.isEmpty()) detail->setFullText("请先在资源管理器中复制本机文件或文件夹");
         else startQueue();
     }
     void selected(bool other, bool copyOnly = false) {
@@ -432,16 +596,16 @@ public:
         selection.clear();
         auto& from = other ? remote : local;
         auto& to = other ? local : remote;
-        if (atTop(from) || (!copyOnly && atTop(to))) { detail->setText("请先打开文件所在位置和目标目录"); return; }
+        if (atTop(from) || (!copyOnly && atTop(to))) { detail->setFullText("请先打开文件所在位置和目标目录"); return; }
         for (auto item : from.list->selectedItems()) {
             const auto name = item->data(0,Qt::UserRole+1).toString();
             queue.enqueue({join(from.path,name),join(to.path,name),root,!other,
                 item->data(0,Qt::UserRole).toBool(),item->data(0,Qt::UserRole+2).toLongLong()});
         }
-        if (queue.isEmpty()) detail->setText("请先选择文件或文件夹");
+        if (queue.isEmpty()) detail->setFullText("请先选择文件或文件夹");
         else if (copyOnly) {
             selection.swap(queue); selectionSequence = GetClipboardSequenceNumber();
-            detail->setText(QString("已选择 %1 项，在另一栏按 Ctrl+V 开始传输").arg(selection.size()));
+            detail->setFullText(QString("已选择 %1 项，在另一栏按 Ctrl+V 开始传输").arg(selection.size()));
         }
         else startQueue();
     }
@@ -453,7 +617,7 @@ public:
         auto to = displayPath(t.upload ? remote : local,t.dest);
         t.row = new QTreeWidgetItem(tasks,{QFileInfo(t.dest).fileName(),"等待中",
             t.folder || t.size<0 ? "--" : displaySize(t.size),from,to,""});
-        for (int i : {0,3,4}) t.row->setToolTip(i,t.row->text(i));
+        for (int i : {0,3,4}) t.row->setToolTip(i,Qt::convertFromPlainText(t.row->text(i)));
         auto cell = new QWidget;
         auto line = new QHBoxLayout(cell); line->setContentsMargins(0,0,0,0);
         auto remove = button(line,"取消",[this,row=t.row] {
@@ -515,7 +679,8 @@ public:
         item->setData(0,Qt::UserRole+2,length);
         item->setIcon(0,style()->standardIcon(disk ? QStyle::SP_DriveHDIcon : folder ? QStyle::SP_DirIcon : QStyle::SP_FileIcon));
         item->setCheckState(0,Qt::Unchecked);
-        for (int i=0;i<4;i++) item->setToolTip(i,item->text(i));
+        item->setToolTip(0, Qt::convertFromPlainText(item->text(0) + (modified ? "\n修改日期  " + item->text(1) : "")));
+        for (int i=1;i<4;i++) item->setToolTip(i,Qt::convertFromPlainText(item->text(i)));
     }
     QString displayPath(const Pane& pane, QString path) {
         if (path.isEmpty()) return "此电脑";
@@ -538,7 +703,7 @@ public:
             path = parentOf(path);
         }
         pane.title->setCurrentIndex(qMax(0,pane.title->findData(pane.path)));
-        pane.title->setToolTip(displayPath(pane,pane.path));
+        pane.title->setToolTip(Qt::convertFromPlainText(displayPath(pane,pane.path)));
         pane.up->setEnabled(!pane.path.isEmpty());
         pane.back->setEnabled(!pane.history.isEmpty());
         pane.create->setEnabled(!atTop(pane));
@@ -546,6 +711,7 @@ public:
     void refresh(bool other) {
         auto& pane = other ? remote : local;
         pane.list->clear(); pane.all->setChecked(false); updateButtons();
+        pane.list->setHint(other ? "正在读取远端目录…" : "此目录为空");
         if (atTop(pane)) pane.places.clear();
         if (other) {
             listId = uid();
@@ -556,7 +722,10 @@ public:
                 addItem(pane,place.key,true,0,place.disk ? 0 : QFileInfo(place.path).lastModified().toMSecsSinceEpoch(),place.title,place.disk);
         } else if (!enumerate(root,pane.path,[&](const QFileInfo& info) {
             addItem(pane,info.fileName(),info.isDir(),info.size(),info.lastModified().toMSecsSinceEpoch()); return true;
-        })) detail->setText("无法完整列出本地目录，单层最多 5000 项");
+        })) {
+            pane.list->setHint("无法读取目录，请刷新或返回上一级。");
+            detail->setFullText("无法完整列出本地目录，单层最多 5000 项");
+        }
         addressBar(pane);
     }
     void authorize() {
@@ -611,7 +780,7 @@ public:
         if (job && !sending) job->forget();
         if (notify && !currentId.isEmpty()) send({{"op","cancel"},{"id",currentId}});
         stopRows(reason);
-        queue.clear(); resetJob(); detail->setText(reason);
+        queue.clear(); resetJob(); detail->setFullText(reason);
         progress->setValue(0);
         if (!host && authorized) {
             browser->setEnabled(true);
@@ -621,21 +790,21 @@ public:
     void finish() {
         settle(current,"已完成");
         resetJob(); ++completed; progress->setValue(1000);
-        if (host) detail->setText(QString("已完成 %1 项").arg(completed));
+        if (host) detail->setFullText(QString("已完成 %1 项").arg(completed));
         else next();
     }
     void next() {
         if (stopped || !authorized) return;
         if (queue.isEmpty()) {
             browser->setEnabled(true);
-            detail->setText(QString("已完成 %1 项 · 同名文件自动重命名").arg(completed));
+            detail->setFullText(QString("已完成 %1 项 · 同名文件自动重命名").arg(completed));
             refresh(false); refresh(true); return;
         }
         current = queue.dequeue();
         track(current); current.row->setText(1,"准备中");
         currentId = uid(); cancel->setEnabled(true);
         const auto& t = current;
-        detail->setText("正在准备  " + t.dest);
+        detail->setFullText("正在准备  " + t.dest);
         if (!safePath(t.source) || !safePath(t.dest) || t.dest.isEmpty() || completed + queue.size() >= 10000) {
             fail("无效路径或批次超过 10000 项"); return;
         }
@@ -685,7 +854,7 @@ public:
         if (op == "ping") return authorized;
         if (!authorized) {
             if (host || op != "allow" || p["channel"] != QJsonValue(clipboardOnly ? "clipboard" : "files")) return false;
-            if (!clipboardOnly) remoteName->setText(p["computer"].toString("远程电脑").left(64));
+            if (!clipboardOnly) remoteName->setFullText(p["computer"].toString("远程电脑").left(64));
             activate(); return true;
         }
         if (clipboardOnly) return (op == "clip" || op == "piece") && receiveClip(p);
@@ -699,7 +868,8 @@ public:
         if (id.size() != 36 || QUuid(id).isNull()) return false;
         if (host && op == "list") return p["path"].isString() && safePath(path) && list(path,id);
         if (!host && id == listId && (op == "cancel" || op == "listed")) {
-            if (op == "cancel") detail->setText("无法完整读取远程目录，单层最多 5000 项");
+            remote.list->setHint(op == "cancel" ? "无法读取目录，请刷新或返回上一级。" : "此目录为空");
+            if (op == "cancel") detail->setFullText("无法完整读取远程目录，单层最多 5000 项");
             listId.clear(); addressBar(remote); updateButtons(); return true;
         }
         if (!host && op == "entries") {
@@ -791,7 +961,7 @@ public:
         progress->setValue(job->size ? int(job->offset * 1000 / job->size) : 0);
         if (current.row) current.row->setText(1,paused ? "已暂停" : checking ? "检查续传" :
             QString("%1% · %2/s").arg(progress->value()/10).arg(displaySize(rate)));
-        detail->setText(QString("%1 %2  ·  %3 / %4  ·  %5/s  ·  剩余 %6  ·  排队 %7")
+        detail->setFullText(QString("%1 %2  ·  %3 / %4  ·  %5/s  ·  剩余 %6  ·  排队 %7")
             .arg(paused ? "已暂停" : checking ? "检查续传进度" : sending ? "发送" : "接收",QFileInfo(current.dest).fileName(),
                  displaySize(job->offset),displaySize(job->size),displaySize(rate),
                  rate ? QString("%1 秒").arg((job->size-job->offset)/rate) : QString("计算中"))
@@ -948,12 +1118,12 @@ int runClient() {
         if (clipboard && window->stopped) { QApplication::quit(); return; }
         DWORD available = 0;
         if (WaitForSingleObject(parent,0) != WAIT_TIMEOUT || !PeekNamedPipe(input,nullptr,0,nullptr,&available,nullptr)) {
-            window->close(); QApplication::quit(); return;
+            window->halt("已结束共享"); window->close(); QApplication::quit(); return;
         }
         if (available) {
             char bytes[64]; DWORD count = 0;
             if (!ReadFile(input,bytes,qMin<DWORD>(available,64),&count,nullptr) || QByteArray(bytes,count).contains("close")) {
-                window->close(); QApplication::quit(); return;
+                window->halt("已结束共享"); window->close(); QApplication::quit(); return;
             }
             if (clipboard) return;
             window->showNormal(); window->raise(); window->activateWindow();

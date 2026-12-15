@@ -11,7 +11,10 @@ const assistPasswordDrafts = new WeakMap<object, AssistPasswordDraft>()
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Copy, ArrowRight, Eye, EyeOff } from 'lucide-vue-next'
+import SegmentedControl from '../components/SegmentedControl.vue'
+import PasswordField from '../components/PasswordField.vue'
+import ConnectionGraphic from '../components/ConnectionGraphic.vue'
+import { Copy, ArrowRight, Eye, EyeOff, MonitorDown, MonitorUp, ShieldCheck, ChevronRight, Network } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { formatLocalShare, localVpnAddressState } from '../local-share'
 import { useAppStore } from '../stores/app'
@@ -24,6 +27,10 @@ const app = useAppStore()
 const route = useRoute()
 const router = useRouter()
 const device = computed(() => app.snapshot.devices.find(d => d.id === route.query.device))
+const directions = [
+  { id: 'self', label: '让对方连接我', icon: MonitorDown },
+  { id: 'other', label: '连接对方电脑', icon: MonitorUp },
+]
 const mode = ref(route.query.mode === 'other' ? 'other' : 'self')
 const code = ref(device.value?.peerCode || '')
 const password = ref('')
@@ -60,6 +67,14 @@ const savedConnectionPassword = ref('')
 const showConnectionPassword = ref(false)
 const passwordsLoading = ref(false)
 const validation = ref('')
+const invalidField = ref('')
+function invalid(field: string, message: string) {
+  invalidField.value = field
+  validation.value = message
+  document.getElementById(field)?.focus()
+}
+watch([code, password, hostAddress], () => { invalidField.value = ''; validation.value = '' })
+watch(mode, () => { showConnectionPassword.value = false })
 const acceptingChange = ref<'starting' | 'stopping' | null>(null)
 const localAccessCode = computed(() => app.snapshot.account.authenticated ? app.snapshot.account.localCode : null)
 const localAddress = computed(() => app.snapshot.account.authenticated ? app.snapshot.account.localVpnAddress : null)
@@ -123,10 +138,10 @@ watch([() => app.snapshot.account.authenticated, () => app.snapshot.account.user
 async function connect() {
   validation.value = ''
   const cleanCode = code.value.replace(/\s/g, '')
-  if (!/^\d{4,32}$/.test(cleanCode)) { validation.value = '请输入 4–32 位数字访问码。'; return }
-  if (!password.value && !device.value?.credentialRef) { validation.value = '首次连接需要填写对方的连接密码。'; return }
+  if (!/^\d{4,32}$/.test(cleanCode)) return invalid('peerCode', '请输入 4–32 位数字访问码。')
+  if (!password.value && !device.value?.credentialRef) return invalid('peerPassword', '首次连接需要填写对方的连接密码。')
   const address = hostAddress.value.trim()
-  if (!address) { validation.value = '请输入对方的组网地址。'; return }
+  if (!address) return invalid('peerAddress', '请输入对方的组网地址。')
   await app.connect({ deviceId: device.value?.id, peerCode: cleanCode, password: password.value || undefined, address, app: 'Desktop', ...(route.query.viewing === '1' ? { viewing: true } : {}) })
   if (!app.error) password.value = ''
   if (app.error?.code === 'LOGIN_REQUIRED') await router.push('/login')
@@ -143,6 +158,7 @@ async function accepting(enabled: boolean) {
   if (enabled && connectionRevision === passwordDraft.connectionRevision) passwordDraft.connectionEdited = false
   if (enabled && webRevision === passwordDraft.webRevision) passwordDraft.webEdited = false
   app.apply(result)
+  if (result.preferences.acceptControl === enabled) app.tell(enabled ? '已开启本机接受控制。' : '已停止本机接受控制。')
   await readPasswords(true)
 }
 function editConnectionPassword(event: Event) {
@@ -178,88 +194,204 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeading title="开始协助" />
-  <AnnotationHostNotice v-if="mode === 'self'" />
-  <div class="inline-tabs assist-tabs">
-    <button :class="{ active: mode === 'self' }" @click="mode = 'self'">让对方连接我</button>
-    <button :class="{ active: mode === 'other' }" @click="mode = 'other'">连接对方电脑</button>
+  <PageHeading title="开始协助">
+    <SegmentedControl v-model="mode" label="协助方向" :options="directions" />
+  </PageHeading>
+
+  <div v-if="mode === 'self'" class="host-layout">
+    <section class="panel preparation">
+      <div class="host-summary">
+        <ConnectionGraphic :ready="sharingActive && app.snapshot.sunshine.ready" />
+        <div class="host-state">
+          <h2>本机接受控制</h2>
+          <div class="service-status" aria-label="本机服务状态" role="status">
+            <template v-if="acceptingChange">
+              <span class="spinner" aria-hidden="true" />{{ acceptingChange === 'starting' ? '正在开启本机接受控制…' : '正在停止本机接受控制…' }}
+            </template>
+            <template v-else>
+              <span class="status-label" :class="{ good: app.snapshot.account.serverRunning }">组网{{ app.snapshot.account.serverRunning ? '已开启' : '未开启' }}</span>
+              <span class="status-label" :class="{ good: app.snapshot.sunshine.ready }">Sunshine {{ app.snapshot.sunshine.ready ? '已就绪' : app.snapshot.sunshine.running ? '准备中' : '未启动' }}</span>
+            </template>
+          </div>
+        </div>
+        <ToggleSwitch :model-value="app.snapshot.preferences.acceptControl" label="启用本机接受控制"
+          :disabled="app.loading || !!acceptingChange || !native" @update:model-value="accepting" />
+      </div>
+      <div v-if="!app.snapshot.preferences.acceptControl" class="prepare-fields">
+        <div class="assist-passwords">
+          <div>
+            <label for="localAssistPassword" class="form-label">连接密码</label>
+            <input id="localAssistPassword" :value="localPassword" class="text-input" type="password"
+              autocomplete="new-password" placeholder="首次开启时设置" @input="editConnectionPassword" />
+          </div>
+          <div>
+            <label for="assistWebPassword" class="form-label">页面密码（可选）</label>
+            <input id="assistWebPassword" :value="webPassword" class="text-input" type="password" autocomplete="new-password"
+              minlength="6" maxlength="20" placeholder="6–20 位，留空复用" @input="editWebPassword" />
+          </div>
+        </div>
+        <p class="form-note">设置连接密码后，打开右上方的开关。页面密码只用于管理组网，不会分享给对方。</p>
+        <div v-if="!app.snapshot.account.authenticated" class="inline-confirm">
+          <span>登录皎月连后才能读取本机访问码。</span>
+          <button type="button" class="tiny-button" @click="router.push('/login')">登录皎月连<ArrowRight :size="14" /></button>
+        </div>
+        <FeedbackMessage v-if="app.snapshot.directAcceptance" kind="warning" message="当前已开启 IP 直连，切换前请先关闭直连。">
+          <template #action><button class="tiny-button" @click="router.push('/direct')">查看直连</button></template>
+        </FeedbackMessage>
+      </div>
+    </section>
+
+    <section class="panel share-panel">
+      <div class="panel-header-row">
+        <h2>分享给对方</h2>
+        <button type="button" class="primary" :disabled="!shareText" @click="copyAll">
+          <Copy :size="16" />全部复制
+        </button>
+      </div>
+      <dl class="share-details">
+        <div>
+          <dt>访问码</dt>
+          <dd>
+            <span :class="{ 'share-value': localAccessCode }" aria-label="本机访问码">{{ localAccessCode || (app.snapshot.account.authenticated ? '尚未读取' : '登录后读取访问码') }}</span>
+            <button type="button" class="plain-icon" aria-label="复制访问码" title="复制访问码" :disabled="!localAccessCode" @click="copyCode"><Copy :size="16" /></button>
+          </dd>
+        </div>
+        <div>
+          <dt>连接密码</dt>
+          <dd @focusout="!($event.currentTarget as HTMLElement).contains($event.relatedTarget as Node | null) && (showConnectionPassword = false)">
+            <template v-if="sharingActive">
+              <input :value="savedConnectionPassword" :type="showConnectionPassword ? 'text' : 'password'" class="share-password share-value"
+                aria-label="当前本机连接密码" readonly :placeholder="passwordsLoading ? '读取中…' : '尚未取得'" />
+              <button type="button" class="plain-icon" :aria-label="showConnectionPassword ? '隐藏当前连接密码' : '显示当前连接密码'"
+                :title="showConnectionPassword ? '隐藏当前连接密码' : '显示当前连接密码'"
+                :disabled="!savedConnectionPassword" @click="showConnectionPassword = !showConnectionPassword">
+                <EyeOff v-if="showConnectionPassword" :size="17" /><Eye v-else :size="17" />
+              </button>
+            </template>
+            <span v-else>开启后显示</span>
+          </dd>
+        </div>
+        <div>
+          <dt>组网地址</dt>
+          <dd><span :class="{ 'share-value': localAddress }" aria-label="本机组网地址">{{ localAddress || localAddressState }}</span></dd>
+        </div>
+      </dl>
+      <div class="panel-header-row">
+        <p class="setting-detail">仅分享给信任的人。首次连接需在本机确认四位 PIN。</p>
+        <button type="button" class="tiny-button" @click="router.push('/app/sunshine')">配对确认<ChevronRight :size="15" /></button>
+      </div>
+    </section>
+    <button class="sharing-access" @click="router.push({ path: '/settings', query: { section: 'general' } })">
+      <ShieldCheck :size="18" />共享权限
+      <span>剪贴板{{ app.snapshot.preferences.acceptClipboard ? '已开启' : '已关闭' }} · 文件传输{{ app.snapshot.preferences.acceptFileTransfer ? '已开启' : '已关闭' }}</span>
+      <ChevronRight :size="15" />
+    </button>
+    <AnnotationHostNotice />
   </div>
-  <section v-if="mode === 'self'" class="assist-card">
-    <div class="assist-toolbar">
-      <h2>本机接受控制</h2>
-      <ToggleSwitch :model-value="app.snapshot.preferences.acceptControl" label="启用本机接受控制" :disabled="app.loading || !!acceptingChange || !native" @update:model-value="accepting" />
-    </div>
-    <p v-if="acceptingChange" class="setting-detail" role="status"><span class="spinner" aria-hidden="true" />{{ acceptingChange === 'starting' ? '正在开启本机接受控制…' : '正在停止本机接受控制…' }}</p>
-    <div class="assist-status" aria-label="本机服务状态">
-      <span :class="{ good: app.snapshot.account.serverRunning }">组网{{ app.snapshot.account.serverRunning ? '已开启' : '未开启' }}</span>
-      <span :class="{ good: app.snapshot.sunshine.ready }">Sunshine {{ app.snapshot.sunshine.ready ? '已就绪' : app.snapshot.sunshine.running ? '准备中' : '未启动' }}</span>
-    </div>
-    <div v-if="!app.snapshot.preferences.acceptControl" class="assist-passwords">
-      <div>
-        <label for="localAssistPassword">连接密码</label>
-        <input id="localAssistPassword" :value="localPassword" class="text-input" type="password" autocomplete="new-password" placeholder="设置连接密码" @input="editConnectionPassword" />
+
+  <div v-else class="outgoing-layout">
+    <form class="panel assist-connect" @submit.prevent="connect" novalidate>
+      <h2>{{ route.query.viewing === '1' ? '观看对方桌面' : '输入对方的连接信息' }}</h2>
+      <FeedbackMessage v-if="route.query.viewing === '1'" message="本次将以观看模式连接，只能观看，无法操作对方。" />
+      <FeedbackMessage v-if="device?.credentialState === 'invalid' || app.snapshot.session.error?.reauthenticate" message="保存的连接授权已失效，请更新连接密码。" kind="warning" />
+      <label class="form-label" for="peerCode">对方访问码</label>
+      <input id="peerCode" v-model="code" class="text-input" inputmode="numeric" maxlength="40" required placeholder="4–32 位数字" autocomplete="off"
+        :aria-invalid="invalidField === 'peerCode'" :aria-describedby="invalidField === 'peerCode' ? 'connectError' : undefined" />
+      <label class="form-label" for="peerPassword">连接密码</label>
+      <PasswordField id="peerPassword" v-model="password" label="连接密码" :required="!device?.credentialRef" autocomplete="off" maxlength="1024"
+        :placeholder="device?.credentialRef ? '留空使用已保存的连接授权' : '对方的连接密码'"
+        :aria-invalid="invalidField === 'peerPassword'" :aria-describedby="invalidField === 'peerPassword' ? 'connectError' : undefined" />
+      <label class="form-label" for="peerAddress">对方组网地址</label>
+      <input id="peerAddress" v-model.trim="hostAddress" class="text-input" required maxlength="253" placeholder="填写对方分享的组网地址" autocomplete="off" spellcheck="false"
+        :aria-invalid="invalidField === 'peerAddress'" :aria-describedby="invalidField === 'peerAddress' ? 'connectError' : undefined" />
+      <FeedbackMessage id="connectError" :message="validation" kind="error" />
+      <div class="page-actions start">
+        <button class="primary" type="submit" :disabled="app.busy || app.loading">
+          <span v-if="app.connectionRequestPending" class="spinner" />
+          {{ app.connectionRequestPending ? '正在连接…' : route.query.viewing === '1' ? '连接并观看' : '连接对方电脑' }}
+          <ArrowRight v-if="!app.connectionRequestPending" :size="16" />
+        </button>
       </div>
-      <div>
-        <label for="assistWebPassword">页面密码（可选）</label>
-        <input id="assistWebPassword" :value="webPassword" class="text-input" type="password" autocomplete="new-password" minlength="6" maxlength="20" placeholder="6–20 位，留空复用" @input="editWebPassword" />
-      </div>
-    </div>
-    <div class="assist-info">
-      <div class="assist-info-row">
-        <span class="assist-label">访问码</span>
-        <span class="share-value" aria-label="本机访问码">{{ localAccessCode || '登录后读取访问码' }}</span>
-        <button type="button" class="tiny-button" :disabled="!localAccessCode" @click="copyCode">复制访问码</button>
-      </div>
-      <div class="assist-info-row">
-        <span class="assist-label">连接密码</span>
-        <template v-if="sharingActive">
-          <input :value="savedConnectionPassword" :type="showConnectionPassword ? 'text' : 'password'" class="text-input share-password" aria-label="当前本机连接密码" readonly :placeholder="passwordsLoading ? '读取中' : '尚未取得'" />
-          <button type="button" class="plain-icon share-reveal" :aria-label="showConnectionPassword ? '隐藏当前连接密码' : '显示当前连接密码'" :disabled="!savedConnectionPassword" @click="showConnectionPassword = !showConnectionPassword"><EyeOff v-if="showConnectionPassword" :size="17" /><Eye v-else :size="17" /></button>
-        </template>
-        <span v-else class="share-value">开启后显示</span>
-      </div>
-      <div class="assist-info-row">
-        <span class="assist-label">组网地址</span>
-        <span class="share-value" aria-label="本机组网地址">{{ localAddress || localAddressState }}</span>
-      </div>
-    </div>
-    <div class="assist-actions">
-      <button type="button" class="secondary icon-button" :disabled="!shareText" @click="copyAll"><Copy :size="15" />全部复制</button>
-      <button type="button" class="tiny-button" @click="router.push('/app/sunshine')">配对确认 →</button>
-    </div>
-  </section>
-  <form v-else class="setup-form assist-connect" @submit.prevent="connect">
-    <FeedbackMessage v-if="route.query.viewing === '1'" message="本次将以观看模式连接，只能观看，无法操作对方。" />
-    <FeedbackMessage v-if="device?.credentialState === 'invalid' || app.snapshot.session.error?.reauthenticate" message="保存的连接授权已失效，请更新连接密码。" kind="warning" />
-    <label class="form-label" for="peerCode">对方访问码</label>
-    <input id="peerCode" v-model="code" class="text-input" inputmode="numeric" maxlength="40" required placeholder="请输入对方访问码" autocomplete="off" />
-    <label class="form-label" for="peerPassword">连接密码</label>
-    <input id="peerPassword" v-model="password" class="text-input" type="password" :required="!device?.credentialRef" autocomplete="off" placeholder="对方的连接密码" maxlength="1024" />
-    <label class="form-label" for="peerAddress">对方组网地址</label>
-    <input id="peerAddress" v-model.trim="hostAddress" class="text-input" required maxlength="253" placeholder="填写对方分享的组网地址" autocomplete="off" spellcheck="false" />
-    <FeedbackMessage :message="validation" kind="error" />
-    <div class="page-actions start"><button class="primary icon-button" type="submit" :disabled="app.busy || app.loading">连接对方电脑<ArrowRight :size="17" /></button></div>
-  </form>
+    </form>
+    <aside class="outgoing-help">
+      <ConnectionGraphic outgoing />
+      <h2>在哪里找连接信息？</h2>
+      <p>请对方在「让对方连接我」中开启接受控制，再点击「全部复制」发给你。</p>
+      <p>首次连接时，将本机显示的四位 PIN 告知对方，由对方确认接入。</p>
+      <button class="tiny-button" @click="router.push('/direct')"><Network :size="16" />使用 IP 直连<ChevronRight :size="14" /></button>
+    </aside>
+  </div>
 </template>
 
 <style scoped>
-.assist-tabs { margin: 12px 0 16px; }
-.assist-tabs button { padding: 8px 0; }
-.assist-card { max-width: 570px; padding: 16px 18px; border: 1px solid #dde6ee; border-radius: 8px; background: #fff; }
-.assist-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.assist-toolbar h2 { margin: 0; font-size: 15px; font-weight: 600; color: #405667; }
-.assist-status { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0; font-size: 12px; color: #8292a0; }
-.assist-status .good { color: #279968; }
-.assist-passwords { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 0 12px; }
-.assist-passwords label { display: block; margin-bottom: 6px; font-size: 12px; color: #61788b; }
-.assist-passwords .text-input { width: 100%; }
-.assist-info { padding-top: 6px; border-top: 1px solid #e8edf1; }
-.assist-info-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 38px; font-size: 13px; }
-.assist-label { color: #718797; font-size: 12px; }
-.share-value { color: #496781; font-family: Consolas, 'Cascadia Mono', monospace; overflow-wrap: anywhere; user-select: text; }
-.share-password { width: 100%; height: 30px; font-family: Consolas, 'Cascadia Mono', monospace; }
-.share-reveal { display: inline-flex; align-items: center; padding: 5px; }
-.assist-actions { display: flex; align-items: center; gap: 14px; padding-top: 12px; }
-.assist-actions .secondary { padding: 7px 12px; }
-.assist-connect { margin-top: 12px; }
+.host-layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
+.preparation { padding: 0; }
+.host-summary {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 3cqw, 28px);
+  padding: var(--space-5) var(--panel-padding);
+  background: var(--accent-soft);
+  border-radius: var(--radius-lg);
+}
+.host-summary:has(+ .prepare-fields) { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.host-state { flex: 1; min-width: 0; }
+.host-state h2 { font-size: 18px; }
+.service-status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; margin-top: 7px; font-size: var(--small); color: var(--muted); }
+.prepare-fields { padding: 0 var(--panel-padding) var(--space-5); }
+.assist-passwords { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.share-panel { padding-block: 18px 12px; }
+.share-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: var(--space-5) 12px;
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--divider);
+}
+.share-details > div { min-width: 0; padding-inline: var(--panel-padding); }
+.share-details > div:first-child { padding-left: 0; }
+.share-details > div:last-child { padding-right: 0; }
+.share-details > div + div { border-left: 1px solid var(--line); }
+dt { font-size: var(--small); color: var(--muted); }
+dd { display: flex; align-items: center; min-height: var(--control-sm); gap: 6px; margin: 4px 0 0; color: var(--text); overflow-wrap: anywhere; }
+.share-value { color: var(--ink); font: 600 clamp(16px, 2.2cqw, 20px)/1.35 var(--mono); user-select: text; }
+.share-password { min-width: 0; background: transparent; width: 100%; border: 0; padding: 0; }
+.sharing-access {
+  display: flex; gap: 9px; align-items: center; flex-wrap: wrap; font-size: var(--small);
+  padding: 9px 12px; justify-self: start; color: var(--text); border-radius: var(--radius);
+}
+.sharing-access span { color: var(--muted); }
+.sharing-access:hover { background: var(--hover); color: var(--accent); }
+.outgoing-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 6cqw; }
+.assist-connect .primary { min-width: 148px; min-height: var(--control-lg); }
+.outgoing-help { padding: var(--panel-padding) var(--panel-padding) 0 0; }
+.outgoing-help h2 { margin: 22px 0 12px; }
+.outgoing-help p { margin-bottom: 12px; font-size: var(--body); line-height: 1.8; color: var(--muted); }
+.outgoing-help button { margin-left: -7px; }
+@container content (max-width: 640px) {
+  .share-details { grid-template-columns: 1fr; margin-block: 10px; padding-bottom: 10px; }
+  .share-details > div { display: grid; align-items: center; grid-template-columns: 90px minmax(0, 1fr); padding-inline: 0; }
+  .share-details > div + div { border: 0; }
+  dd { justify-content: space-between; }
+  .outgoing-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .outgoing-help { padding: var(--panel-padding); }
+  .outgoing-help h2 { margin-top: 0; }
+  .outgoing-help .connection-graphic { display: none; }
+}
+@container content (max-width: 490px) {
+  .host-summary .connection-graphic { display: none; }
+  .assist-passwords { grid-template-columns: 1fr; gap: 0; }
+}
+@media (max-height: 480px) {
+  .host-summary { padding-block: 10px; }
+  .assist-connect {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center; padding-block: 14px; gap: 10px 16px;
+  }
+  .assist-connect :is(h2, .inline-message, .page-actions) { grid-column: 1 / -1; margin: 0; }
+  .assist-connect .form-label { margin: 0; }
+  .assist-connect .page-actions { justify-content: flex-end; }
+  .assist-connect .primary { min-height: var(--control); }
+  .host-summary .connection-graphic { width: 98px; }
+}
 </style>

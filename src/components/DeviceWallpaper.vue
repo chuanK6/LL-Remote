@@ -15,3 +15,7 @@ watch(() => props.path, async (path, _, onCleanup) => {
 }, { immediate: true })
 </script>
 <template><img :src="source" class="cover-art" alt="" draggable="false" @error="source = wallpaper" /></template>
+
+<style scoped>
+.cover-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+</style>

@@ -6,7 +6,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Check, FolderSync, Image as ImageIcon, MonitorOff, RefreshCw } from 'lucide-vue-next'
 import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, Shield, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
-import { normalizeError } from '../domain'
+import { normalizeError, stageLabel } from '../domain'
 import { defaultStream, emptySession, type PrivacyMode, type SessionPatch, type SessionSnapshot, type WindowAspect, type WindowMode, type MouseMode } from '../types'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import StreamQuality from '../components/StreamQuality.vue'
@@ -29,6 +29,7 @@ type Page = typeof menu[number]
 const page = ref<Page['id'] | null>(null)
 const menuButtons = ref<HTMLElement>()
 const backButton = ref<HTMLButtonElement>()
+const panelBody = ref<HTMLElement>()
 const pageTitle = computed(() => menu.find(item => item.id === page.value)?.label)
 const windowModes: Record<WindowMode, string> = { windowed: '窗口', fullscreen: '全屏', borderless: '无边框' }
 const windowAspects: Record<WindowAspect, string> = { stream: '跟随串流', '16:9': '16:9', '16:10': '16:10', '4:3': '4:3', '21:9': '21:9' }
@@ -56,6 +57,22 @@ function stepWallpaper(direction: number, focus = false) {
   privacyWallpaper.value = (privacyWallpaper.value - 1 + direction + 13) % 13 + 1
   if (focus) void nextTick(() => document.querySelector<HTMLButtonElement>('.wallpaper-choice[aria-pressed="true"]')?.focus())
 }
+const sessionInfo = computed(() => {
+  const data = session.value
+  const prefs = data.preferences
+  const rows = [
+    { name: '设备', value: data.deviceName || '—' },
+    { name: '连接状态', value: stageLabel(data.stage) },
+    { name: '应用', value: data.app || '—' },
+  ]
+  if (data.stage === 'streaming') rows.push({ name: '操作模式', value: data.viewing ? '仅观看' : '远程控制' })
+  if (prefs) rows.push(
+    { name: '画面', value: prefs.width + ' × ' + prefs.height + ' · ' + prefs.fps + ' FPS' },
+    { name: '设定码率', value: prefs.bitrateKbps / 1000 + ' Mbps' },
+    { name: '窗口模式', value: windowModes[prefs.windowMode] },
+  )
+  return rows
+})
 const controlsDisabled = computed(() => !session.value.id || session.value.stage !== 'streaming'
   || !session.value.preferences || applying.value || disconnecting.value)
 const qualityChanged = computed(() => {
@@ -82,6 +99,7 @@ async function layout(open: boolean) {
     if (native) performanceEnabled.value = await invoke<boolean>('layout_session_controls', { expanded: open })
     expanded.value = open
     page.value = null
+    if (open) void nextTick(() => menuButtons.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true }))
   } catch (caught) {
     error.value = normalizeError(caught).message
   } finally {
@@ -92,11 +110,25 @@ async function layout(open: boolean) {
     }
   }
 }
+function moveMenu(event: KeyboardEvent) {
+  const buttons = Array.from(menuButtons.value?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
+  const index = buttons.indexOf(event.target as HTMLButtonElement)
+  if (index < 0) return
+  const keyIndex: Record<string, number> = {
+    ArrowDown: (index + 1) % buttons.length, ArrowUp: (index + buttons.length - 1) % buttons.length,
+    Home: 0, End: buttons.length - 1,
+  }
+  const target = keyIndex[event.key]
+  if (target === undefined) return
+  event.preventDefault()
+  buttons[target]?.focus()
+}
 function openPage(next: Page['id']) {
   const preferences = session.value.preferences
   if (next === 'quality' && preferences) qualityDraft.value = { ...preferences }
   if (next === 'sound' && preferences) volume.value = preferences.volume
   error.value = ''
+  if (panelBody.value) panelBody.value.scrollTop = 0
   if (next === 'sharing') {
     if (session.value.viewing) error.value = '请先关闭观看模式。'
     else if (!session.value.sharing?.available) error.value = session.value.sharing?.error || '文件传输尚未就绪，请检查两端版本和被控端的通用设置。'
@@ -119,7 +151,9 @@ function showMenu() {
   error.value = ''
   void nextTick(() => menuButtons.value?.querySelector<HTMLElement>(`[data-page="${previous}"]`)?.focus())
 }
-function escape() {
+function escape(event: KeyboardEvent) {
+  if (!expanded.value || event.key !== 'Escape' || event.isComposing || event.repeat || event.defaultPrevented) return
+  event.preventDefault()
   if (page.value) showMenu()
   else void layout(false)
 }
@@ -191,10 +225,11 @@ function apply(patch: SessionPatch) {
 function setPrivacyEnabled(enabled: boolean) {
   return apply({ kind: 'privacyScreen', mode: enabled ? privacyMode.value : 'disabled', wallpaper: privacyWallpaper.value })
 }
-function applyQuality() {
+async function applyQuality() {
   if (!qualityChanged.value) return
   const { width, height, fps, bitrateKbps } = qualityDraft.value
-  return apply({ kind: 'quality', width, height, fps, bitrateKbps })
+  await apply({ kind: 'quality', width, height, fps, bitrateKbps })
+  if (page.value === 'quality' && document.activeElement === document.body) backButton.value?.focus()
 }
 function changeWindowAspect(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -228,6 +263,8 @@ async function changeAudio(muted: boolean) {
 }
 onMounted(async () => {
   document.documentElement.classList.add('session-window')
+  // A just-applied control may be disabled, returning focus to the document.
+  globalThis.addEventListener('keydown', escape)
   if (!native) return
   session.value = await bridge.session()
   stopListening = await bridge.listenSession(value => { session.value = value })
@@ -239,10 +276,10 @@ onMounted(async () => {
     if (!applying.value && !disconnecting.value) session.value = await bridge.session().catch(() => session.value)
   }, 1000)
 })
-onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusListener?.(); stopDismissListener?.() })
+onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clearInterval(polling); stopListening?.(); stopFocusListener?.(); stopDismissListener?.() })
 </script>
 <template>
-  <div class="session-surface" @pointerdown.self="layout(false)" @keydown.esc.prevent="escape">
+  <div class="session-surface" @pointerdown.self="layout(false)">
     <button v-if="!expanded" class="session-ball" :data-edge="dragging ? undefined : dockedEdge" aria-label="打开会话悬浮球设置"
       :title="error || '会话设置'" :disabled="layingOut"
       @click="openPanel" @pointerdown="startDrag" @pointermove="drag"
@@ -253,13 +290,13 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
         <h2 :title="pageTitle || session.deviceName || undefined">{{ pageTitle || session.deviceName || '远控设置' }}</h2>
         <button class="header-button" aria-label="收起悬浮面板" @click="layout(false)"><X :size="16" /></button>
       </header>
-      <div class="panel-body">
+      <div ref="panelBody" class="panel-body" :aria-busy="applying || disconnecting">
         <FeedbackMessage :message="error" kind="error" />
-        <nav v-if="!page" ref="menuButtons" class="menu-list" aria-label="远控设置菜单">
+        <nav v-if="!page" ref="menuButtons" class="menu-list" aria-label="远控设置菜单" @keydown="moveMenu">
           <button v-for="item in menu" :key="item.id" type="button" class="menu-row" :data-page="item.id"
-            :disabled="item.id === 'quality' && !session.preferences" @click="openPage(item.id)">
+            :disabled="(item.id === 'quality' && !session.preferences) || (item.id === 'sharing' && applying)" @click="openPage(item.id)">
             <component :is="item.icon" class="row-icon" :size="17" aria-hidden="true" />
-            <span>{{ item.label }}</span>
+            <span>{{ item.id === 'sharing' && applying ? '正在打开文件传输…' : item.label }}</span>
             <ChevronRight v-if="item.id !== 'sharing'" class="row-arrow" :size="15" aria-hidden="true" />
           </button>
           <div class="exit-group">
@@ -275,6 +312,15 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
           <button type="button" class="primary apply-quality" :disabled="controlsDisabled || !qualityChanged" @click="applyQuality">
             {{ applying ? '正在应用…' : '应用' }}
           </button>
+        </section>
+        <section v-else-if="page === 'more'" class="settings-page session-details">
+          <h3>本次会话</h3>
+          <dl>
+            <div v-for="row in sessionInfo" :key="row.name">
+              <dt>{{ row.name }}</dt><dd :title="row.value">{{ row.value }}</dd>
+            </div>
+          </dl>
+          <p v-if="!session.preferences" class="panel-hint">连接后可查看画质和窗口设置。</p>
         </section>
         <section v-else-if="page === 'window'" class="settings-page" aria-label="窗口设置">
           <h3>窗口模式</h3>
@@ -379,6 +425,7 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
             <Pencil class="row-icon" :size="17" aria-hidden="true" />标注
             <ChevronRight class="row-arrow" :size="15" aria-hidden="true" />
           </button>
+          <p class="panel-hint">{{ session.viewing ? '仅观看实时画面，无法操作对方电脑。' : '开启观看模式后可使用标注，关闭时清空笔迹。' }}</p>
         </section>
       </div>
     </section>
@@ -394,7 +441,7 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
   overflow: hidden;
   border: 0;
   border-radius: 0;
-  color: #292929cf;
+  color: var(--ink);
   background: transparent;
   box-shadow: none;
   font-size: 9px;
@@ -422,22 +469,22 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
   flex-direction: column;
   padding: 6px;
   overflow: hidden;
-  border: 1px solid #f5faffb8;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #f3f7fce8;
+  background: var(--surface);
   box-shadow: 0 2px 8px #14294140;
-  color: #203147;
-  font-size: 14px;
+  color: var(--ink);
+  font-size: var(--body);
 }
 .panel-header {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  min-height: 34px;
+  min-height: 36px;
   padding: 0 5px;
   margin-bottom: 4px;
-  border-bottom: 1px solid #839ab32b;
+  border-bottom: 1px solid var(--divider);
 }
 .panel-header h2 {
   flex: 1;
@@ -446,7 +493,7 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--body);
   font-weight: 600;
 }
 .header-button {
@@ -457,75 +504,91 @@ onBeforeUnmount(() => { clearInterval(polling); stopListening?.(); stopFocusList
   height: 27px;
   padding: 0;
   border-radius: 6px;
-  color: #42546c;
+  color: var(--text);
 }
-.panel-body { min-height: 0; overflow: auto; scrollbar-width: none; }
-.panel-body :deep(.inline-message) { margin: 4px 5px; padding: 6px 8px; font-size: 12px; }
+.panel-body { min-height: 0; scroll-padding-block: 4px; overflow: auto; scrollbar-width: none; }
+.panel-body :deep(.inline-message) { position: sticky; top: 0; z-index: 1; max-height: 110px; overflow: auto; margin: 4px 5px; padding: 6px 8px; font-size: var(--caption); }
 .menu-list { display: grid; gap: 2px; }
 .menu-row {
   display: flex;
   align-items: center;
   gap: 11px;
   width: 100%;
-  min-height: 38px;
+  min-height: 39px;
   padding: 0 10px;
   border-radius: 7px;
   color: inherit;
-  font-size: 14px;
+  font-size: var(--body);
   text-align: left;
 }
-.menu-row:hover:enabled, .header-button:hover { background: #bfd2e54f; }
-.menu-row:focus-visible, .header-button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.menu-row:hover:enabled, .header-button:hover { background: var(--hover); }
+.menu-row:focus-visible, .header-button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .row-icon, .row-arrow { flex-shrink: 0; }
-.row-arrow { margin-left: auto; color: #54667f; }
-.exit-group { margin-top: 3px; padding-top: 4px; border-top: 1px solid #839ab32b; }
-.exit-row { color: #b23836; }
-.exit-row:hover:enabled { background: #efb6b24d; }
+.row-arrow { margin-left: auto; color: var(--quiet); }
+.menu-row:disabled { color: var(--disabled); }
+.menu-row:enabled:hover { color: var(--accent); }
+.exit-group { margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--divider); }
+.exit-row { color: var(--danger); }
+.exit-row:hover:enabled { color: var(--danger-hover); background: var(--danger-soft); }
 .settings-page { padding: 5px 9px 10px; }
-.settings-page h3 { margin: 7px 0; font-size: 13px; font-weight: 600; }
-.settings-page .segments button { min-height: 33px; }
+.settings-page h3 { margin: 7px 0; font-size: var(--small); font-weight: 600; }
+.segments { display: flex; gap: 3px; padding: 3px; border-radius: var(--radius); background: var(--hover); }
+.segments button { flex: 1; min-height: 33px; color: var(--muted); font-size: var(--small); border-radius: var(--radius-sm); }
+.segments button:enabled:hover { background: var(--pressed); color: var(--ink); }
+.segments button.active { background: var(--surface); color: var(--accent); font-weight: var(--strong); }
+.segments button:disabled { color: var(--disabled); }
+.session-details dl { margin: 4px 0; }
+.session-details dl div {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border-bottom: 1px solid var(--divider); padding: 10px 0; font-size: var(--small);
+}
+.session-details dt { flex: none; color: var(--muted); }
+.session-details dd {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  text-align: right; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
 .setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 9px;
   min-height: 45px;
-  border-bottom: 1px solid #839ab32b;
-  font-size: 13px;
+  padding-block: 7px;
+  font-size: var(--small);
 }
-.setting-row select { width: 116px; min-width: 0; height: 31px; font-size: 12px; }
+.setting-row select { width: 116px; min-width: 0; height: 31px; font-size: var(--caption); }
 .volume-row input { flex: 1; min-width: 0; margin: 0; }
 .volume-row span { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
-.panel-hint { margin: 8px 0; color: #5b6d84; font-size: 12px; line-height: 1.55; }
+.panel-hint { margin: 8px 0; color: var(--muted); font-size: var(--caption); line-height: 1.55; }
 .apply-quality { width: 100%; min-height: 35px; margin-top: 4px; padding: 5px 8px; }
 .annotation-entry { margin-top: 5px; }
-.annotation-entry:disabled { color: #69798d; }
+.annotation-entry:disabled { color: var(--muted); }
 .privacy-page { display: grid; gap: 8px; padding: 3px 7px 5px; }
 .privacy-heading, .privacy-caption, .privacy-message { display: flex; align-items: center; gap: 9px; }
 .privacy-heading { min-height: 29px; }
 .privacy-heading strong { font-size: 15px; }
-.privacy-status, .privacy-caption { color: #526780; font-size: 12px; }
+.privacy-status, .privacy-caption { color: var(--muted); font-size: var(--caption); }
 .privacy-status { margin-left: auto; }
-.privacy-status.live { color: #137554; }
+.privacy-status.live { color: var(--positive); }
 .privacy-caption { justify-content: space-between; font-variant-numeric: tabular-nums; min-height: 25px; }
-.privacy-modes { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; gap: 3px; background: #e0e8f2; border-radius: 8px; }
+.privacy-modes { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; gap: 3px; background: var(--hover); border-radius: 8px; }
 .privacy-modes button, .wallpaper-grid button, .privacy-message button {
   display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 5px;
-  padding: 0; min-width: 0; color: #43556d; font-size: 13px;
+  padding: 0; min-width: 0; color: var(--text); font-size: var(--small);
 }
 .privacy-modes button { height: 30px; }
-.privacy-modes button[aria-pressed=true] { color: #155ec9; background: white; box-shadow: 0 1px 4px #26436324; font-weight: 600; }
-.privacy-preview { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #e3ebf4; border-radius: 7px; display: block; }
+.privacy-modes button[aria-pressed=true] { color: var(--accent); background: white; box-shadow: 0 1px 4px #26436324; font-weight: 600; }
+.privacy-preview { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--hover); border-radius: 7px; display: block; }
 .wallpaper-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.wallpaper-grid button { aspect-ratio: 16 / 9; position: relative; background: #e1eaf5; border: 0; }
+.wallpaper-grid button { aspect-ratio: 16 / 9; position: relative; background: var(--hover); border: 0; }
 .wallpaper-grid img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
-.wallpaper-choice[aria-pressed=true] { outline: 2px solid #1868e3; outline-offset: 1px; }
-.wallpaper-choice svg { position: absolute; right: 1px; bottom: 1px; color: white; background: #1868e3; border-radius: 50%; padding: 1px; }
-.wallpaper-grid button:hover, .privacy-modes button:hover { box-shadow: 0 0 0 2px #84b5ff; }
-.privacy-page button:focus-visible { outline: 2px solid #174e9b; outline-offset: 1px; }
-.privacy-standby { min-height: 242px; display: grid; justify-items: center; align-content: center; gap: 10px; color: #48617f; }
-.privacy-standby span { font-size: 12px; }
-.privacy-message { color: #84501c; line-height: 1.45; font-size: 12px; overflow-wrap: anywhere; }
-.privacy-message button { flex: none; width: 30px; height: 30px; background: #e1eaf5; color: #155ec9; }
-.privacy-apply { min-height: 32px; font-size: 13px; padding: 4px; }
+.wallpaper-choice[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wallpaper-choice svg { position: absolute; right: 1px; bottom: 1px; color: white; background: var(--accent); border-radius: 50%; padding: 1px; }
+.wallpaper-grid button:hover, .privacy-modes button:hover { box-shadow: 0 0 0 2px var(--accent-border); }
+.privacy-page button:focus-visible { outline: 2px solid var(--accent-pressed); outline-offset: 1px; }
+.privacy-standby { min-height: 242px; display: grid; justify-items: center; align-content: center; gap: 10px; color: var(--muted); }
+.privacy-standby span { font-size: var(--caption); }
+.privacy-message { color: var(--warning); line-height: 1.45; font-size: var(--caption); overflow-wrap: anywhere; }
+.privacy-message button { flex: none; width: 30px; height: 30px; background: var(--hover); color: var(--accent); }
+.privacy-apply { min-height: 32px; font-size: var(--small); padding: 4px; }
 </style>

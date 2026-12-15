@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-15",
+  "version": "0.1.22",
+  "tag": "v0.1.22",
+  "candidate": "v11",
+  "scope": "按 0.1.22 版本号重新构建主程序，复用 v11 内核和配套源码。连接协议、默认共享权限及配置格式不变。",
+  "candidateChecks": [
+    "0.1.21-ui-v11.json",
+    "0.1.21-ui-v11-delivery.json"
+  ],
+  "releaseChecks": {
+    "tauriReleaseBuild": "passed",
+    "vueTscAndViteBuild": "passed",
+    "unitPassed": 70,
+    "playwrightPassed": 46,
+    "edgeVersion": "159.0.4402.55",
+    "edgeProductionPreviewScreenshots": 105,
+    "horizontalOverflow": 0,
+    "offscreenControls": 0,
+    "consoleWarningsOrErrors": 0
+  },
+  "limits": "WebView2 独立宿主截图与 Qt 离屏回归见 v11 记录。本次未实测管理员主程序、真实双机远控、多屏焦点或断线续传。",
+  "sha256": {
+    "LLRemote.exe": "8934b60291232b19073789e2fdebd9c8c6076cfc16ca00578030399720a1c511",
+    "engines/Moonlight/Moonlight.exe": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+    "notices/sources/Moonlight-v6.2.0-LLRemote.zip": "0c826611f11803e54bd42fff749316016ca13cafde7b0b0bdd5ad45bdf604702"
+  },
+  "allEngineFilesIdenticalToV11": true,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false,
+  "archive": "LLRemote-Portable-x64-0.1.22.zip",
+  "checkedNativeBinaries": 142,
+  "bundledWebView2Binaries": 0,
+  "webview2Delivery": "system-evergreen",
+  "nestedQtPluginsChecked": true,
+  "pinnedComponentHashesMatch": true,
+  "resourceFilesCompared": 1604,
+  "nsisBundleMarkerAccepted": false,
+  "missingDependencies": 0,
+  "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+}

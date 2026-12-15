@@ -53,7 +53,7 @@ foreach ($taskDirectory in @('engines','notices','component-tools')) {
 }
 $taskPackageDocs = Join-Path $taskStage 'docs'
 New-Item -ItemType Directory -Path $taskPackageDocs -Force | Out-Null
-foreach ($taskDocName in @('开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','虚拟显示器集成评估.md','隐私屏保护方案.md','UAC安全桌面.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
+foreach ($taskDocName in @('UI体验升级.md','开发与验收记录.md','虚拟网卡创建故障排查.md','连接流程与组网地址.md','观看模式与标注方案.md','虚拟显示器集成评估.md','隐私屏保护方案.md','UAC安全桌面.md','项目总结.md','AI接手指南.md','版本演进记录.md','Git上传清单.md','Git上传文件列表.txt')) {
     Copy-Item -LiteralPath (Join-Path (Join-Path $taskWorkspace 'docs') $taskDocName) -Destination $taskPackageDocs -Force
 }
 $taskReleaseNotes = Join-Path $taskWorkspace ('docs\releases\' + $taskVersion + '.md')
@@ -62,10 +62,18 @@ if (Test-Path -LiteralPath $taskReleaseNotes) {
     New-Item -ItemType Directory -Path $taskReleaseNotesTarget -Force | Out-Null
     Copy-Item -LiteralPath $taskReleaseNotes -Destination $taskReleaseNotesTarget -Force
 }
+$taskReleaseImage = Join-Path $taskWorkspace ('docs\releases\' + $taskVersion + '-assist.png')
+if ((Test-Path -LiteralPath $taskReleaseNotes) -and (Test-Path -LiteralPath $taskReleaseImage)) {
+    Copy-Item -LiteralPath $taskReleaseImage -Destination $taskReleaseNotesTarget -Force
+}
 $taskValidationSource = Join-Path $taskWorkspace ('docs\validation\' + $taskVersion + '.json')
 if (Test-Path -LiteralPath $taskValidationSource) { New-Item -ItemType Directory -Path (Join-Path $taskPackageDocs 'validation') -Force | Out-Null; Copy-Item -LiteralPath $taskValidationSource -Destination (Join-Path $taskPackageDocs 'validation') -Force }
 $taskValidationDirectory = Join-Path $taskWorkspace 'docs\validation'
-foreach ($taskSupplementalValidation in Get-ChildItem -LiteralPath $taskValidationDirectory -File -Filter ($taskVersion + '-*.json')) {
+$taskValidationFiles = @(Get-ChildItem -LiteralPath $taskValidationDirectory -File -Filter ($taskVersion + '-*.json'))
+if ($taskVersion -eq '0.1.22') {
+    $taskValidationFiles += Get-ChildItem -LiteralPath $taskValidationDirectory -File -Filter '0.1.21-ui-v11*.json'
+}
+foreach ($taskSupplementalValidation in $taskValidationFiles) {
     $taskValidationTarget = Join-Path $taskPackageDocs 'validation'
     New-Item -ItemType Directory -Path $taskValidationTarget -Force | Out-Null
     Copy-Item -LiteralPath $taskSupplementalValidation.FullName -Destination $taskValidationTarget -Force

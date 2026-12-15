@@ -52,10 +52,32 @@ assert(waitFor([&]{return explorer.authorized && explorer.listId.isEmpty();}));
 assert(!receiver->isVisible() && !explorer.remote.places.isEmpty());
 assert(explorer.remote.places.size()==explorer.local.places.size());
 if (qEnvironmentVariableIsSet("LL_TEST_PREVIEW")) {
+    for (auto* title : explorer.findChildren<QLabel*>("heading")) {
+        auto* name = static_cast<ElidedLabel*>(title);
+        name->setFullText(name==explorer.remoteName ? "设计工作站" : "我的电脑");
+    }
+    // Screenshots use neutral display labels, without host-specific drive names or dates.
+    for (auto* pane : {&explorer.local,&explorer.remote}) {
+        pane->list->clear();
+        explorer.addItem(*pane,"Desktop",true,0,0,"桌面");
+        explorer.addItem(*pane,"Documents",true,0,0,"我的文档");
+        explorer.addItem(*pane,"Pictures",true,0,0,"图片");
+        explorer.addItem(*pane,"Downloads",true,0,0,"下载");
+    }
     explorer.resize(1200,740);
     explorer.show();
     QCoreApplication::processEvents();
+    assert(!explorer.local.list->isColumnHidden(1));
     assert(explorer.grab().save("transfer-preview.png"));
+    explorer.remoteName->setFullText(QString("很长的远端电脑名称").repeated(7));
+    explorer.addItem(explorer.local,QString("设计方案 & 说明 - ").repeated(8)+"2026.pdf",false,3456700);
+    explorer.local.list->scrollToBottom();
+    explorer.resize(850,500);
+    QCoreApplication::processEvents();
+    assert(explorer.size()==QSize(850,500));
+    assert(explorer.remoteName->text().contains(QChar(0x2026)));
+    assert(explorer.local.list->isColumnHidden(1) && explorer.local.list->columnWidth(0)>=180);
+    assert(explorer.grab().save("transfer-narrow.png"));
     explorer.hide();
 }
 assert(!explorer.remote.create->isEnabled());
@@ -78,8 +100,14 @@ sender->root = here;
 connectShare(data,owner);
 assert(waitFor([&]{return sender->authorized && sender->listId.isEmpty();}));
 assert(sender->local.list->topLevelItemCount()==1);
-sender->local.list->topLevelItem(0)->setSelected(true);
 sender->show(); sender->activateWindow();
+sender->local.list->setCurrentItem(sender->local.list->topLevelItem(0));
+QKeyEvent enterFolder(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+QApplication::sendEvent(sender->local.list,&enterFolder);
+assert(sender->local.path=="目录");
+sender->local.back->click();
+assert(sender->local.path.isEmpty());
+sender->local.list->topLevelItem(0)->setSelected(true);
 sender->selected(false,true);
 assert(!sender->busy() && sender->selection.size()==1);
 sender->remote.list->setFocus();
@@ -103,7 +131,28 @@ sender->copyReceived->click();
 assert(QApplication::clipboard()->mimeData()->urls().first().toLocalFile()==sender->lastReceived);
 sender->enqueue({"目录/测试.bin","取消.bin",here,true,false});
 assert(waitFor([&]{return receiver->job && receiver->job->offset>0;}));
+sender->pause->click();
+assert(waitFor([&]{return receiver->paused;}));
+auto answer = [&](QMessageBox::ButtonRole choice) {
+    assert(sender->confirmation && sender->confirmation->isVisible());
+    assert(sender->confirmation->buttonRole(sender->confirmation->defaultButton())==QMessageBox::RejectRole);
+    assert(sender->confirmation->escapeButton()==sender->confirmation->defaultButton());
+    for (auto button : sender->confirmation->buttons()) {
+        if (sender->confirmation->buttonRole(button)!=choice) continue;
+        button->click();
+        assert(!sender->confirmation);
+        return;
+    }
+    assert(false);
+};
+assert(!sender->close());
+answer(QMessageBox::RejectRole);
+assert(sender->isVisible() && !sender->stopped && sender->busy() && sender->paused);
 sender->cancel->click();
+answer(QMessageBox::RejectRole);
+assert(!sender->stopped && sender->busy() && sender->paused);
+sender->cancel->click();
+answer(QMessageBox::DestructiveRole);
 assert(waitFor([&]{return !receiver->busy() && sender->listId.isEmpty();}));
 assert(!QFileInfo::exists(there+"/取消.bin"));
 assert(QDir(there).entryList({".ll-part-*"},QDir::Files|QDir::Hidden).isEmpty());
@@ -130,10 +179,11 @@ server.renewPrivacy(true);
 sender->enqueue({"目录/测试.bin","续传.bin",here,true,false});
 assert(waitFor([&]{return receiver->job && receiver->job->offset>0;}));
 auto saved = receiver->job->offset;
+assert(!sender->close() && sender->confirmation);
 server.renewPrivacy(false);
 assert(waitFor([&]{return sender->stopped && receiver && receiver->stopped;}));
 QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
-assert(!receiver);
+assert(!receiver && !sender->confirmation);
 assert(client.isEncrypted() && server.document.strokeCount()==1);
 delete sender;
 server.renewPrivacy(true);

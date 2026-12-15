@@ -142,7 +142,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="annotation-toolbar" aria-label="画笔工具栏" @pointerdown="dismissWidthOnPointer">
+  <section class="annotation-toolbar" :aria-busy="applying" aria-label="画笔工具栏" @pointerdown="dismissWidthOnPointer">
     <div v-if="widthOpen" id="annotation-width-picker" class="width-picker" data-pen-width>
       <input id="annotation-width-slider" ref="widthInput" v-model.number="widthDraft" type="range" min="1" max="12" step="1"
         aria-label="画笔粗细" :aria-valuetext="`${widthDraft} 像素`" :disabled="penDisabled" @change="changeWidth" />
@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
       <button class="toolbar-button close-button" aria-label="关闭画笔工具" title="关闭画笔工具" :disabled="disabled"
         @click="run(id => bridge.setAnnotationToolbar(id, false))"><X :size="18" aria-hidden="true" /></button>
     </div>
-    <span class="status-announcement" role="status">{{ statusMessage }}</span>
+    <span class="sr-only" role="status">{{ statusMessage }}</span>
   </section>
 </template>
 
@@ -211,12 +211,12 @@ onBeforeUnmount(() => {
   inset: auto 3px 3px;
   height: min(44px, calc(100% - 6px));
   padding: 0 6px;
-  border: 1px solid #f5faffb8;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f3f7fce8;
+  background: var(--surface);
   box-shadow: 0 2px 8px #14294140;
-  color: #203147;
-  font-size: 12px;
+  color: var(--ink);
+  font-size: var(--caption);
 }
 .annotation-toolbar, .toolbar-controls, .tool-group, .swatches {
   display: flex;
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
 .toolbar-controls:not(:hover):not(:focus-within) { scrollbar-color: transparent transparent; }
 .tool-group { flex-shrink: 0; }
 .tool-group + .tool-group, .toolbar-end {
-  border-left: 1px solid #839ab340;
+  border-left: 1px solid var(--line);
   padding-left: 6px;
 }
 .toolbar-button {
@@ -247,12 +247,13 @@ onBeforeUnmount(() => {
   padding: 0;
   border-radius: 6px;
 }
-.toolbar-button svg { stroke-width: 1.8; }
-.toolbar-button:hover:enabled { background: #bfd2e54f; }
+.toolbar-button:disabled { opacity: .6; cursor: not-allowed; }
+.toolbar-button:enabled:active { background: var(--pressed); }
+.toolbar-button:hover:enabled { background: var(--hover); }
 .toolbar-button:focus-visible, .tool-group select:focus-visible { outline-offset: -2px; }
-.toolbar-button[aria-pressed='true'], .width-button[aria-expanded='true'] { background: #dceaff; color: #205ba9; }
-.warning-icon, .retry-button { color: #8c572d; }
-.close-button:hover:enabled { background: #efb6b24d; color: #a83432; }
+.toolbar-button[aria-pressed='true'], .width-button[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
+.warning-icon, .retry-button { color: var(--warning); }
+.close-button:hover:enabled { background: var(--danger-soft); color: var(--danger); }
 .swatches { gap: 1px; }
 .swatch { width: 24px; }
 .swatch span {
@@ -261,13 +262,13 @@ onBeforeUnmount(() => {
   border: 1px solid #62728b80;
   border-radius: 50%;
 }
-.swatch[aria-pressed='true'] span { outline: 1px solid #205ba9; outline-offset: 2px; }
+.swatch[aria-pressed='true'] span { outline: 1px solid var(--accent); outline-offset: 2px; }
 .tool-group select {
   height: 27px;
   width: 47px;
   min-width: 0;
   padding: 0 3px;
-  font-size: 12px;
+  font-size: var(--caption);
 }
 .tool-group .color-picker { display: none; }
 .width-picker {
@@ -281,24 +282,16 @@ onBeforeUnmount(() => {
   width: min(176px, calc(100% - 6px));
   height: 34px;
   padding: 0 9px;
-  border: 1px solid #f5faffb8;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f3f7fcf5;
+  background: var(--surface);
   box-shadow: 0 2px 5px #14294140;
-  color: #203147;
-  font-size: 12px;
+  color: var(--ink);
+  font-size: var(--caption);
 }
 .width-picker input { flex: 1; min-width: 0; width: 100%; margin: 0; }
 .width-picker output { flex-shrink: 0; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-.zoom { min-width: 38px; color: #42546c; text-align: center; font-variant-numeric: tabular-nums; }
-.status-announcement {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
+.zoom { min-width: 38px; color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) {
   .annotation-toolbar { gap: 3px; padding-inline: 4px; }
   .toolbar-controls { gap: 2px; padding-inline: 0; }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { FolderOpen } from 'lucide-vue-next'
-import { useRouter } from 'vue-router'
+import { ref, watch } from 'vue'
+import { FolderOpen, SlidersHorizontal, HardDrive, Monitor, MonitorCog } from 'lucide-vue-next'
+import SaveStatus from '../components/SaveStatus.vue'
+import { useRoute, useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
 import type { GeneralPreferences } from '../types'
@@ -15,13 +16,15 @@ import VirtualDisplaySettings from '../components/VirtualDisplaySettings.vue'
 const app = useAppStore()
 const router = useRouter()
 const categories = [
-  { id: 'general', label: '通用', detail: '启动、共享与账号' },
-  { id: 'remote', label: '远控', detail: '接入、连接与快捷键' },
-  { id: 'display', label: '电源与屏幕', detail: '休眠、常亮与虚拟显示器' },
-  { id: 'components', label: '组件与存储', detail: '运行环境与数据目录' },
+  { id: 'general', label: '通用', icon: SlidersHorizontal, detail: '启动、共享与账号' },
+  { id: 'remote', label: '远控', icon: MonitorCog, detail: '接入、连接与快捷键' },
+  { id: 'display', label: '电源与屏幕', icon: Monitor, detail: '休眠、常亮与虚拟显示器' },
+  { id: 'components', label: '组件与存储', icon: HardDrive, detail: '运行环境与数据目录' },
 ] as const
 type Category = typeof categories[number]['id']
-const selected = ref<Category>('general')
+const route = useRoute()
+const selected = ref<Category>(categories.find(item => item.id === (route.query.section || app.settingsCategory))?.id || 'general')
+watch(selected, id => { app.settingsCategory = id }, { immediate: true })
 function moveCategory(event: KeyboardEvent, index: number) {
   let next = index
   if (event.key === 'ArrowRight') next = (index + 1) % categories.length
@@ -40,13 +43,13 @@ function save(key: keyof GeneralPreferences, value: boolean) {
 </script>
 
 <template>
-  <PageHeading title="设置" description="调整 LL远程的运行与界面偏好。"/>
+  <PageHeading title="设置"><SaveStatus /></PageHeading>
   <div class="settings-tabs" role="tablist" aria-label="设置类别">
     <button v-for="(category, index) in categories" :id="`settings-tab-${category.id}`" :key="category.id"
       type="button" role="tab" :aria-selected="selected === category.id" :aria-controls="`settings-panel-${category.id}`"
-      :tabindex="selected === category.id ? 0 : -1" :class="{ active: selected === category.id }"
+      :title="category.detail" :tabindex="selected === category.id ? 0 : -1" :class="{ active: selected === category.id }"
       @click="selected = category.id" @keydown="moveCategory($event, index)">
-      <span>{{ category.label }}</span><small>{{ category.detail }}</small>
+      <component :is="category.icon" :size="17" aria-hidden="true" />{{ category.label }}
     </button>
   </div>
   <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" v-show="selected === 'general'" class="settings-groups settings-panel">
@@ -76,7 +79,7 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow v-if="app.needsOnboarding" label="初次引导"><button class="tiny-button" @click="router.push(app.onboardingPath)">完成首次连接 →</button></SettingRow>
   </section>
   </div>
-  <div id="settings-panel-remote" role="tabpanel" aria-labelledby="settings-tab-remote" tabindex="0" v-show="selected === 'remote'" class="settings-groups settings-panel">
+  <div id="settings-panel-remote" role="tabpanel" aria-labelledby="settings-tab-remote" tabindex="0" v-show="selected === 'remote'" class="settings-groups settings-panel remote-settings">
   <section class="page-section">
     <h2>本机接受控制</h2>
     <SettingRow label="自动切换角色" :detail="ROLE_SWITCH_DESCRIPTION">
@@ -85,8 +88,10 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow label="始终接受控制" :detail="app.snapshot.preferences.alwaysAcceptControl ? (app.snapshot.preferences.acceptControl && app.snapshot.account.serverRunning ? '已保存 · 本机正在接受控制' : '已保存 · 本机接受控制当前未开启') : '启动 LL远程时，使用已保存的账号和连接密码开启接受控制。'">
       <ToggleSwitch :model-value="app.snapshot.preferences.alwaysAcceptControl" label="始终接受控制" :disabled="!native || app.loading" @update:model-value="save('alwaysAcceptControl', $event)"/>
     </SettingRow>
-    <SettingRow label="本机连接信息"><button class="tiny-button" @click="router.push('/assist')">查看与准备 →</button></SettingRow>
-    <SettingRow label="Sunshine 管理账号"><button class="tiny-button" @click="router.push('/setup')">设置 / 验证账号 →</button></SettingRow>
+    <div class="related-links">
+      <button class="tiny-button" @click="router.push('/assist')">查看本机连接信息 →</button>
+      <button class="tiny-button" @click="router.push('/setup')">设置 / 验证 Sunshine 账号 →</button>
+    </div>
   </section>
   <section class="page-section">
     <h2>控制其他电脑</h2>
@@ -130,3 +135,35 @@ function save(key: keyof GeneralPreferences, value: boolean) {
   </div>
 
 </template>
+
+<style scoped>
+.settings-tabs {
+  display: flex; align-items: stretch; gap: clamp(8px, 3cqw, 32px);
+  border-bottom: 1px solid var(--line); margin-bottom: var(--gap);
+}
+.settings-tabs button {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 8px; min-height: 40px; padding: 0 6px 8px;
+  color: var(--muted); border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.settings-tabs button:hover { color: var(--ink); background: var(--hover); }
+.settings-tabs button.active { color: var(--accent); font-weight: var(--strong); }
+.settings-tabs button.active::after {
+  content: ""; position: absolute; inset: auto 0 -1px;
+  height: 3px; background: var(--accent); border-radius: 2px;
+}
+.settings-panel { outline-offset: 4px; border-radius: var(--radius-lg); }
+.settings-panel :deep(.setting-row) { padding-block: 10px; min-height: 48px; }
+.settings-panel :deep(.page-section) { padding-block: 15px 6px; }
+.related-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-left: -8px; padding-block: 8px; }
+@container content (min-width: 760px) {
+  .remote-settings { grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); }
+  .remote-settings > :last-child { grid-column: 1 / -1; }
+}
+@container content (max-width: 500px) {
+  .settings-tabs { justify-content: space-between; gap: 2px; }
+  .settings-tabs button { font-size: var(--small); padding-inline: 4px; }
+  .settings-tabs svg { display: none; }
+}
+</style>

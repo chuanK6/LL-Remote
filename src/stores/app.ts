@@ -10,10 +10,14 @@ export const useAppStore = defineStore('app', () => {
   const loading = ref(false)
   const refreshing = ref(false)
   const error = ref<AppError | null>(null)
+  const saveStatus = ref<'saving' | 'saved' | ''>('')
+  let saveStatusTimer: ReturnType<typeof setTimeout> | undefined
   const notice = ref('')
   const connectionRequestPending = ref(false)
   const disconnectingDeviceId = ref<string | null>(null)
   const selectedDeviceId = ref<string | null>(null)
+  const settingsCategory = ref('general')
+  const listReturn = ref<{ favorites: boolean; top: number; limit: number; index: number; query: string } | null>(null)
   const firstConnectionObserved = ref(false)
   const signinStatus = ref<SigninStatus | null>(null)
   const signinLoaded = ref(false)
@@ -49,6 +53,7 @@ export const useAppStore = defineStore('app', () => {
 
   function apply(value: AppSnapshot) {
     if (value.session.stage === 'streaming' || value.preferences.firstConnectionComplete) firstConnectionObserved.value = true
+    if (value.account.username !== snapshot.value.account.username) listReturn.value = null
     const previous = value.account.username === snapshot.value.account.username ? snapshot.value.devices : []
     const devices = retainDeviceOrder(previous, value.devices)
     const nextSigninAccount = value.account.authenticated ? value.account.username : null
@@ -75,7 +80,11 @@ export const useAppStore = defineStore('app', () => {
   function saveSetting(operation: () => Promise<AppSnapshot>) {
     settingsQueue = settingsQueue.then(async () => {
       if (activeOperation) await activeOperation
-      await run(async () => { apply(await operation()) })
+      clearTimeout(saveStatusTimer)
+      saveStatus.value = 'saving'
+      const saved = await run(async () => { apply(await operation()); return true })
+      saveStatus.value = saved ? 'saved' : ''
+      if (saved) saveStatusTimer = setTimeout(() => { saveStatus.value = '' }, 2400)
     })
     return settingsQueue
   }
@@ -160,5 +169,5 @@ export const useAppStore = defineStore('app', () => {
     const value = await run(() => bridge.deleteHistoryEntry(recordId))
     if (value) { apply(value); tell('已删除这条连接记录。') }
   }
-  return { snapshot, initialized, loading, refreshing, error, notice, selectedDeviceId, selectedDevice, onlineAccountDevices, busy, disconnectingDeviceId, firstConnectionObserved, needsOnboarding, onboardingPath, signinAccount, signinStatus, signinAvailability, signinReminder, serviceMinutes, init, apply, tell, run, saveSetting, refresh, refreshSigninStatus, updateSigninClock, openSignin, refreshBackground, connect, disconnectDevice, deleteSavedDevice, deleteHistoryEntry }
+  return { snapshot, initialized, loading, refreshing, error, notice, settingsCategory, listReturn, saveStatus, connectionRequestPending, selectedDeviceId, selectedDevice, onlineAccountDevices, busy, disconnectingDeviceId, firstConnectionObserved, needsOnboarding, onboardingPath, signinAccount, signinStatus, signinLoaded, signinAvailability, signinReminder, serviceMinutes, init, apply, tell, run, saveSetting, refresh, refreshSigninStatus, updateSigninClock, openSignin, refreshBackground, connect, disconnectDevice, deleteSavedDevice, deleteHistoryEntry }
 })

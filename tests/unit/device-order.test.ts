@@ -12,6 +12,7 @@ vi.mock('../../src/bridge', () => ({
   native: false,
   bridge: {
     snapshot: vi.fn(), refresh: vi.fn(),
+    listenOperationError: vi.fn(async () => () => {}),
     listenSnapshot: vi.fn(), listenSession: vi.fn(async () => () => {}),
   },
 }))
@@ -23,7 +24,7 @@ const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototyp
 
 function initialSnapshot() {
   const snapshot = previewSnapshot()
-  for (const device of snapshot.devices) device.favorite = false
+  for (const device of snapshot.devices) { device.favorite = false; device.accountOnline = true }
   return snapshot
 }
 function navigationNames() { return wrapper.findAll('.device-nav-name').map(device => device.text()) }
@@ -72,12 +73,26 @@ describe('设备导航刷新保持位置', () => {
       await flushPromises()
 
       expect(navigationNames()).toEqual(names)
-      expect(wrapper.findAll('.device-button')[0].classes()).not.toContain('online')
-      expect(wrapper.findAll('.device-button')[1].classes()).toContain('online')
+      expect(wrapper.findAll('.device-button').every(button => button.classes().includes('online'))).toBe(true)
       expect(app.selectedDeviceId).toBe('preview-history')
       expect(app.selectedDevice?.observedAt).toBe(next.account.updatedAt)
       expect(next.devices[0].id).toBe('preview-existing')
     }
+  })
+
+  it('只显示当前已登录账号目录中在线的设备，保留历史资料', async () => {
+    const next = initialSnapshot()
+    next.devices[0].accountOnline = false
+    next.devices[0].networkConnected = true
+    next.devices[2].accountOnline = undefined
+    pushSnapshot(next)
+    await flushPromises()
+    expect(navigationNames()).toEqual(['朋友的电脑'])
+    next.account.authenticated = false
+    pushSnapshot(next)
+    await flushPromises()
+    expect(navigationNames()).toEqual([])
+    expect(app.snapshot.devices).toHaveLength(3)
   })
 
   it('推送的新设备追加到已有列表后，删除设备也不会重排剩余设备', async () => {

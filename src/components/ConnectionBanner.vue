@@ -31,7 +31,7 @@ function updatePassword() { router.push({ path: '/assist', query: { mode: 'other
   </div>
 </template>
 <style scoped>
-.connection-banner .banner-pin { color: #2a6fc7; font-size: 18px; }
+.connection-banner .banner-pin { color: var(--accent); font-size: 18px; }
 .banner-pin strong { margin-left: 10px; letter-spacing: 4px; font-variant-numeric: tabular-nums; font-weight: 600; }
-.role-paused { margin: 0; font-size: 12px; color: #577b9e; }
+.role-paused { margin: 0; font-size: var(--caption); color: var(--muted); }
 </style>

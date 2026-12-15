@@ -73,6 +73,6 @@ function setEnabled(enabled: boolean) {
 </template>
 
 <style scoped>
-.refresh-select { min-width: 90px; }
-.usage-hint { margin: 10px 0 0; }
+.usage-hint { margin: 6px 0; }
+.usage-hint[role="status"] { background: var(--subtle); border-radius: var(--radius); padding: 10px 12px; color: var(--text); }
 </style>
