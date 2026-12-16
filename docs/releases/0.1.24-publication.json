@@ -1,0 +1,58 @@
+{
+  "version": "0.1.24",
+  "tag": "v0.1.24",
+  "published": true,
+  "releaseId": 485100102,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.24",
+  "sourceCommit": "fdfeb90fe11165dcb4547b0fe6e4c2c566211561",
+  "assets": [
+    {
+      "id": 891336616,
+      "name": "LLRemote-0.1.24-release-notes.md",
+      "label": "",
+      "bytes": 2412,
+      "sha256": "83ff58114f325c1531347e96224083549fb9de803b07565097e69408bda7ca1c",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-0.1.24-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 891330207,
+      "name": "LLRemote-Portable-x64-0.1.24.zip",
+      "label": "",
+      "bytes": 180131706,
+      "sha256": "ad4748796720e319354ebc6bd272dbda1320521394c8b25d8affa0bdb3d36d49",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-Portable-x64-0.1.24.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "contentRange": "bytes 0-1023/180131706",
+      "anonymousZipPrefixBytesVerified": 1024
+    },
+    {
+      "id": 891335011,
+      "name": "LLRemote-Portable-x64-0.1.24.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "ad7bb786af5467f1d6854cd2307af9886ec78eebfe7d51545d690333dd4996af",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-Portable-x64-0.1.24.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-16T16:23:12Z",
+  "archiveFilesVerified": 1657,
+  "archiveCrcAndHashesMatch": true,
+  "archiveDataFiles": 0,
+  "archiveRootConfig": false,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.24",
+  "archiveSha256": "ad4748796720e319354ebc6bd272dbda1320521394c8b25d8affa0bdb3d36d49",
+  "archiveBytes": 180131706,
+  "localDataAndConfigFilesPreserved": 391,
+  "latestReleaseVerified": true,
+  "releaseBodyVerified": true,
+  "taggedSourceCommit": "fdfeb90fe11165dcb4547b0fe6e4c2c566211561",
+  "previous023AssetsUnchanged": true,
+  "temporaryPackageDirectoryCleaned": true
+}
