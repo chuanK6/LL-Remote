@@ -1,0 +1,58 @@
+{
+  "version": "0.1.23",
+  "tag": "v0.1.23",
+  "published": true,
+  "releaseId": 484157449,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.23",
+  "sourceCommit": "426fc067f74e8e5d62d38744362d2ffd8a9c745b",
+  "assets": [
+    {
+      "id": 888196587,
+      "name": "LLRemote-Portable-x64-0.1.23.zip",
+      "label": "",
+      "bytes": 180120560,
+      "sha256": "caca3dab8356eb63fe694fd75c5846a3dd234afeb99390cad6265196d4b7c8e8",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.23/LLRemote-Portable-x64-0.1.23.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "contentRange": "bytes 0-1023/180120560",
+      "anonymousZipPrefixBytesVerified": 1024
+    },
+    {
+      "id": 888200941,
+      "name": "LLRemote-Portable-x64-0.1.23.zip.sha256.txt",
+      "label": "",
+      "bytes": 99,
+      "sha256": "717aebaad693730466c4113dec145ecd059a4560f648b93258c9cea5c0369438",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.23/LLRemote-Portable-x64-0.1.23.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 888203168,
+      "name": "LLRemote-0.1.23-release-notes.md",
+      "label": "",
+      "bytes": 2704,
+      "sha256": "7b66ffb4c1cb0d868a970273fa94491534d16dbe0919e59a5f2661eed2f2cb36",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.23/LLRemote-0.1.23-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-16T02:12:54Z",
+  "archiveFilesVerified": 1657,
+  "archiveCrcAndHashesMatch": true,
+  "archiveDataFiles": 0,
+  "archiveRootConfig": false,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.23",
+  "archiveSha256": "caca3dab8356eb63fe694fd75c5846a3dd234afeb99390cad6265196d4b7c8e8",
+  "archiveBytes": 180120560,
+  "localDataAndConfigFilesPreserved": 387,
+  "latestReleaseVerified": true,
+  "releaseBodyVerified": true,
+  "taggedSourceCommit": "426fc067f74e8e5d62d38744362d2ffd8a9c745b",
+  "previous022AssetsUnchanged": true,
+  "temporaryPackageDirectoryCleaned": true
+}

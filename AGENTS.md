@@ -1,6 +1,6 @@
 # LL远程工作区约定
 
-2026-12-16 0.1.23 基于试用版 v12 重编主程序，沿用 Moonlight 和 Sunshine。改善签到、主机名识别、设备详情跳转和升级后的组网规则恢复。首次迁移自动合并同名配置，每账号保留最近 60 条记录。升级前备份 Data 与根目录 config。见[发布说明](docs/releases/0.1.23.md)和[验证记录](docs/validation/0.1.23.json)。
+2026-12-16 [v0.1.23](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.23) 已发布，标签对应 426fc06。已核对最新版本入口和三个附件。本机沿用 v12 的 Data 和 config，分发包 Data 为空。见[发布回执](docs/releases/0.1.23-publication.json)。本版基于试用版 v12 重编主程序，沿用 Moonlight 和 Sunshine。改善签到、主机名识别、设备详情跳转和升级后的组网规则恢复。首次迁移自动合并同名配置，每账号保留最近 60 条记录。升级前备份 Data 与根目录 config。见[发布说明](docs/releases/0.1.23.md)和[验证记录](docs/validation/0.1.23.json)。
 
 2026-12-16 本机试用 v12 沿用 0.1.22。按账号首次加载时合并有效同名主机，保留最近成功配置，历史最多 60 条。后续同名新身份需要确认或备注，串流成功后才保存。签到窗口独立打开并等待表单，迁移 Data 时先恢复旧版组网规则。release/v12 沿用原本机 Data 和 config，v12.zip 使用空 Data。原版和公开发布保留。Win10 官网、真实防火墙和双机待验。见[验证记录](docs/validation/0.1.22-profile-v12.json)。
 
