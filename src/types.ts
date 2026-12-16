@@ -92,7 +92,7 @@ export interface AppSnapshot {
   directAcceptance?: DirectAcceptance | null
   annotationHost?: AnnotationHostStatus
   virtualDisplay?: VirtualDisplayStatus
-  components: ComponentStatus[]; powerStatus: string; storageWarning: string | null
+  components: ComponentStatus[]; powerStatus: string; storageWarning: string | null; directoryRefreshFailed?: boolean
 }
 export interface DeviceEdit { deviceId: string; displayName: string; favorite: boolean; note: string; wallpaperPath: string | null; resetWallpaper: boolean }
 export interface ConnectRequest { deviceId?: string; peerCode?: string; password?: string; app?: string; address?: string; direct?: boolean; viewing?: boolean }

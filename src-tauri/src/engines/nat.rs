@@ -242,6 +242,10 @@ impl Channel {
                 self.server_vpn_address = None;
             }
             "1" | "2" => {
+                if self.account.username.as_deref() != Some(field(1)) {
+                    self.hosts.clear();
+                    self.connection = None;
+                }
                 self.local_authorization_required = false;
                 self.account.authenticated = true;
                 self.account.username = Some(field(1).into());
@@ -266,7 +270,9 @@ impl Channel {
                     }
                     // Empty list metadata means "not loaded" in the SDK UI;
                     // retain the last explicit pcinfo result for this peer.
-                    let known = previous.iter().find(|host| host.id == values[0]);
+                    let name = host_name_key(values[1]);
+                    let known = previous.iter().find(|host| host.online && host.id == values[0]
+                        && (name.is_none() || name == host_name_key(&host.name)));
                     let address = if values[3].is_empty() {
                         known.and_then(|host| host.address.clone())
                     } else {
@@ -279,7 +285,7 @@ impl Channel {
                     };
                     hosts.push(NatHost {
                         id: values[0].into(),
-                        name: host_name_key(values[1]).map(|_| values[1].trim().to_owned())
+                        name: name.map(|_| values[1].trim().to_owned())
                             .or_else(|| known.map(|host| host.name.clone())).unwrap_or_default(),
                         address,
                         service_ready,
@@ -330,8 +336,15 @@ impl Channel {
                     }
                 }
             }
-            "clientadd" => {
-                if !self.hosts.iter().any(|host| host.id == field(1)) {
+            "clientadd" if !field(1).is_empty() && field(1) != "me" => {
+                if let Some(host) = self.hosts.iter_mut().find(|host| host.id == field(1)) {
+                    if !host.online || host_name_key(field(2)).is_some() && host_name_key(field(2)) != host_name_key(&host.name) {
+                        host.address = None;
+                        host.service_ready = None;
+                        host.name = field(2).trim().into();
+                    }
+                    host.online = true;
+                } else {
                     self.hosts.push(NatHost {
                         id: field(1).into(),
                         name: field(2).trim().into(),
@@ -2016,6 +2029,22 @@ mod tests {
         // A client address cannot be shared as an unknown host service address.
         assert_eq!(channel.account.local_vpn_address, None);
     }
+    #[tokio::test]
+    async fn reused_peer_id_does_not_carry_another_hosts_address() {
+        let adapter = NatAdapter::new(0, String::new());
+        let mut channel = adapter.channel.lock().await;
+        let list = ["pclist", "peer", "First", "", "", "", "", "", "", ""].join(SEPARATOR);
+        channel.apply(&list).unwrap();
+        channel.apply("pcinfo<$!$>peer<$!$>ip<$!$>First<$!$>VPN|10.9.0.1|all|all|all|").unwrap();
+        assert!(channel.hosts[0].address.is_some());
+        channel.apply(&list.replace("First", "Second")).unwrap();
+        assert!(channel.hosts[0].address.is_none());
+        channel.apply("clientdel<$!$>peer").unwrap();
+        channel.apply("clientadd<$!$>peer<$!$>Third").unwrap();
+        assert!(channel.hosts[0].online);
+        assert_eq!(channel.hosts[0].name, "Third");
+    }
+
     #[tokio::test]
     async fn peer_information_survives_unloaded_list_metadata_and_clears_on_offline_reply() {
         let adapter = NatAdapter::new(0, String::new());

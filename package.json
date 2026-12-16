@@ -1,6 +1,6 @@
 {
   "name": "ll-remote",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "private": true,
   "type": "module",
   "description": "LL远程 · Windows 统一远程桌面",

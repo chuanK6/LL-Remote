@@ -145,9 +145,16 @@ impl Store {
             self.account_data.identity_migration_version = 1;
         }
         let mut devices = std::mem::take(&mut self.account_data.devices);
-        devices.sort_by_key(|device| Reverse(device_priority(device)));
+        devices.sort_by_key(|device| (device.source == "account" && device.uuid.is_none()
+            && device.peer_code.is_none(), Reverse(device_priority(device))));
         for device in devices {
-            self.merge_device(device);
+            // Replaying an unverified list entry through same_host would bind
+            // it to a previous owner of this transient ID before the first refresh.
+            if device.source == "account" && device.uuid.is_none() && device.peer_code.is_none() {
+                self.account_data.devices.push(device);
+            } else {
+                self.merge_device(device);
+            }
         }
         let pruned = self.prune_history();
         if pruned || self.account_data.devices.len() < original_count || (migration_needed && path.exists()) {
@@ -361,49 +368,61 @@ impl Store {
                 device.service_ready = None;
             }
         }
+        // A pclist ID is a route for this snapshot. Previously used IDs can
+        // belong to a different machine now. Never let one profile absorb two
+        // live entries, even if they have the same name or share an old ID.
+        let mut seen = HashSet::new();
         for incoming in &directory {
-            let name = incoming.account_host_name.as_deref().unwrap_or("").trim();
-            let unique_name = incoming.source == "account" && crate::model::host_name_key(name).is_some()
-                && directory.iter().filter(|device| {
-                    device.account_host_name.as_deref()
-                        .is_some_and(|value| value.trim().eq_ignore_ascii_case(name))
-                }).count() == 1;
-            let identity_has_other_name = self.account_data.devices.iter().any(|device| {
-                device.same_host(incoming) && device.account_host_name.as_deref()
-                    .is_some_and(|value| !value.trim().eq_ignore_ascii_case(name))
-            });
-            let candidates: Vec<&Device> = self.account_data.devices.iter().filter(|device| {
-                let saved_name = device.account_host_name.as_deref().or_else(|| {
-                    // Older account profiles predate the separate directory name.
-                    (device.source == "account").then_some(device.host_name.as_str())
+            let Some(peer) = incoming.nat_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else { continue };
+            if !seen.insert(peer.to_ascii_lowercase()) { continue; }
+            let name = incoming.directory_name_key();
+            let unique = name.is_some() && directory.iter()
+                .filter(|row| row.directory_name_key() == name).count() == 1;
+            let same_peer = |d: &Device| d.nat_id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(peer));
+            let same_name = |d: &Device| name.is_some() && d.directory_name_key() == name;
+            let available = |d: &Device| !d.account_online && (same_peer(d) ||
+                !directory.iter().any(|other| d.nat_id.as_deref().zip(other.nat_id.as_deref())
+                    .is_some_and(|(saved, live)| saved.eq_ignore_ascii_case(live))
+                    && (d.directory_name_key() == other.directory_name_key() || d.last_connected_at.is_none())));
+            let candidates: Vec<_> = self.account_data.devices.iter().filter(|d| available(d))
+                .filter(|d| incoming.uuid.as_deref().is_none_or(|uuid| d.uuid.is_none() || d.matches_uuid(uuid)))
+                .collect();
+            // Pick one saved identity, using successful connections rather than
+            // last observation. Keep other confirmed profiles and their history.
+            let chosen = candidates.iter().copied()
+                .filter(|d| incoming.uuid.as_deref().is_some_and(|uuid| d.matches_uuid(uuid))
+                    || (same_name(d) && (unique || same_peer(d))))
+                .max_by_key(|d| {
+                    let (success, confirmed, edits) = device_priority(d);
+                    (incoming.uuid.as_deref().is_some_and(|uuid| d.matches_uuid(uuid)),
+                        success, confirmed, same_peer(d), edits)
+                })
+                .or_else(|| {
+                    // Allow a rename for an unconnected entry. Do not bind
+                    // an unrelated new name to an old successful connection.
+                    let mut current = candidates.iter().copied().filter(|d| same_peer(d)
+                        && (d.last_connected_at.is_none() || name.is_none()));
+                    current.next().filter(|_| current.next().is_none())
                 });
-                unique_name && !identity_has_other_name
-                    && saved_name.is_some_and(|value| value.trim().eq_ignore_ascii_case(name))
-                    && !directory.iter().any(|other| {
-                        other.id != incoming.id && device.nat_id.as_deref()
-                            .zip(other.nat_id.as_deref())
-                            .is_some_and(|(saved, online)| saved.eq_ignore_ascii_case(online))
-                    })
-            }).collect();
-            let uuids: HashSet<String> = candidates.iter().copied()
-                .chain(self.account_data.devices.iter().filter(|device| device.same_host(incoming)))
-                .chain(std::iter::once(incoming))
-                .filter_map(|device| device.uuid.as_deref())
-                .map(|uuid| uuid.trim().to_ascii_lowercase())
-                .filter(|uuid| !uuid.is_empty()).collect();
-            // Native directory IDs change when a host restarts. Continue a unique
-            // account directory name only when no other live row owns the old ID
-            // and no confirmed Sunshine identities conflict. A saved UUID remains
-            // the expected identity checked by resolve_address before connecting.
-            let additional_ids: Vec<String> = if uuids.len() <= 1 {
-                candidates.iter().map(|device| device.id.clone()).collect()
-            } else {
-                Vec::new()
-            };
-            let id = self.merge_device_with_matches(incoming.clone(), &additional_ids);
-            if let Some(device) = self.account_data.devices.iter_mut().find(|device| device.id == id) {
-                device.account_online = true;
+            let mut ids = Vec::new();
+            if let Some(profile) = chosen {
+                ids.push(profile.id.clone());
+                ids.extend(candidates.iter().filter(|d| d.uuid.is_none() && d.id != profile.id
+                    && same_name(d) && (unique || same_peer(d))).map(|d| d.id.clone()));
             }
+            let id = self.merge_device_with_matches(incoming.clone(), Some(&ids));
+            for other in &mut self.account_data.devices {
+                if other.id != id && same_peer(other) {
+                    other.nat_id = None;
+                }
+            }
+            let saved = self.account_data.devices.iter_mut().find(|d| d.id == id).expect("directory row");
+            saved.account_online = true;
+            saved.nat_id = Some(peer.to_owned());
+            saved.status = incoming.status.clone();
+            saved.service_ready = incoming.service_ready;
+            saved.observed_at = incoming.observed_at.clone();
+            if incoming.address.is_some() { saved.address = incoming.address.clone(); }
         }
     }
 
@@ -431,24 +450,26 @@ impl Store {
             }
             saved.uuid = connected.uuid.clone();
         }
-        // Keep an explicitly separate device separate even when the transient
-        // directory ID was reused. Move the live row to the new profile.
-        if separate && connected.nat_id.is_some() {
+        // Only the confirmed profile owns the live route after a successful stream.
+        if connected.source == "account" && connected.nat_id.is_some() {
             for other in &mut self.account_data.devices {
                 if other.uuid.is_some() && !other.matches_uuid(uuid) && other.nat_id == connected.nat_id {
                     other.nat_id = None;
                     other.account_online = false;
+                    other.status = "offline".into();
+                    other.service_ready = None;
                     other.known_nat_ids.retain(|id| Some(id) != connected.nat_id.as_ref());
                 }
             }
         }
-        let mut other_ids = Vec::new();
+        let mut other_ids: Vec<_> = self.account_data.devices.iter()
+            .filter(|d| d.matches_uuid(uuid)).map(|d| d.id.clone()).collect();
         if let Some(row) = selected.filter(|d| d.uuid.is_none()) {
             if self.account_data.devices.iter().any(|d| d.id == row.id && d.uuid.is_none()) {
                 other_ids.push(row.id.clone());
             }
         }
-        let id = self.merge_device_with_matches(connected.clone(), &other_ids);
+        let id = self.merge_device_with_matches(connected.clone(), Some(&other_ids));
         let saved = self.account_data.devices.iter_mut().find(|d| d.id == id).expect("merged profile");
         if let Some(name) = connected.sunshine_host_name {
             if saved.display_name.is_empty() || saved.display_name == saved.host_name {
@@ -463,18 +484,18 @@ impl Store {
         }
         if connected.source == "account" && connected.nat_id.is_some() {
             saved.account_online = true;
-            if saved.account_host_name.is_none() {
-                saved.account_host_name = selected.and_then(|d| d.account_host_name.clone());
-            }
+            saved.nat_id = connected.nat_id;
+            saved.account_host_name = selected.and_then(|d| d.account_host_name.clone())
+                .or_else(|| saved.account_host_name.take());
         }
         Ok(id)
     }
 
     pub fn merge_device(&mut self, incoming: Device) -> String {
-        self.merge_device_with_matches(incoming, &[])
+        self.merge_device_with_matches(incoming, None)
     }
 
-    fn merge_device_with_matches(&mut self, mut incoming: Device, additional_ids: &[String]) -> String {
+    fn merge_device_with_matches(&mut self, mut incoming: Device, explicit_ids: Option<&[String]>) -> String {
         for identifier in [
             &mut incoming.nat_id,
             &mut incoming.uuid,
@@ -495,7 +516,10 @@ impl Store {
             .account_data
             .devices
             .iter()
-            .filter(|d| d.same_host(&incoming) || additional_ids.contains(&d.id))
+            .filter(|d| match explicit_ids {
+                Some(ids) => ids.contains(&d.id),
+                None => d.same_host(&incoming),
+            })
             .cloned()
             .collect();
         let known_uuids: HashSet<String> = matches
@@ -538,7 +562,6 @@ impl Store {
             matches.retain(|device| {
                 device.id == incoming.id
                     || directory_match.as_deref() == Some(device.id.as_str())
-                    || additional_ids.contains(&device.id)
                     || (device.uuid.is_none()
                         && (directory_match.is_none()
                             || device
@@ -547,9 +570,9 @@ impl Store {
                                 .eq_ignore_ascii_case(incoming.host_name.trim())))
             });
         }
-        let primary = matches
-            .iter()
-            .find(|device| device.id == incoming.id)
+        let primary = matches.iter().find(|device| device.id == incoming.id)
+            .or_else(|| explicit_ids.and_then(|ids| ids.first())
+                .and_then(|id| matches.iter().find(|d| &d.id == id)))
             .or_else(|| matches.iter().max_by_key(|device| device_priority(device)));
         if let Some(primary) = primary {
             let mut current = primary.clone();
@@ -623,7 +646,8 @@ impl Store {
             current.direct_address = incoming.direct_address.clone()
                 .or(current.direct_address)
                 .or_else(|| matches.iter().find_map(|d| d.direct_address.clone()));
-            if current.preferences == crate::model::StreamPreferences::default() {
+            let preserve_settings = explicit_ids.is_some() && current.last_connected_at.is_some();
+            if !preserve_settings && current.preferences == crate::model::StreamPreferences::default() {
                 if let Some(customized) = matches
                     .iter()
                     .chain(std::iter::once(&incoming))
@@ -632,7 +656,7 @@ impl Store {
                     current.preferences = customized.preferences.clone();
                 }
             }
-            if current.quick_apps == ["Desktop"] {
+            if !preserve_settings && current.quick_apps == ["Desktop"] {
                 if let Some(customized) = matches
                     .iter()
                     .chain(std::iter::once(&incoming))

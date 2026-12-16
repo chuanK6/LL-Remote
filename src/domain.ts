@@ -29,7 +29,7 @@ export function signinState(status: SigninStatus | null, now: number) {
   return 'unknown'
 }
 export function deviceName(device: Device): string { return device.displayName || device.hostName || '未命名设备' }
-export function onlineDeviceName(device: Device): string { return device.sunshineHostName?.trim() || device.accountHostName?.trim() || deviceName(device) }
+export function onlineDeviceName(device: Device): string { return device.accountHostName?.trim() || device.sunshineHostName?.trim() || deviceName(device) }
 export function remainingServiceMinutes(expiresAt: string | null | undefined, now: number): number {
   const expires = Date.parse(expiresAt ?? '')
   return Number.isFinite(expires) ? Math.max(0, Math.ceil((expires - now) / 60_000)) : 0

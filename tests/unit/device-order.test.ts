@@ -56,6 +56,22 @@ beforeEach(async () => {
 afterEach(() => wrapper.unmount())
 
 describe('设备导航刷新保持位置', () => {
+  it('目录读取失败时可直接重试并展开最新设备', async () => {
+    const failed = initialSnapshot()
+    failed.directoryRefreshFailed = true
+    failed.devices = []
+    pushSnapshot(failed)
+    await flushPromises()
+    expect(wrapper.get('#nav-devices').text()).toContain('读取皎月连设备失败')
+    await wrapper.get('[aria-controls="nav-devices"]').trigger('click')
+    vi.mocked(bridge.refresh).mockResolvedValueOnce(initialSnapshot())
+    await wrapper.get('[aria-label="刷新皎月连设备"]').trigger('click')
+    await flushPromises()
+    expect(bridge.refresh).toHaveBeenCalledOnce()
+    expect(wrapper.get('#nav-devices').isVisible()).toBe(true)
+    expect(navigationNames()).toHaveLength(3)
+  })
+
   it('重复倒序回包不移动设备，同时刷新在线状态并保留当前选择', async () => {
     app.selectedDeviceId = 'preview-history'
     const names = navigationNames()

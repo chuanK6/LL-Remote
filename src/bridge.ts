@@ -41,8 +41,15 @@ export const bridge = {
   },
   deleteDevice: async (deviceId: string): Promise<AppSnapshot> => {
     if (native) return call('delete_device', { deviceId })
+    const online = browserSnapshot.devices.find(device => device.id === deviceId && device.accountOnline)
     browserSnapshot.devices = browserSnapshot.devices.filter(device => device.id !== deviceId)
     browserSnapshot.history = browserSnapshot.history.filter(entry => entry.deviceId !== deviceId)
+    if (online) {
+      const name = online.accountHostName || online.hostName
+      browserSnapshot.devices.push({ ...online, id: crypto.randomUUID(), displayName: name, hostName: name,
+        uuid: null, note: '', favorite: false, wallpaper: null, lastConnectedAt: null, apps: [], quickApps: ['Desktop'],
+        preferences: structuredClone(browserSnapshot.preferences.stream) })
+    }
     return structuredClone(browserSnapshot)
   },
   deleteHistoryEntry: async (recordId: string): Promise<AppSnapshot> => {

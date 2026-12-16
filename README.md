@@ -2,13 +2,13 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.23 改进了皎月连签到、主机名识别和升级后的组网访问。** 首次读取旧资料会自动合并同名设备，每个账号只保留最近 60 条连接记录。升级前请备份 `Data` 和根目录 `config`。[查看合并规则和升级步骤](docs/releases/0.1.23.md)
+**0.1.24 修复了皎月连复用设备编号时已配对主机可能误报身份不符的问题。** 「我的设备」可手动刷新，删除本机资料后仍在线的主机会重新显示。从 0.1.23 升级只需更新控制端。[查看发布说明与升级步骤](docs/releases/0.1.24.md)
 
 **剪贴板与文件传输默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.23/LLRemote-Portable-x64-0.1.23.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.23/LLRemote-Portable-x64-0.1.23.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.23)
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-Portable-x64-0.1.24.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-Portable-x64-0.1.24.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.24)
 
-![开始协助页面（网页预览）](docs/releases/0.1.22-assist.png)
+![开始协助页面（0.1.22 网页预览）](docs/releases/0.1.22-assist.png)
 
 ## 功能
 
@@ -27,7 +27,7 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 
 ## 使用与升级
 
-**请在两端从托盘完全退出旧版，备份 Data 和 config，再将完整包解压到新目录。** 每台电脑将自己的 Data 和根目录 config 文件（如有）复制到新版 EXE 同级目录，替换下载包的空 Data。同机同 Windows 用户可保留账号、配置、收藏和配对；跨电脑或 Windows 用户需重新认证 DPAPI 凭据。不要形成 Data/Data。
+**请在需要升级的电脑上从托盘完全退出旧版，备份 Data 和 config，再将完整包解压到新目录。** 每台电脑将自己的 Data 和根目录 config 文件（如有）复制到新版 EXE 同级目录，替换下载包的空 Data。同机同 Windows 用户可保留账号、配置、收藏和配对；跨电脑或 Windows 用户需重新认证 DPAPI 凭据。不要形成 Data/Data。
 
 1. 完整解压便携包，运行 `LLRemote.exe`，接受 Windows 管理员授权。界面使用系统 Evergreen WebView2，未安装时按提示安装微软官方运行时。
 2. 被控端完成 Sunshine 账号设置，在「开始协助 → 让对方连接我」开启接受控制。首次配对会唤起主界面确认 PIN。已有配对的设备接入时，主界面保持在后台。
@@ -56,10 +56,10 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.23 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.24 --reference . --require-clean-data
 ```
 
-[发布校验](docs/validation/0.1.23.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.22-profile-v12.json)
+[发布校验](docs/validation/0.1.24.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.23-directory-v13.json)
 
 ## 项目资料
 

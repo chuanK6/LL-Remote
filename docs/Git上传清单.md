@@ -1,8 +1,8 @@
 # LL远程 Git 上传清单
 
-2026-12-16 更新，当前版本为 0.1.23。目标是上传继续开发所需的源码、配置、文档和脚本；运行包、依赖、SDK、缓存和个人数据留在本地。当前规则已写入根目录 [.gitignore](../.gitignore)。忽略文件不等于删除文件，已有本机开发资源继续保留。
+2026-12-17 更新，当前版本为 0.1.24。目标是上传继续开发所需的源码、配置、文档和脚本；运行包、依赖、SDK、缓存和个人数据留在本地。当前规则已写入根目录 [.gitignore](../.gitignore)。忽略文件不等于删除文件，已有本机开发资源继续保留。
 
-0.1.23 的签到、同名设备处理、组网恢复和回归测试位于 `src/`、`src-tauri/src/`、`scripts/`、`tests/` 等目录。逐文件路径见 [Git 上传文件列表](Git上传文件列表.txt)。该列表是本次快照，新增发布回执后以 Git 实际候选为准。
+0.1.24 的皎月连设备刷新、已配对身份匹配和回归测试位于 `src/`、`src-tauri/src/`、`scripts/`、`tests/` 等目录。逐文件路径见 [Git 上传文件列表](Git上传文件列表.txt)。该列表是本次快照，新增发布回执后以 Git 实际候选为准。
 
 2026-12-12 虚拟显示器候选新增的 C#／PowerShell 源码、两份固定包清单、MIT 许可证和评估文档可以上传。`component-tools/VirtualDisplayDriver/` 及其 `Windows10/` 子目录的签名 INF／CAT／DLL 是本机准备的驱动输入，整个目录由 `.gitignore` 明确排除；克隆后执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-virtual-display.ps1` 同时重建 Windows 11 的 26.12.3 和 Windows 10 的 24.12.24。该脚本只下载／校验固定版本和准备资源，不安装驱动，也不修改显示器或注册表。
 

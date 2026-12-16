@@ -43,7 +43,7 @@ describe('连接与设备偏好', () => {
     expect(remainingServiceMinutes(null, 0)).toBe(0)
   })
   it('在线设备使用目录主机名，保留已有显示名称用于历史和收藏', () => {
-    const device = { accountHostName: '当前皎月连主机名', hostName: 'Sunshine 名称', displayName: '旧昵称' } as Device
+    const device = { accountHostName: '当前皎月连主机名', sunshineHostName: '旧配对名称', hostName: 'Sunshine 名称', displayName: '旧昵称' } as Device
     expect(onlineDeviceName(device)).toBe('当前皎月连主机名')
     expect(device.displayName).toBe('旧昵称')
   })

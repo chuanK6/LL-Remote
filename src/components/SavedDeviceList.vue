@@ -118,7 +118,7 @@ async function loadMore() {
   </div>
   <ConfirmDialog v-if="requested" :title="favorites ? '删除设备？' : '删除这条连接记录？'"
     :confirm="favorites ? '删除设备' : '删除记录'" :disabled="disabled" @cancel="selected = undefined" @confirm="confirmRemoval">
-    <template v-if="favorites">将删除「{{ deviceName(requested.device) }}」的本机资料、收藏和全部连接记录，此操作无法撤销。如只想取消收藏，请在详情页点击星标。</template>
+    <template v-if="favorites">将删除「{{ deviceName(requested.device) }}」的本机资料、收藏和全部连接记录，此操作无法撤销。皎月连中仍在线的设备会重新出现在「我的设备」。如只想取消收藏，请在详情页点击星标。</template>
     <template v-else>将删除「{{ deviceName(requested.device) }}」的这条记录（{{ requested.connectedAt ? formatTime(requested.connectedAt) : '时间未记录' }}）。设备资料、收藏和其他记录会保留。</template>
   </ConfirmDialog>
 </template>

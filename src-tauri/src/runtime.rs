@@ -158,14 +158,28 @@ struct HostIdentityResolution {
     scope: String,
 }
 
-fn identity_candidate<'a>(profiles: &'a [Device], selected: Option<&Device>, info: &HostInfo)
+fn identity_candidate<'a>(profiles: &'a [Device], selected: Option<&Device>, info: &HostInfo, live_peer: bool)
     -> Result<(Option<&'a Device>, bool)>
 {
     let key = host_name_key(&info.name);
     let same_name = |device: &Device| key.is_some() && device.host_name_key() == key;
-    let exact = profiles.iter().find(|d| d.matches_uuid(&info.uuid));
+    let exact = profiles.iter().filter(|d| d.matches_uuid(&info.uuid))
+        .max_by_key(|d| d.last_connected_at.as_deref().and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok()));
+    let directory = selected.filter(|d| live_peer && d.account_online).and_then(Device::directory_name_key);
+    let directory_matches = key.is_some() && directory == key;
+    if live_peer && exact.is_some_and(|d| d.account_online && selected.is_some_and(|row| row.id != d.id)) {
+        return Err(AppError::new(ErrorCode::PermissionDenied,
+            "该主机身份已关联其他在线设备，请刷新皎月连设备后重试。"));
+    }
     if let Some(previous) = selected.filter(|d| d.uuid.is_some() && !d.matches_uuid(&info.uuid)) {
-        if !same_name(previous) || exact.is_some() {
+        // An online route can still point at a stale profile. Only reconcile
+        // a known UUID for this peer, never a fallback IP or another live row.
+        let compatible = match exact {
+            Some(saved) => directory_matches ||
+                (directory.is_some() && saved.directory_name_key() == directory && same_name(saved)),
+            None => same_name(previous) || directory_matches,
+        };
+        if !compatible {
             return Err(AppError::new(ErrorCode::PermissionDenied,
                 "远程身份与所选设备不符。请核对地址，或从对应设备的详情页连接。"));
         }
@@ -174,7 +188,8 @@ fn identity_candidate<'a>(profiles: &'a [Device], selected: Option<&Device>, inf
         return Ok((Some(device), false));
     }
     let recent = profiles.iter()
-        .filter(|d| same_name(d) && (d.uuid.is_some() || d.last_connected_at.is_some()))
+        .filter(|d| same_name(d) || (directory_matches && d.directory_name_key() == directory))
+        .filter(|d| d.uuid.is_some() || d.last_connected_at.is_some())
         .filter(|d| d.uuid.is_some() || selected.is_none_or(|selected| selected.id != d.id))
         .max_by_key(|d| (d.last_connected_at.as_deref()
             .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok()), &d.observed_at));
@@ -758,6 +773,7 @@ impl Runtime {
             .map(|power| power.status.clone())
             .unwrap_or_else(|_| "无法读取".into());
         Ok(AppSnapshot {
+            directory_refresh_failed: false,
             version: env!("CARGO_PKG_VERSION").into(),
             portable: self.portable,
             data_directory: store.root.to_string_lossy().into(),
@@ -799,6 +815,7 @@ impl Runtime {
         })
     }
     pub async fn refresh(&self) -> Result<AppSnapshot> {
+        let mut directory_failed = false;
         match self.nat.snapshot().await {
             Ok((account, hosts)) => {
                 // Directory refresh must not bind an unconfirmed UUID while
@@ -849,12 +866,14 @@ impl Runtime {
             }
             Err(error) => {
                 tracing::debug!(code = ?error.code, "Native refresh unavailable");
+                directory_failed = true;
                 for device in &mut self.store()?.account_data.devices {
                     device.account_online = false;
                 }
             }
         }
-        let snapshot = self.snapshot().await?;
+        let mut snapshot = self.snapshot().await?;
+        snapshot.directory_refresh_failed = directory_failed;
         let _ = self.app.emit_to("main", "ll:snapshot", &snapshot);
         Ok(snapshot)
     }
@@ -980,11 +999,12 @@ impl Runtime {
         &self,
         selected: Option<&Device>,
         info: &HostInfo,
+        live_peer: bool,
         cancel: &CancellationToken,
     ) -> Result<HostIdentityResolution> {
         let (mut profile, prompt, scope) = {
             let store = self.store()?;
-            let (profile, prompt) = identity_candidate(&store.account_data.devices, selected, info)?;
+            let (profile, prompt) = identity_candidate(&store.account_data.devices, selected, info, live_peer)?;
             (profile.cloned(), prompt, store.account_scope.clone())
         };
         let mut note = None;
@@ -1370,7 +1390,7 @@ impl Runtime {
         if let Ok(snapshot) = self.snapshot().await {
             let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
         }
-        let info = self
+        let (info, live_peer) = self
             .resolve_address(request, device.as_ref(), network.as_ref(), &cancel)
             .await?;
         if cancel.is_cancelled() {
@@ -1384,13 +1404,14 @@ impl Runtime {
             status: if nat_id.is_some() { "online" } else { "unknown" }.into(),
             ..Device::default()
         };
-        self.stream_host(request, info, device.as_ref(), connected, password, &scope, &cancel).await
+        self.stream_host(request, info, live_peer, device.as_ref(), connected, password, &scope, &cancel).await
     }
 
     async fn stream_host(
         self: &Arc<Self>,
         request: &ConnectRequest,
         info: HostInfo,
+        live_peer: bool,
         selected: Option<&Device>,
         mut connected: Device,
         password: Option<&str>,
@@ -1399,7 +1420,7 @@ impl Runtime {
     ) -> Result<()> {
         let direct = connected.source == "direct";
         let code = connected.peer_code.clone();
-        let resolution = self.check_host_identity(selected, &info, cancel).await?;
+        let resolution = self.check_host_identity(selected, &info, live_peer, cancel).await?;
         if resolution.scope != scope {
             return Err(AppError::new(ErrorCode::Busy, "当前设备资料已切换，请重新连接。"));
         }
@@ -1635,7 +1656,7 @@ impl Runtime {
         device: Option<&Device>,
         network: Option<&NetConnection>,
         cancel: &CancellationToken,
-    ) -> Result<HostInfo> {
+    ) -> Result<(HostInfo, bool)> {
         let expected = device.and_then(|d| d.uuid.as_deref());
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         let mut reported = network
@@ -1686,6 +1707,7 @@ impl Runtime {
                 return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
             }
             let account_connection = network.filter(|_| !code_connection);
+            let mut confirmed_address = None;
             if let Some(id) = account_connection.and_then(|connection| connection.peer_id.as_deref()) {
                 let lookup_deadline =
                     (tokio::time::Instant::now() + Duration::from_secs(3)).min(deadline);
@@ -1693,6 +1715,10 @@ impl Runtime {
                     tokio::time::timeout_at(lookup_deadline, self.nat.host_info(id, cancel)).await
                 {
                     if let Some(address) = host.address {
+                        if device.and_then(|d| d.nat_id.as_deref()).is_some_and(|peer| peer.eq_ignore_ascii_case(id))
+                            && device.and_then(Device::directory_name_key) == host_name_key(&host.name) {
+                            confirmed_address = Some(address.clone());
+                        }
                         reported.retain(|previous| previous != &address);
                         reported.insert(0, address);
                     }
@@ -1769,20 +1795,21 @@ impl Runtime {
                     .await
                 {
                     Ok(Ok(info)) => {
+                        let live_peer = explicit.is_none() && confirmed_address.as_ref() == Some(&address);
                         if expected.is_some_and(|uuid| !uuid.eq_ignore_ascii_case(&info.uuid)) {
                             // Only the requested endpoint or a current peer report
                             // can initiate a replacement, never a guessed gateway.
                             let current = explicit_addresses.contains(&address) || reported.contains(&address)
                                 || (reported.is_empty() && saved_address == Some(address.as_str()));
-                            if !current || host_name_key(&info.name).is_none()
-                                || device.and_then(Device::host_name_key) != host_name_key(&info.name) {
+                            if !current || identity_candidate(&self.store()?.account_data.devices,
+                                device, &info, live_peer).is_err() {
                                 identity_error = Some(AppError::new(ErrorCode::PermissionDenied,
                                     "远程主机身份与所选设备不同，请核对组网地址。"));
                                 continue;
                             }
                         }
                         match tokio::time::timeout_at(deadline, info.check_https_port(cancel)).await {
-                            Ok(Ok(())) => return Ok(info),
+                            Ok(Ok(())) => return Ok((info, live_peer)),
                             Ok(Err(error)) if error.code == ErrorCode::Canceled => {
                                 return Err(error)
                             }
@@ -2846,16 +2873,39 @@ mod host_candidate_tests {
 }
 
 #[test]
+fn only_current_directory_route_can_recover_a_known_matching_identity() {
+    let stale = Device { account_online: true, account_host_name: Some("Office".into()),
+        host_name: "Stale".into(), uuid: Some("old".into()), nat_id: Some("new-peer".into()),
+        source: "account".into(), ..Device::default() };
+    let paired = Device { host_name: "Office".into(), uuid: Some("matching".into()),
+        last_connected_at: Some("2026-12-15T10:10:10Z".into()), ..Device::default() };
+    let mut profiles = [stale.clone(), paired.clone()];
+    let mut host = HostInfo { name: "OFFICE.".into(), uuid: "MATCHING".into(),
+        https_port: 47984, address: "10.1.2.3".into() };
+    assert!(identity_candidate(&profiles, Some(&stale), &host, false).is_err());
+    let (known, prompt) = identity_candidate(&profiles, Some(&stale), &host, true).unwrap();
+    assert!(!prompt && known.unwrap().id == paired.id);
+    profiles[1].account_online = true;
+    assert!(identity_candidate(&profiles, Some(&stale), &host, true).is_err());
+    profiles[1].account_online = false;
+    host.name = "Unexpected".into();
+    assert!(identity_candidate(&profiles, Some(&stale), &host, true).is_err());
+    host.uuid = "unknown".into();
+    host.name = "Office".into();
+    assert!(identity_candidate(&profiles, Some(&stale), &host, true).unwrap().1);
+}
+
+#[test]
 fn identity_prompt_requires_a_valid_name_and_an_unknown_identity() {
     let saved = Device { host_name: "Office".into(), uuid: Some("old".into()), last_connected_at: Some("2026-12-15T10:10:10Z".into()), ..Device::default() };
     let row = Device { host_name: "OFFICE".into(), ..Device::default() };
     let mut host = HostInfo { name: "office.".into(), uuid: "new".into(), https_port: 47984, address: "10.1.2.3".into() };
     let profiles = [saved.clone(), row.clone()];
-    let (candidate, prompt) = identity_candidate(&profiles, Some(&row), &host).unwrap();
+    let (candidate, prompt) = identity_candidate(&profiles, Some(&row), &host, false).unwrap();
     assert!(prompt && candidate.unwrap().id == saved.id);
-    assert!(!identity_candidate(&profiles[1..], Some(&row), &host).unwrap().1);
+    assert!(!identity_candidate(&profiles[1..], Some(&row), &host, false).unwrap().1);
     host.name = "远程电脑".into();
-    assert!(identity_candidate(&profiles, Some(&saved), &host).is_err());
+    assert!(identity_candidate(&profiles, Some(&saved), &host, false).is_err());
     host.uuid = "OLD".into();
-    assert!(!identity_candidate(&profiles, Some(&saved), &host).unwrap().1);
+    assert!(!identity_candidate(&profiles, Some(&saved), &host, false).unwrap().1);
 }

@@ -55,7 +55,11 @@ test('收藏设备的删除动作与打开详情分离，取消回到原按钮�
   await dialog.getByRole('button', { name: '删除设备', exact: true }).click()
   await expect(device).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '还没有收藏设备' })).toBeVisible()
-  await expect(page.locator('#nav-devices')).not.toContainText('大娃家')
+  await page.getByRole('button', { name: '刷新皎月连设备' }).click()
+  const online = page.locator('#nav-devices').getByRole('button', { name: '大娃家' })
+  await expect(online).toHaveCount(1)
+  await online.click()
+  await expect(page.locator('.device-header .favorite-button')).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('记录搜索和单条删除保留设备资料与其他记录', async ({ page }) => {

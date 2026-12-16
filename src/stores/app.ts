@@ -162,7 +162,7 @@ export const useAppStore = defineStore('app', () => {
   }
   async function deleteSavedDevice(deviceId: string) {
     const value = await run(() => bridge.deleteDevice(deviceId))
-    if (value) { apply(value); tell('已删除设备及连接记录。') }
+    if (value) { apply(value); tell('已删除本机设备资料及连接记录。') }
     else await refreshBackground()
   }
   async function deleteHistoryEntry(recordId: string) {

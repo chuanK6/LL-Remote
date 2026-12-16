@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChevronDown, History, Monitor, MonitorUp, Moon, Network, PanelsTopLeft, Settings, Star, Sun, Waypoints, X } from 'lucide-vue-next'
+import { ChevronDown, History, Monitor, MonitorUp, Moon, Network, PanelsTopLeft, RefreshCw, Settings, Star, Sun, Waypoints, X } from 'lucide-vue-next'
 import logo from '../../src-tauri/icons/128x128.png'
 import { onlineDeviceName } from '../domain'
 import { useAppStore } from '../stores/app'
@@ -48,9 +48,14 @@ function visit(path: string) {
         </button>
       </div>
 
-      <button class="section-toggle" :aria-expanded="open.devices" aria-controls="nav-devices" @click="open.devices = !open.devices">
-        我的设备<span v-if="devices.length" aria-hidden="true">{{ devices.length }}</span><ChevronDown :size="14" />
-      </button>
+      <div class="device-heading">
+        <button class="section-toggle" :aria-expanded="open.devices" aria-controls="nav-devices" @click="open.devices = !open.devices">
+          我的设备<span v-if="devices.length" aria-hidden="true">{{ devices.length }}</span><ChevronDown :size="14" />
+        </button>
+        <button v-if="app.snapshot.account.authenticated || app.snapshot.directoryRefreshFailed" class="plain-icon"
+          aria-label="刷新皎月连设备" title="刷新皎月连设备" :disabled="app.loading"
+          @click="open.devices = true; app.refresh()"><RefreshCw :size="14" /></button>
+      </div>
       <div v-show="open.devices" id="nav-devices">
         <button v-for="device in devices" :key="device.id" class="device-button nav-button online"
           :aria-current="['device', 'quick-apps'].includes(String(route.name)) && route.params.id === device.id ? 'page' : undefined"
@@ -64,8 +69,9 @@ function visit(path: string) {
             class="active-stream" :size="15" aria-label="远控中" />
         </button>
         <template v-if="!devices.length && app.initialized">
-          <p v-if="app.snapshot.account.authenticated" class="nav-empty">暂无同账号在线设备</p>
-          <button v-else class="nav-button login-link" @click="visit('/login')">登录后查看在线设备</button>
+          <p v-if="app.snapshot.directoryRefreshFailed" class="nav-empty">读取皎月连设备失败，请刷新重试</p>
+          <p v-else-if="app.snapshot.account.authenticated" class="nav-empty">暂无同账号在线设备</p>
+          <button v-if="!app.snapshot.account.authenticated" class="nav-button login-link" @click="visit('/login')">登录后查看在线设备</button>
         </template>
       </div>
 
@@ -136,7 +142,10 @@ function visit(path: string) {
   font-weight: var(--medium);
 }
 .section-toggle span { font-variant-numeric: tabular-nums; }
-.section-toggle:not(:first-child) { margin-top: 18px; }
+.device-heading { display: flex; align-items: center; margin-bottom: 4px; }
+.device-heading .section-toggle { flex: 1; margin-bottom: 0; }
+.device-heading .plain-icon { color: var(--muted); }
+.device-heading, .section-toggle:not(:first-child) { margin-top: 18px; }
 .section-toggle svg { transition: transform var(--fast); }
 .section-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
 .section-toggle:hover, .nav-button:hover { background: var(--hover); color: var(--ink); }
@@ -158,7 +167,7 @@ function visit(path: string) {
 .footer-nav { flex: none; padding: 10px 12px; border-top: 1px solid var(--divider); }
 @media (max-height: 690px) {
   .sidebar-scroll { padding-block: 4px; }
-  .section-toggle:not(:first-child) { margin-top: 8px; }
+  .device-heading, .section-toggle:not(:first-child) { margin-top: 8px; }
   .nav-button { min-height: 35px; padding-block: 5px; }
   .footer-nav { padding-block: 6px; }
 }

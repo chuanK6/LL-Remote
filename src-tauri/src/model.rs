@@ -473,6 +473,11 @@ impl Device {
             .or_else(|| host_name_key(&self.host_name))
     }
 
+    pub fn directory_name_key(&self) -> Option<String> {
+        self.account_host_name.as_deref().and_then(host_name_key)
+            .or_else(|| (self.source == "account").then(|| self.host_name_key()).flatten())
+    }
+
     pub fn connection_code(&self) -> Option<&str> {
         if self.account_online && self.nat_id.is_some() {
             None
@@ -713,6 +718,7 @@ pub struct Diagnostic {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
+    pub directory_refresh_failed: bool,
     pub version: String,
     pub portable: bool,
     pub data_directory: String,

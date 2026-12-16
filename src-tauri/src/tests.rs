@@ -323,6 +323,69 @@ fn saved_device_history(id: &str, device_id: &str) -> HistoryEntry {
 }
 
 #[test]
+fn directory_uses_last_success_despite_recycled_ids_and_newer_observations() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path().into()).unwrap();
+    let mut latest = account_directory_device("prior", "Office", Some("wanted"));
+    latest.last_connected_at = Some("2026-12-16T10:00:00+08:00".into());
+    latest.preferences.bitrate_kbps = 37000;
+    latest.sunshine_host_name = Some("Office".into());
+    let mut stale = account_directory_device("current", "Office", Some("other"));
+    stale.host_name = "Previous".into();
+    stale.last_connected_at = Some("2026-12-16T01:00:00Z".into());
+    stale.observed_at = Some("2026-12-20T01:00:00Z".into());
+    stale.known_nat_ids = vec!["current".into(), "another".into()];
+    let blank = account_directory_device("temp", "Office", None);
+    store.account_data.devices = vec![stale.clone(), latest.clone(), blank.clone()];
+    store.account_data.history.push(saved_device_history("recent", &latest.id));
+    store.account_data.history.push(saved_device_history("earlier", &stale.id));
+    let rows = vec![account_directory_device("current", " OFFICE. ", None),
+        account_directory_device("another", "Laptop", None)];
+    for _ in 0..3 {
+        store.merge_account_directory(rows.clone());
+        let chosen = store.device(&latest.id).unwrap();
+        assert!(chosen.account_online && chosen.matches_uuid("wanted"));
+        assert_eq!(chosen.nat_id.as_deref(), Some("current"));
+        assert_eq!(chosen.preferences.bitrate_kbps, 37000);
+        assert!(!store.device(&stale.id).unwrap().account_online);
+        assert!(store.device(&blank.id).is_err());
+        assert_eq!(store.account_data.devices.iter().filter(|d| d.account_online).count(), 2);
+        assert_eq!(store.account_data.devices.len(), 3);
+        store.save_devices().unwrap();
+        store = Store::open(root.path().into()).unwrap();
+    }
+    assert_eq!(store.account_data.history[1].device_id.as_ref(), Some(&stale.id));
+}
+
+#[test]
+fn directory_restores_deleted_live_entry_without_restoring_local_data_or_collapsing_peers() {
+    let root = tempfile::tempdir().unwrap();
+    for reverse in [true, false] {
+        let mut store = Store::open(root.path().into()).unwrap();
+        let mut saved = account_directory_device("one", "Desktop", Some("paired"));
+        saved.known_nat_ids = vec!["two".into()];
+        saved.favorite = true;
+        saved.note = "old".into();
+        store.account_data.devices = vec![saved.clone()];
+        store.account_data.history.push(saved_device_history("old", &saved.id));
+        let mut rows = vec![account_directory_device("one", "Desktop", None),
+            account_directory_device("two", "Desktop", None)];
+        if reverse { rows.reverse(); }
+        store.merge_account_directory(rows.clone());
+        assert_eq!(store.account_data.devices.iter().filter(|d| d.account_online).count(), 2);
+        assert_eq!(store.device(&saved.id).unwrap().nat_id.as_deref(), Some("one"));
+        store.remove_device(&saved.id).unwrap();
+        store.merge_account_directory(rows.clone());
+        rows.reverse();
+        store.merge_account_directory(rows);
+        assert_eq!(store.account_data.devices.len(), 2);
+        assert!(store.account_data.history.is_empty());
+        assert!(store.account_data.devices.iter().all(|d| d.account_online && d.id != saved.id
+            && !d.favorite && d.note.is_empty() && d.uuid.is_none()));
+    }
+}
+
+#[test]
 fn account_reconnect_preserves_wallpaper_and_all_history_and_favorite_views_share_edits() {
     let (_root, mut store, source) = wallpaper_fixture();
     let saved = &mut store.account_data.devices[0];
@@ -1024,6 +1087,50 @@ fn confirmed_repair_retains_identity_links_and_both_routes() {
     let saved = store.device(&id).unwrap();
     assert_eq!(saved.address, row.address);
     assert_eq!(saved.direct_address.as_deref(), Some("192.168.1.2:47989"));
+}
+
+#[test]
+#[ignore = "Replays directory changes against a temporary copy of the specified devices.json"]
+fn inspect_directory_refresh_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let input = std::env::var_os("LLREMOTE_DEVICE_FIXTURE").unwrap();
+    let directory = root.path().join("accounts/unassigned");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::copy(input, directory.join("devices.json")).unwrap();
+    let mut store = Store::open(root.path().into()).unwrap();
+    let original = store.account_data.clone();
+    let names: std::collections::BTreeSet<_> = original.devices.iter()
+        .filter_map(Device::directory_name_key).collect();
+    let rows: Vec<_> = names.iter().enumerate().map(|(index, name)|
+        account_directory_device(&format!("rotated-{index}"), name, None)).collect();
+    assert!(!rows.is_empty());
+    for _ in 0..3 {
+        store.merge_account_directory(rows.clone());
+        for name in &names {
+            let expected = original.devices.iter().filter(|d| d.directory_name_key().as_ref() == Some(name))
+                .max_by_key(|d| d.last_connected_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())).unwrap();
+            let current: Vec<_> = store.account_data.devices.iter()
+                .filter(|d| d.account_online && d.directory_name_key().as_ref() == Some(name)).collect();
+            assert_eq!(current.len(), 1);
+            if expected.last_connected_at.is_some() {
+                assert!(current[0].id == expected.id && current[0].uuid == expected.uuid);
+                assert!(current[0].preferences == expected.preferences);
+            }
+        }
+        assert_eq!(original.history.len(), store.account_data.history.len());
+        assert!(store.account_data.history.iter().filter_map(|e| e.device_id.as_ref())
+            .all(|id| store.device(id).is_ok()));
+        store.save_devices().unwrap();
+        store = Store::open(root.path().into()).unwrap();
+    }
+    store.merge_account_directory(rows.clone());
+    let removed = store.account_data.devices.iter().find(|d| d.account_online).unwrap().id.clone();
+    store.remove_device(&removed).unwrap();
+    store.merge_account_directory(rows);
+    assert!(store.device(&removed).is_err());
+    assert_eq!(store.account_data.devices.iter().filter(|d| d.account_online).count(), names.len());
+    println!("{} original profiles, {} directory names, {} history entries before simulated deletion",
+        original.devices.len(), names.len(), original.history.len());
 }
 
 #[test]

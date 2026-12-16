@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-17",
+  "version": "0.1.24",
+  "tag": "v0.1.24",
+  "candidate": "v13",
+  "scope": "用户确认 v13 验证通过。主程序按 0.1.24 重编，沿用 v13 的内核和配套源码。",
+  "candidateChecks": [
+    "0.1.23-directory-v13.json"
+  ],
+  "releaseChecks": {
+    "tauriReleaseBuild": "passed",
+    "vueTscAndViteBuild": "passed",
+    "productVersion": "0.1.24",
+    "rustPassed": 118,
+    "rustIgnored": 7,
+    "unitPassed": 71,
+    "playwrightPassed": 50
+  },
+  "limits": "资料副本的模拟验证见 v13 记录。正式构建未另行执行双机配对和串流实测。",
+  "sha256": {
+    "LLRemote.exe": "2937a467669c20178a0b219f597600306b76f8d9149437dd74e8d2069f573adc",
+    "engines/Moonlight/Moonlight.exe": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+    "notices/sources/Moonlight-v6.2.0-LLRemote.zip": "0c826611f11803e54bd42fff749316016ca13cafde7b0b0bdd5ad45bdf604702"
+  },
+  "archive": "LLRemote-Portable-x64-0.1.24.zip",
+  "checkedNativeBinaries": 142,
+  "bundledWebView2Binaries": 0,
+  "webview2Delivery": "system-evergreen",
+  "nestedQtPluginsChecked": true,
+  "pinnedComponentHashesMatch": true,
+  "resourceFilesCompared": 1604,
+  "nsisBundleMarkerAccepted": false,
+  "missingDependencies": 0,
+  "systemBaseline": "Current local Windows; clean Windows acceptance deferred",
+  "allBundledEngineFilesMatchV13": true,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false
+}

@@ -207,6 +207,6 @@ impl Runtime {
             direct_address: Some(info.address.clone()),
             ..Device::default()
         };
-        self.stream_host(request, info, device, connected, None, &scope, &cancel).await
+        self.stream_host(request, info, false, device, connected, None, &scope, &cancel).await
     }
 }

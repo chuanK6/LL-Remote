@@ -63,7 +63,7 @@ if (Test-Path -LiteralPath $taskReleaseNotes) {
     Copy-Item -LiteralPath $taskReleaseNotes -Destination $taskReleaseNotesTarget -Force
 }
 $taskReleaseImage = Join-Path $taskWorkspace ('docs\releases\' + $taskVersion + '-assist.png')
-if ($taskVersion -eq '0.1.23') {
+if ($taskVersion -in @('0.1.23','0.1.24')) {
     $taskReleaseImage = Join-Path $taskWorkspace 'docs\releases\0.1.22-assist.png'
 }
 if ((Test-Path -LiteralPath $taskReleaseNotes) -and (Test-Path -LiteralPath $taskReleaseImage)) {
@@ -73,6 +73,9 @@ $taskValidationSource = Join-Path $taskWorkspace ('docs\validation\' + $taskVers
 if (Test-Path -LiteralPath $taskValidationSource) { New-Item -ItemType Directory -Path (Join-Path $taskPackageDocs 'validation') -Force | Out-Null; Copy-Item -LiteralPath $taskValidationSource -Destination (Join-Path $taskPackageDocs 'validation') -Force }
 $taskValidationDirectory = Join-Path $taskWorkspace 'docs\validation'
 $taskValidationFiles = @(Get-ChildItem -LiteralPath $taskValidationDirectory -File -Filter ($taskVersion + '-*.json'))
+if ($taskVersion -eq '0.1.24') {
+    $taskValidationFiles += Get-Item -LiteralPath (Join-Path $taskValidationDirectory '0.1.23-directory-v13.json')
+}
 if ($taskVersion -eq '0.1.23') {
     $taskValidationFiles += Get-Item -LiteralPath (Join-Path $taskValidationDirectory '0.1.22-profile-v12.json')
 }

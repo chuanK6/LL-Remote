@@ -477,7 +477,8 @@ pub async fn delete_device(
         runtime.nat.disconnect_device(&device).await?;
     }
     runtime.store()?.remove_device(&device_id)?;
-    runtime.snapshot().await
+    // Local deletion does not unsubscribe a host from the account directory.
+    runtime.refresh().await
 }
 #[tauri::command]
 pub async fn delete_history_entry(
