@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-16",
+  "version": "0.1.23",
+  "tag": "v0.1.23",
+  "candidate": "v12",
+  "scope": "以 0.1.23 版本号重编主程序，沿用 v12 的 Moonlight、Sunshine 和配套源码。",
+  "candidateChecks": [
+    "0.1.22-profile-v12.json"
+  ],
+  "releaseChecks": {
+    "tauriReleaseBuild": "passed",
+    "vueTscAndViteBuild": "passed",
+    "productVersion": "0.1.23",
+    "rustPassed": 114,
+    "rustIgnored": 6,
+    "unitPassed": 70,
+    "playwrightPassed": 50
+  },
+  "limits": "试用反馈为基本成功。签到表单和防火墙模拟、旧资料副本迁移见 v12 记录。未单独验证 Windows 10 官网登录、管理员防火墙实际变更、双机重新配对。",
+  "sha256": {
+    "LLRemote.exe": "ba6cf9a783973a2823a405069edc0195ad49c479b80d4672948725f4d73e1d0a",
+    "engines/Moonlight/Moonlight.exe": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+    "notices/sources/Moonlight-v6.2.0-LLRemote.zip": "0c826611f11803e54bd42fff749316016ca13cafde7b0b0bdd5ad45bdf604702"
+  },
+  "archive": "LLRemote-Portable-x64-0.1.23.zip",
+  "checkedNativeBinaries": 142,
+  "bundledWebView2Binaries": 0,
+  "webview2Delivery": "system-evergreen",
+  "nestedQtPluginsChecked": true,
+  "pinnedComponentHashesMatch": true,
+  "resourceFilesCompared": 1604,
+  "nsisBundleMarkerAccepted": false,
+  "missingDependencies": 0,
+  "systemBaseline": "Current local Windows; clean Windows acceptance deferred",
+  "allBundledEngineFilesMatchV12": true,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false
+}

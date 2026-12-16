@@ -69,6 +69,7 @@ export const bridge = {
   directAddresses: () => call<string[]>('direct_addresses'),
   setDirectAcceptance: (access: DirectAccess | null, address: string | null) => call<AppSnapshot>('set_direct_acceptance', { access, address }),
   roleSwitchDecision: (sessionId: string, enabled: boolean) => call<void>('resolve_role_switch', { sessionId, enabled }),
+  hostIdentityDecision: (sessionId: string, sameHost: boolean, note: string) => call<void>('resolve_host_identity', { sessionId, sameHost, note }),
   cancel: () => call<SessionSnapshot>('cancel_connection'),
   disconnect: (sessionId: string) => call<SessionSnapshot>('disconnect_session', { sessionId }),
   disconnectDevice: (deviceId: string) => call<AppSnapshot>('disconnect_device', { deviceId }),

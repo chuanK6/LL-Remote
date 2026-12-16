@@ -45,7 +45,7 @@ test('最小窗口导航支持键盘、Esc、跳转和恢复到侧栏', async ({
   await fit(page)
 })
 
-test('跨第二批记录返回原位置并保留搜索、焦点和长名称', async ({ page }) => {
+test('只保留最近 60 条真实记录，返回时保留搜索、焦点和长名称', async ({ page }) => {
   await page.goto('/#/history')
   await expect(page.getByRole('link')).toHaveCount(2)
   await page.evaluate(async () => {
@@ -62,8 +62,10 @@ test('跨第二批记录返回原位置并保留搜索、焦点和长名称', as
   const search = page.getByRole('searchbox')
   await search.fill('研发')
   await expect(page.getByRole('link')).toHaveCount(60)
-  await button(page, '显示更多记录').click()
-  const link = page.getByRole('link').nth(60)
+  await expect(button(page, '显示更多记录')).toHaveCount(0)
+  const link = page.getByRole('link').nth(59)
+  await expect(link).toHaveAttribute('href', /record-59\?/)
+  await link.focus()
   await expect(link).toBeFocused()
   await fit(page)
   const y = await page.locator('.workspace').evaluate(e => e.scrollTop)

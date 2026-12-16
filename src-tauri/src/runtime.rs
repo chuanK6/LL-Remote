@@ -116,6 +116,7 @@ pub struct SessionData {
     role_resume: Option<RoleResume>,
     role_conflict_address: Option<String>,
     role_switch_prompt: Option<tokio::sync::oneshot::Sender<bool>>,
+    host_identity_prompt: Option<tokio::sync::oneshot::Sender<HostIdentityDecision>>,
 }
 pub struct Runtime {
     pub app: AppHandle,
@@ -150,6 +151,39 @@ pub struct Runtime {
     pub moonlight_settings_target: StdMutex<Option<(String, Option<String>)>>,
     pending_pairing_ids: StdMutex<Vec<String>>,
 }
+
+struct HostIdentityResolution {
+    profile: Option<Device>,
+    note: Option<String>,
+    scope: String,
+}
+
+fn identity_candidate<'a>(profiles: &'a [Device], selected: Option<&Device>, info: &HostInfo)
+    -> Result<(Option<&'a Device>, bool)>
+{
+    let key = host_name_key(&info.name);
+    let same_name = |device: &Device| key.is_some() && device.host_name_key() == key;
+    let exact = profiles.iter().find(|d| d.matches_uuid(&info.uuid));
+    if let Some(previous) = selected.filter(|d| d.uuid.is_some() && !d.matches_uuid(&info.uuid)) {
+        if !same_name(previous) || exact.is_some() {
+            return Err(AppError::new(ErrorCode::PermissionDenied,
+                "远程身份与所选设备不符。请核对地址，或从对应设备的详情页连接。"));
+        }
+    }
+    if let Some(device) = exact {
+        return Ok((Some(device), false));
+    }
+    let recent = profiles.iter()
+        .filter(|d| same_name(d) && (d.uuid.is_some() || d.last_connected_at.is_some()))
+        .filter(|d| d.uuid.is_some() || selected.is_none_or(|selected| selected.id != d.id))
+        .max_by_key(|d| (d.last_connected_at.as_deref()
+            .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok()), &d.observed_at));
+    if recent.is_some() {
+        return Ok((recent, true));
+    }
+    Ok((selected.and_then(|d| profiles.iter().find(|p| p.id == d.id)), false))
+}
+
 impl Runtime {
     pub fn create(app: AppHandle) -> Result<Arc<Self>> {
         let executable = std::env::current_exe()?;
@@ -265,6 +299,7 @@ impl Runtime {
                 role_resume: None,
                 role_conflict_address: None,
                 role_switch_prompt: None,
+                host_identity_prompt: None,
             }),
             gate: Arc::new(Semaphore::new(1)),
             portable,
@@ -766,24 +801,8 @@ impl Runtime {
     pub async fn refresh(&self) -> Result<AppSnapshot> {
         match self.nat.snapshot().await {
             Ok((account, hosts)) => {
-                let connection = self.nat.cached_connection().await;
-                let active_host = connection.as_ref().and_then(|connection| {
-                    hosts
-                        .iter()
-                        .find(|host| connection.peer_id.as_deref() == Some(&host.id))
-                });
-                let verified = if let Some(host) = active_host {
-                    if let Some(address) = &host.address {
-                        probe_host(address, None, &CancellationToken::new())
-                            .await
-                            .ok()
-                            .map(|info| (host.id.clone(), info))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
+                // Directory refresh must not bind an unconfirmed UUID while
+                // the foreground connection is still checking the target.
                 let mut store = self.store()?;
                 if account.authenticated {
                     store.switch_account(account.username.as_deref())?;
@@ -803,15 +822,14 @@ impl Runtime {
                     }
                     let mut directory = Vec::new();
                     for host in hosts.into_iter().filter(|host| host.online) {
-                        let info = verified.as_ref().filter(|(id, _)| id == &host.id).map(|(_, info)| info);
-                        let name = info.map_or_else(|| host.name.clone(), |info| info.name.clone());
+                        let name = host_name_key(&host.name).map(|_| host.name.trim().to_owned())
+                            .unwrap_or_else(|| "未命名设备".into());
                         let device = Device {
                             host_name: name.clone(),
                             display_name: name,
                             source: "account".into(),
-                            uuid: info.map(|info| info.uuid.clone()),
                             nat_id: Some(host.id),
-                            account_host_name: (!host.name.trim().is_empty()).then_some(host.name),
+                            account_host_name: host_name_key(&host.name).map(|_| host.name.trim().to_owned()),
                             address: host.address,
                             status: "online".into(),
                             service_ready: host.service_ready,
@@ -928,6 +946,107 @@ impl Runtime {
         tracing::info!(stage, ?error_code, "Connection state changed");
         self.emit_session(&snapshot);
     }
+
+    pub async fn resolve_host_identity(
+        &self,
+        session_id: &str,
+        same_host: bool,
+        note: String,
+    ) -> Result<()> {
+        let note = note.trim().to_owned();
+        if !same_host && (note.is_empty() || note.chars().count() > 256) {
+            return Err(AppError::new(
+                ErrorCode::InvalidInput,
+                "请为这台同名电脑填写 1–256 个字符的备注。",
+            ));
+        }
+        let sender = {
+            let mut session = self.session.lock().await;
+            if session.snapshot.id.as_deref() != Some(session_id)
+                || session.snapshot.stage != "awaitingHostIdentity"
+            {
+                return Err(AppError::new(ErrorCode::SessionEnded, "此设备确认请求已结束。"));
+            }
+            session.host_identity_prompt.take().ok_or_else(|| {
+                AppError::new(ErrorCode::SessionEnded, "此设备确认请求已结束。")
+            })?
+        };
+        sender
+            .send(HostIdentityDecision { same_host, note })
+            .map_err(|_| AppError::new(ErrorCode::SessionEnded, "此设备确认请求已结束。"))
+    }
+
+    async fn check_host_identity(
+        &self,
+        selected: Option<&Device>,
+        info: &HostInfo,
+        cancel: &CancellationToken,
+    ) -> Result<HostIdentityResolution> {
+        let (mut profile, prompt, scope) = {
+            let store = self.store()?;
+            let (profile, prompt) = identity_candidate(&store.account_data.devices, selected, info)?;
+            (profile.cloned(), prompt, store.account_scope.clone())
+        };
+        let mut note = None;
+        if prompt {
+            let candidate = profile.as_ref().expect("identity prompt has a candidate");
+            let decision = self.wait_for_host_identity(candidate, &info.name, cancel).await?;
+            if !decision.same_host {
+                profile = None;
+                note = Some(decision.note);
+            }
+        }
+        if cancel.is_cancelled() {
+            return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
+        }
+        Ok(HostIdentityResolution { profile, note, scope })
+    }
+
+    async fn wait_for_host_identity(
+        &self,
+        candidate: &Device,
+        host_name: &str,
+        cancel: &CancellationToken,
+    ) -> Result<HostIdentityDecision> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let snapshot = {
+            let mut session = self.session.lock().await;
+            if cancel.is_cancelled() {
+                return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
+            }
+            session.host_identity_prompt = Some(sender);
+            session.snapshot.host_identity_prompt = Some(HostIdentityPrompt {
+                host_name: host_name.into(),
+                recent_device_name: if !candidate.note.trim().is_empty() {
+                    format!("{}（{}）", candidate.host_name, candidate.note)
+                } else if candidate.display_name.trim().is_empty() {
+                    candidate.host_name.clone()
+                } else {
+                    candidate.display_name.clone()
+                },
+                last_connected_at: candidate.last_connected_at.clone(),
+            });
+            session.snapshot.stage = "awaitingHostIdentity".into();
+            session.snapshot.clone()
+        };
+        crate::show_main_window(&self.app);
+        self.emit_session(&snapshot);
+        let result = tokio::select! {
+            _ = cancel.cancelled() => Err(AppError::new(ErrorCode::Canceled, "连接已取消。")),
+            decision = receiver => decision.map_err(|_| AppError::new(ErrorCode::Canceled, "设备确认已结束。")),
+        };
+        let snapshot = {
+            let mut session = self.session.lock().await;
+            session.host_identity_prompt = None;
+            session.snapshot.host_identity_prompt = None;
+            if session.snapshot.stage == "awaitingHostIdentity" && !cancel.is_cancelled() {
+                session.snapshot.stage = "checkingHost".into();
+            }
+            session.snapshot.clone()
+        };
+        self.emit_session(&snapshot);
+        result
+    }
     pub fn emit_session(&self, snapshot: &SessionSnapshot) {
         let _ = self.app.emit_to("main", "ll:session", snapshot);
         let _ = self.app.emit_to("session-controls", "ll:session", snapshot);
@@ -972,7 +1091,7 @@ impl Runtime {
             .transpose()?;
         if request.peer_code.is_none()
             && device.as_ref().is_some_and(|device| {
-                device.peer_code.is_some()
+                device.connection_code().is_some()
                     && device
                         .address
                         .as_deref()
@@ -1016,6 +1135,7 @@ impl Runtime {
             session.direct = direct;
             session.role_conflict_address = None;
             session.role_switch_prompt = None;
+            session.host_identity_prompt = None;
             session.pipe_name = format!("LLRemote-{id}");
             session.token = Zeroizing::new(format!(
                 "{}{}",
@@ -1024,6 +1144,8 @@ impl Runtime {
             ));
             session.snapshot = SessionSnapshot {
                 viewing: request.viewing,
+                requested_device_id: request.device_id.clone(),
+                direct,
                 id: Some(id),
                 device_id: request.device_id.clone(),
                 device_name: device.as_ref().map(|d| {
@@ -1141,23 +1263,11 @@ impl Runtime {
             .as_deref()
             .map(|id| self.store()?.device(id))
             .transpose()?;
-        let mut preferences = device
-            .as_ref()
-            .map(|d| d.preferences.clone())
-            .unwrap_or_else(|| {
-                self.store()
-                    .map(|s| s.preferences.stream.clone())
-                    .unwrap_or_default()
-            });
-        // Fresh connections open in a window even when migrated/native settings
-        // remember fullscreen. Internal reconnects use the active session's
-        // preferences, so switching fullscreen during a session still persists
-        // through quality changes.
-        preferences.window_mode = "windowed".into();
+        let scope = self.store()?.account_scope.clone();
         let code = request
             .peer_code
             .as_deref()
-            .or_else(|| device.as_ref().and_then(|d| d.peer_code.as_deref()));
+            .or_else(|| device.as_ref().and_then(Device::connection_code));
         let nat_id = if code.is_none() {
             device.as_ref().and_then(|d| d.nat_id.as_deref())
         } else {
@@ -1256,26 +1366,6 @@ impl Runtime {
         if cancel.is_cancelled() {
             return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
         }
-        if let Some(network) = &network {
-            let id = {
-                let mut store = self.store()?;
-                let mut connected = device.clone().unwrap_or_default();
-                connected.nat_id = network.peer_id.clone().or(connected.nat_id);
-                connected.peer_code = code.map(str::to_owned).or(connected.peer_code);
-                connected.observed_at = Some(now());
-                if connected.host_name.is_empty() {
-                    connected.host_name = code
-                        .map(|code| format!("识别码 {code}"))
-                        .unwrap_or_else(|| "已连接设备".into());
-                    connected.display_name = connected.host_name.clone();
-                    connected.source = if code.is_some() { "code" } else { "account" }.into();
-                }
-                let id = store.merge_device(connected);
-                store.save_devices()?;
-                id
-            };
-            self.session.lock().await.snapshot.device_id = Some(id);
-        }
         self.stage("checkingHost", None).await;
         if let Ok(snapshot) = self.snapshot().await {
             let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
@@ -1286,80 +1376,53 @@ impl Runtime {
         if cancel.is_cancelled() {
             return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
         }
-        let selected_id = self.session.lock().await.snapshot.device_id.clone();
-        let id = {
-            let mut store = self.store()?;
-            let mut connected = Device {
-                host_name: info.name.clone(),
-                display_name: info.name.clone(),
-                source: if code.is_some() { "code" } else { "account" }.into(),
-                nat_id: network
-                    .as_ref()
-                    .and_then(|network| network.peer_id.clone())
-                    .or_else(|| device.as_ref().and_then(|device| device.nat_id.clone())),
-                uuid: Some(info.uuid.clone()),
-                address: Some(info.address.clone()),
-                peer_code: code.map(str::to_owned),
-                status: if nat_id.is_some() {
-                    "online"
-                } else {
-                    "unknown"
-                }
-                .into(),
-                service_ready: Some(true),
-                observed_at: Some(now()),
-                preferences: preferences.clone(),
-                ..Device::default()
-            };
-            if let Some(selected) = selected_id.as_deref().and_then(|id| store.device(id).ok()) {
-                if selected
-                    .uuid
-                    .as_deref()
-                    .is_none_or(|uuid| uuid.eq_ignore_ascii_case(&info.uuid))
-                {
-                    connected.id = selected.id;
-                }
-            }
-            if code.is_some() {
-                if let Some(password) = password {
-                    let reference =
-                        Vault::reference(&store.account_scope, &connected.credential_identity()?);
-                    self.vault.put(
-                        &reference,
-                        &SecretRecord {
-                            username: String::new(),
-                            password: password.into(),
-                        },
-                    )?;
-                    connected.credential_ref = Some(reference);
-                    connected.credential_state = "valid".into();
-                }
-            }
-            let id = store.merge_device(connected);
-            store.save_devices()?;
-            id
+        let connected = Device {
+            source: if code.is_some() { "code" } else { "account" }.into(),
+            nat_id: network.as_ref().and_then(|network| network.peer_id.clone())
+                .or_else(|| device.as_ref().and_then(|device| device.nat_id.clone())),
+            peer_code: code.map(str::to_owned),
+            status: if nat_id.is_some() { "online" } else { "unknown" }.into(),
+            ..Device::default()
         };
-        {
-            let mut session = self.session.lock().await;
-            session.snapshot.device_id = Some(id.clone());
-            session.snapshot.device_name = Some(info.name.clone());
-            session.address = Some(info.address.clone());
-        }
-        if let Ok(snapshot) = self.snapshot().await {
-            let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
-        }
-        self.stream_host(request, info, preferences, code, false, &cancel).await
+        self.stream_host(request, info, device.as_ref(), connected, password, &scope, &cancel).await
     }
 
     async fn stream_host(
         self: &Arc<Self>,
         request: &ConnectRequest,
         info: HostInfo,
-        preferences: StreamPreferences,
-        code: Option<&str>,
-        direct: bool,
+        selected: Option<&Device>,
+        mut connected: Device,
+        password: Option<&str>,
+        scope: &str,
         cancel: &CancellationToken,
     ) -> Result<()> {
+        let direct = connected.source == "direct";
+        let code = connected.peer_code.clone();
+        let resolution = self.check_host_identity(selected, &info, cancel).await?;
+        if resolution.scope != scope {
+            return Err(AppError::new(ErrorCode::Busy, "当前设备资料已切换，请重新连接。"));
+        }
+        let mut preferences = self.store()?.preferences.stream.clone();
+        if let Some(profile) = &resolution.profile {
+            preferences = profile.preferences.clone();
+            connected.id = profile.id.clone();
+        }
+        preferences.window_mode = "windowed".into();
+        connected.sunshine_host_name = host_name_key(&info.name).map(|_| info.name.trim().to_owned());
+        connected.host_name = connected.sunshine_host_name.clone()
+            .or_else(|| resolution.profile.as_ref().map(|d| d.host_name.clone()))
+            .unwrap_or_else(|| "远程电脑".into());
+        connected.display_name = connected.host_name.clone();
+        connected.note = resolution.note.unwrap_or_default();
+        connected.address = Some(info.address.clone());
+        connected.uuid = Some(info.uuid.clone());
+        connected.service_ready = Some(true);
+        {
+            let mut session = self.session.lock().await;
+            session.snapshot.device_name = Some(connected.host_name.clone());
+            session.address = Some(info.address.clone());
+        }
         self.stage("checkingPairing", None).await;
         let apps = match self.moonlight.list_apps(&info.address, Some(&info.uuid), cancel).await? {
             AppList::Paired(apps) => apps,
@@ -1415,33 +1478,30 @@ impl Runtime {
             session.snapshot.preferences = Some(preferences.clone());
         }
         self.await_stream(cancel).await?;
+        // Commit only after pairing and the stream have succeeded. A failed
+        // replacement must leave the previous working profile untouched.
         let id = {
             let mut store = self.store()?;
-            let mut connected = store
-                .account_data
-                .devices
-                .iter()
-                .find(|device| {
-                    (device.source == "direct") == direct && device
-                        .uuid
-                        .as_deref()
-                        .is_some_and(|uuid| uuid.eq_ignore_ascii_case(&info.uuid))
-                })
-                .cloned()
-                .ok_or_else(|| {
-                    AppError::new(
-                        ErrorCode::Offline,
-                        "已连接设备的身份记录不可用，请刷新后重试。",
-                    )
-                })?;
+            if cancel.is_cancelled() || store.account_scope != scope {
+                return Err(AppError::new(ErrorCode::Canceled, "连接已取消或账号已切换。"));
+            }
             connected.last_connected_at = Some(now());
+            connected.observed_at = connected.last_connected_at.clone();
             connected.preferences = preferences;
             connected.apps = apps;
-            let id = store.merge_device(connected);
-            store.account_data.history.push(HistoryEntry {
+            if let (Some(_), Some(password)) = (&code, password) {
+                let reference = Vault::reference(scope, &connected.credential_identity()?);
+                self.vault.put(&reference, &SecretRecord {
+                    username: String::new(), password: password.into(),
+                })?;
+                connected.credential_ref = Some(reference);
+                connected.credential_state = "valid".into();
+            }
+            let id = store.save_connected_device(connected, resolution.profile.as_ref(), selected)?;
+            store.add_history(HistoryEntry {
                 id: uuid::Uuid::new_v4().to_string(),
                 device_id: Some(id.clone()),
-                peer_code: code.map(str::to_owned),
+                peer_code: code.clone(),
                 connected_at: now(),
                 method: if direct {
                     "IP 直连"
@@ -1454,10 +1514,6 @@ impl Runtime {
                 result: "success".into(),
                 error_code: None,
             });
-            let excess = store.account_data.history.len().saturating_sub(2000);
-            if excess > 0 {
-                store.account_data.history.drain(..excess);
-            }
             store.save_devices()?;
             Self::record_first_connection(&mut store);
             id
@@ -1465,7 +1521,6 @@ impl Runtime {
         {
             let mut session = self.session.lock().await;
             session.snapshot.device_id = Some(id);
-            session.snapshot.device_name = Some(info.name.clone());
             session.snapshot.started_at = Some(now());
         }
         self.stage("streaming", None).await;
@@ -1594,7 +1649,7 @@ impl Runtime {
         if let Some(address) = self.nat.cached_account().await.local_vpn_address {
             local_addresses.push(address);
         }
-        let code_connection = request.peer_code.is_some() || device.is_some_and(|device| device.peer_code.is_some());
+        let code_connection = request.peer_code.is_some() || device.is_some_and(|device| device.connection_code().is_some());
         let saved_address = device.and_then(|device| device.address.as_deref());
         let explicit = if code_connection {
             Some(
@@ -1710,10 +1765,22 @@ impl Runtime {
                 if tokio::time::Instant::now() >= deadline {
                     break;
                 }
-                match tokio::time::timeout_at(deadline, probe_host(&address, expected, cancel))
+                match tokio::time::timeout_at(deadline, probe_host(&address, None, cancel))
                     .await
                 {
                     Ok(Ok(info)) => {
+                        if expected.is_some_and(|uuid| !uuid.eq_ignore_ascii_case(&info.uuid)) {
+                            // Only the requested endpoint or a current peer report
+                            // can initiate a replacement, never a guessed gateway.
+                            let current = explicit_addresses.contains(&address) || reported.contains(&address)
+                                || (reported.is_empty() && saved_address == Some(address.as_str()));
+                            if !current || host_name_key(&info.name).is_none()
+                                || device.and_then(Device::host_name_key) != host_name_key(&info.name) {
+                                identity_error = Some(AppError::new(ErrorCode::PermissionDenied,
+                                    "远程主机身份与所选设备不同，请核对组网地址。"));
+                                continue;
+                            }
+                        }
                         match tokio::time::timeout_at(deadline, info.check_https_port(cancel)).await {
                             Ok(Ok(())) => return Ok(info),
                             Ok(Err(error)) if error.code == ErrorCode::Canceled => {
@@ -1823,7 +1890,7 @@ impl Runtime {
                     device.credential_state = "invalid".into();
                 }
             }
-            store.account_data.history.push(HistoryEntry {
+            store.add_history(HistoryEntry {
                 id: uuid::Uuid::new_v4().to_string(),
                 device_id: device_id.map(str::to_owned),
                 peer_code: request.peer_code.clone(),
@@ -2776,4 +2843,19 @@ mod host_candidate_tests {
             ["my-pc"]
         );
     }
+}
+
+#[test]
+fn identity_prompt_requires_a_valid_name_and_an_unknown_identity() {
+    let saved = Device { host_name: "Office".into(), uuid: Some("old".into()), last_connected_at: Some("2026-12-15T10:10:10Z".into()), ..Device::default() };
+    let row = Device { host_name: "OFFICE".into(), ..Device::default() };
+    let mut host = HostInfo { name: "office.".into(), uuid: "new".into(), https_port: 47984, address: "10.1.2.3".into() };
+    let profiles = [saved.clone(), row.clone()];
+    let (candidate, prompt) = identity_candidate(&profiles, Some(&row), &host).unwrap();
+    assert!(prompt && candidate.unwrap().id == saved.id);
+    assert!(!identity_candidate(&profiles[1..], Some(&row), &host).unwrap().1);
+    host.name = "远程电脑".into();
+    assert!(identity_candidate(&profiles, Some(&saved), &host).is_err());
+    host.uuid = "OLD".into();
+    assert!(!identity_candidate(&profiles, Some(&saved), &host).unwrap().1);
 }

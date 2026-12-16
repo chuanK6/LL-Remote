@@ -387,6 +387,10 @@ pub struct Device {
     pub nat_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_host_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sunshine_host_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct_address: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_nat_ids: Vec<String>,
     pub uuid: Option<String>,
@@ -419,6 +423,8 @@ impl Default for Device {
             source: "existing".into(),
             nat_id: None,
             account_host_name: None,
+            sunshine_host_name: None,
+            direct_address: None,
             known_nat_ids: Vec::new(),
             uuid: None,
             address: None,
@@ -441,24 +447,53 @@ impl Default for Device {
         }
     }
 }
+pub fn host_name_key(value: &str) -> Option<String> {
+    let value = value.trim().trim_end_matches('.').trim().to_lowercase();
+    if value.is_empty() || value.chars().count() > 255 || value.chars().any(char::is_control)
+        || value.contains('�') || value.starts_with("识别码 ")
+        || matches!(value.as_str(), "未知设备" | "远程电脑" | "远程设备" | "已连接设备"
+            | "未命名设备" | "localhost" | "localhost.localdomain" | "unknown" | "null" | "undefined")
+        || value.parse::<std::net::IpAddr>().is_ok()
+        || value.parse::<std::net::SocketAddr>().is_ok()
+    {
+        None
+    } else {
+        Some(value)
+    }
+}
+
 impl Device {
+    pub fn matches_uuid(&self, uuid: &str) -> bool {
+        !uuid.trim().is_empty() && self.uuid.as_deref()
+            .is_some_and(|known| known.trim().eq_ignore_ascii_case(uuid.trim()))
+    }
+
+    pub fn host_name_key(&self) -> Option<String> {
+        self.sunshine_host_name.as_deref().and_then(host_name_key)
+            .or_else(|| host_name_key(&self.host_name))
+    }
+
+    pub fn connection_code(&self) -> Option<&str> {
+        if self.account_online && self.nat_id.is_some() {
+            None
+        } else {
+            self.peer_code.as_deref()
+        }
+    }
+
     pub fn same_host(&self, other: &Device) -> bool {
         let equal = |a: &Option<String>, b: &Option<String>| {
             a.as_ref().zip(b.as_ref()).is_some_and(|(a, b)| {
                 !a.trim().is_empty() && a.trim().eq_ignore_ascii_case(b.trim())
             })
         };
-        let confirmed_uuid = |device: &Device| {
-            device
-                .uuid
-                .as_ref()
-                .is_some_and(|value| !value.trim().is_empty())
-        };
+        if let (Some(left), Some(right)) = (&self.uuid, &other.uuid) {
+            if !left.trim().is_empty() && !right.trim().is_empty() {
+                return self.matches_uuid(right);
+            }
+        }
         if (self.source == "direct") != (other.source == "direct") {
             return false;
-        }
-        if confirmed_uuid(self) && confirmed_uuid(other) {
-            return equal(&self.uuid, &other.uuid);
         }
         self.nat_id.iter().chain(&self.known_nat_ids).any(|left| {
             other
@@ -486,6 +521,21 @@ impl Device {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct HostIdentityPrompt {
+    pub host_name: String,
+    pub recent_device_name: String,
+    pub last_connected_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostIdentityDecision {
+    pub same_host: bool,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     pub id: String,
     pub device_id: Option<String>,
@@ -501,6 +551,8 @@ pub struct HistoryEntry {
 pub struct AccountData {
     pub devices: Vec<Device>,
     pub history: Vec<HistoryEntry>,
+    #[serde(default)]
+    pub identity_migration_version: u8,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -577,6 +629,12 @@ pub struct SessionSnapshot {
     pub privacy_screen: PrivacyScreenState,
     #[serde(default)]
     pub sharing: SharingState,
+    #[serde(default)]
+    pub host_identity_prompt: Option<HostIdentityPrompt>,
+    #[serde(default)]
+    pub requested_device_id: Option<String>,
+    #[serde(default)]
+    pub direct: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

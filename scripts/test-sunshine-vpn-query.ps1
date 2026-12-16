@@ -94,4 +94,23 @@ Assert-Test (-not $report.ok -and -not $report.rollbackComplete -and [IO.File]::
 $script:failCreate=0;$script:failRemove=$false
 $report=Invoke-Test -Restore
 Assert-Test ($report.ok -and $script:rules.Count -eq 0 -and -not [IO.File]::Exists($state+'.pending')) 'fresh-restore-recovers-interrupted-transaction'
+$currentProgram=$program
+$program=[IO.Path]::Combine($testRoot,'previous','engines','Sunshine','sunshine.exe')
+[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($program))|Out-Null
+[IO.File]::WriteAllText($program,'old-mock')
+$report=Invoke-Test
+Assert-Test ($report.ok -and $script:rules.Count -eq 2) 'old-package-installed'
+[IO.File]::Delete($program)
+$previousProgram=$program
+$program=$currentProgram
+$report=Invoke-Test
+Assert-Test (-not $report.ok -and $report.code -eq 'state-conflict' -and $script:rules.Count -eq 2) 'new-package-cannot-adopt-old-state'
+$program=$previousProgram
+$report=Invoke-Test -Restore
+Assert-Test ($report.ok -and $script:rules.Count -eq 0) 'removed-package-restores-by-old-path'
+$program=$currentProgram
+$report=Invoke-Test
+Assert-Test ($report.ok -and $script:rules.Count -eq 2 -and @($script:rules | Where-Object {$_.Application.Program -ne $currentProgram}).Count -eq 0) 'new-package-uses-current-path'
+$report=Invoke-Test -Restore
+Assert-Test ($report.ok -and $script:rules.Count -eq 0) 'restored-after-upgrade'
 @{passed=$script:passed;productionTransaction=$true;netSecurity='mocked';systemChanged=$false}|ConvertTo-Json -Compress

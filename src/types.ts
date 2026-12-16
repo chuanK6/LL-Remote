@@ -38,7 +38,7 @@ export interface DirectAcceptance { access: DirectAccess; address: string; port:
 export interface PublishedApp { id: string; name: string }
 export interface Device {
   id: string; hostName: string; displayName: string; source: string; natId: string | null
-  accountHostName?: string | null
+  accountHostName?: string | null; sunshineHostName?: string | null; directAddress?: string | null
   uuid: string | null; address: string | null; peerCode: string | null
   status: string; networkConnected: boolean; accountOnline?: boolean; serviceReady: boolean | null; observedAt: string | null; lastConnectedAt: string | null
   historyFallbackHidden?: boolean
@@ -68,7 +68,10 @@ export interface SessionSnapshot {
   annotation: AnnotationState
   privacyScreen?: PrivacyScreenState
   sharing?: { available: boolean; open: boolean; error: string }
+  requestedDeviceId?: string | null; direct?: boolean
+  hostIdentityPrompt?: HostIdentityPrompt | null
 }
+export interface HostIdentityPrompt { hostName: string; recentDeviceName: string; lastConnectedAt: string | null }
 export type PrivacyMode = 'disabled' | 'wallpaper' | 'off'
 export interface PrivacyScreenState {
   available: boolean; pending: boolean; mode: PrivacyMode | null; wallpaper: number | null; error: string | null
@@ -119,5 +122,5 @@ export const defaultStream = (): StreamPreferences => ({ width: 1920, height: 10
 export const defaultPreferences = (): Preferences => ({ preventSleep: true, keepDisplayAwake: false, virtualDisplay: false, virtualDisplayWidth: 1920, virtualDisplayHeight: 1080, virtualDisplayRefreshRate: 60, shortcuts: defaultShortcuts(), autostart: false, keepRunningInTrayOnClose: true, rememberLogin: true, autoRetry: true, acceptClipboard: true, acceptFileTransfer: true, acceptControl: false, alwaysAcceptControl: false, automaticRoleSwitch: false, showPerformanceMonitor: false, showFloatBall: true, setupComplete: false, onboardingComplete: false, firstConnectionComplete: false, sunshineUsername: null, reuseExisting: true, moonlightImported: false, stream: defaultStream() })
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
 export const defaultAnnotation = (): AnnotationState => ({ available: false, toolbarOpen: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
-export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation() })
+export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation(), hostIdentityPrompt: null })
 export const emptySnapshot = (): AppSnapshot => ({ version: pkg.version, portable: false, dataDirectory: '', preferences: defaultPreferences(), account: { username: null, authenticated: false, quotaMinutes: null, quotaState: 'unknown', updatedAt: null, localCode: null, localName: null, localVpnAddress: null, serverRunning: false, protocolSupported: false }, devices: [], history: [], sunshine: { running: false, ready: false, accountInitialized: false, accountUsername: null, credentialValid: false, external: false, port: 47990, locale: 'zh', apps: [], pendingPairings: [], config: { outputName: '', audioSink: '', adapterName: '' } }, session: emptySession(), components: [], powerStatus: '正在检查', storageWarning: null })

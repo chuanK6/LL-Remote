@@ -94,7 +94,9 @@ docs/releases/0.1.20.md
 docs/releases/0.1.21-publication.json
 docs/releases/0.1.21.md
 docs/releases/0.1.22-assist.png
+docs/releases/0.1.22-publication.json
 docs/releases/0.1.22.md
+docs/releases/0.1.23.md
 docs/screenshots/device.png
 docs/screenshots/moonlight.png
 docs/screenshots/setup.png
@@ -172,7 +174,9 @@ docs/validation/0.1.20.json
 docs/validation/0.1.21-ui-v11-delivery.json
 docs/validation/0.1.21-ui-v11.json
 docs/validation/0.1.21.json
+docs/validation/0.1.22-profile-v12.json
 docs/validation/0.1.22.json
+docs/validation/0.1.23.json
 docs/validation/0.1.3.json
 docs/validation/0.1.4.json
 docs/validation/0.1.5.json
@@ -336,6 +340,7 @@ src/components/DeviceEditor.vue
 src/components/DeviceWallpaper.vue
 src/components/EmptyState.vue
 src/components/FeedbackMessage.vue
+src/components/HostIdentityDialog.vue
 src/components/IncomingControlPanel.vue
 src/components/MainSidebar.vue
 src/components/PageHeading.vue
@@ -374,6 +379,7 @@ src/shortcuts.ts
 src/stores/app.ts
 src/styles.css
 src/types.ts
+tests/e2e/profile-upgrade.spec.ts
 tests/e2e/settings-refresh.spec.ts
 tests/e2e/usability.spec.ts
 tests/e2e/windows.ts

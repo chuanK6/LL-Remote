@@ -1216,7 +1216,11 @@ impl SunshineAdapter {
                 "尚未取得本机皎月连组网地址，无法准备 Sunshine 的组网访问。",
             ));
         }
-        self.vpn_firewall_command(Some(local_address)).await
+        let state = self.data_root.join("network-firewall/sunshine.json");
+        if let Some(previous) = previous_vpn_program(&state, &self.executable)? {
+            self.vpn_firewall_command(None, &previous).await?;
+        }
+        self.vpn_firewall_command(Some(local_address), &self.executable).await
     }
     pub async fn restore_vpn_firewall(&self) -> Result<()> {
         if !self
@@ -1230,9 +1234,11 @@ impl SunshineAdapter {
         {
             return Ok(());
         }
-        self.vpn_firewall_command(None).await
+        let state = self.data_root.join("network-firewall/sunshine.json");
+        let previous = previous_vpn_program(&state, &self.executable)?;
+        self.vpn_firewall_command(None, previous.as_deref().unwrap_or(&self.executable)).await
     }
-    async fn vpn_firewall_command(&self, local_address: Option<&str>) -> Result<()> {
+    async fn vpn_firewall_command(&self, local_address: Option<&str>, program: &Path) -> Result<()> {
         let helper = self
             .paths
             .root
@@ -1255,7 +1261,7 @@ impl SunshineAdapter {
             ])
             .arg(helper)
             .arg("-Program")
-            .arg(&self.executable)
+            .arg(program)
             .arg("-StateFile")
             .arg(&state)
             .args(["-BasePort", &(self.port()? - 1).to_string(), "-Apply"])
@@ -1290,7 +1296,7 @@ impl SunshineAdapter {
                 let pending = state.with_extension("json.pending").exists();
                 let changed = progress.as_ref().is_some_and(|value| value["mutationStarted"] == true);
                 if local_address.is_some() && (pending || changed) {
-                    let recovered = Box::pin(self.vpn_firewall_command(None)).await;
+                    let recovered = Box::pin(self.restore_vpn_firewall()).await;
                     if recovered.is_err() {
                         return Err(AppError::new(ErrorCode::SunshineUnavailable, format!("Sunshine 组网权限调整超时（步骤：{step}），原规则恢复尚未确认，恢复记录已保留。")));
                     }
@@ -1401,6 +1407,68 @@ impl HostInfo {
         }
     }
 }
+// A moved portable package must restore the previous program's transaction
+// under its original rule prefix. The recorded path is never executed.
+fn previous_vpn_program(state: &Path, current: &Path) -> Result<Option<PathBuf>> {
+    let conflict = || vpn_firewall_report_error(&json!({"code":"state-conflict"}));
+    let current = current.to_string_lossy();
+    let current = current.strip_prefix(r"\\?\").unwrap_or(&current);
+    let mut previous: Option<String> = None;
+    for path in [state.with_extension("json.pending"), state.to_owned()] {
+        let file = match fs::File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        file.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            return Err(conflict());
+        }
+        let record: Value = serde_json::from_slice(bytes.strip_prefix(&[0xef,0xbb,0xbf]).unwrap_or(&bytes))
+            .map_err(|_| conflict())?;
+        let program = record["program"].as_str().ok_or_else(conflict)?;
+        if record["schema"] != 1 || previous.as_ref().is_some_and(|p| !p.eq_ignore_ascii_case(program)) {
+            return Err(conflict());
+        }
+        if !program.eq_ignore_ascii_case(current) {
+            let journal = path.extension().is_some_and(|ext| ext == "pending");
+            let path = Path::new(program);
+            if !matches!(path.components().next(), Some(std::path::Component::Prefix(p))
+                if matches!(p.kind(), std::path::Prefix::Disk(_)))
+                || !path.is_absolute() || !program.to_ascii_lowercase().ends_with(r"\engines\sunshine\sunshine.exe")
+                || program[2..].contains([':', '/', '*', '?', '"'])
+                || program.split('\\').any(|part| part.is_empty() || part.ends_with(['.', ' ']))
+                || program.chars().any(char::is_control)
+                || !record["blocks"].is_array()
+            {
+                return Err(conflict());
+            }
+            if journal {
+                let owned = record["owned"].as_array().ok_or_else(conflict)?;
+                if owned.iter().any(|item| match item["exists"].as_bool() {
+                    Some(false) => false,
+                    Some(true) => !item["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(program)),
+                    None => true,
+                }) {
+                    return Err(conflict());
+                }
+                if let Some(text) = record["stateBefore"].as_str().filter(|s| !s.is_empty()) {
+                    let before: Value = serde_json::from_str(text).map_err(|_| conflict())?;
+                    if before["schema"] != 1 || !before["program"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(program)) {
+                        return Err(conflict());
+                    }
+                }
+            } else if !record["ownedRules"].is_array() {
+                return Err(conflict());
+            }
+        }
+        previous = Some(program.to_owned());
+    }
+    Ok(previous.filter(|p| !p.eq_ignore_ascii_case(current)).map(PathBuf::from))
+}
+
 fn firewall_diagnostic_identifier<'a>(report: &'a Value, key: &str) -> Option<&'a str> {
     let value = report.get(key)?.as_str()?;
     let accepted = match key {
@@ -1681,7 +1749,8 @@ pub async fn probe_host(
         .unwrap_or(47984);
     Ok(HostInfo {
         uuid,
-        name: value("hostname").unwrap_or_else(|| "远程电脑".into()),
+        name: value("hostname").filter(|name| crate::model::host_name_key(name).is_some())
+            .map(|name| name.trim().to_owned()).unwrap_or_else(|| "远程电脑".into()),
         address: address.into(),
         https_port,
     })
@@ -1690,6 +1759,30 @@ pub async fn probe_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moved_package_firewall_records_require_matching_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("sunshine.json");
+        let pending = state.with_extension("json.pending");
+        let old = r"D:\旧 版\engines\Sunshine\sunshine.exe";
+        let new = Path::new(r"\\?\D:\current\engines\Sunshine\sunshine.exe");
+        let previous = json!({"schema":1,"program":old,"blocks":[],"ownedRules":[]});
+        fs::write(&state, previous.to_string()).unwrap();
+        assert_eq!(previous_vpn_program(&state, new).unwrap().as_deref(), Some(Path::new(old)));
+        assert_eq!(previous_vpn_program(&state, Path::new(old)).unwrap(), None);
+        let mut journal = json!({"schema":1,"program":old,"stateBefore":previous.to_string(),"blocks":[],"owned":[]});
+        fs::write(&pending, journal.to_string()).unwrap();
+        assert_eq!(previous_vpn_program(&state, new).unwrap().as_deref(), Some(Path::new(old)));
+        fs::remove_file(&state).unwrap();
+        assert_eq!(previous_vpn_program(&state, new).unwrap().as_deref(), Some(Path::new(old)));
+        for invalid in [r"D:\other\sunshine.exe",r"D:\..\engines\sunshine\sunshine.exe",r"\\server\share\engines\sunshine\sunshine.exe"] {
+            journal["program"] = json!(invalid);
+            journal["stateBefore"] = Value::Null;
+            fs::write(&pending, journal.to_string()).unwrap();
+            assert!(previous_vpn_program(&state, new).is_err());
+        }
+    }
 
     #[test]
     fn firewall_errors_require_evidence_before_claiming_policy_restrictions() {

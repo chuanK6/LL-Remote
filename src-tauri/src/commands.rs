@@ -681,6 +681,17 @@ pub async fn resolve_role_switch(
     runtime.resolve_role_switch(&session_id, enabled).await
 }
 #[tauri::command]
+pub async fn resolve_host_identity(
+    window: WebviewWindow,
+    runtime: Backend<'_>,
+    session_id: String,
+    same_host: bool,
+    note: String,
+) -> Result<()> {
+    main_only(&window)?;
+    runtime.resolve_host_identity(&session_id, same_host, note).await
+}
+#[tauri::command]
 pub async fn cancel_connection(
     window: WebviewWindow,
     runtime: Backend<'_>,
@@ -971,10 +982,9 @@ pub async fn open_advanced(
     }
 }
 #[tauri::command]
-pub async fn open_signin(window: WebviewWindow, runtime: Backend<'_>) -> Result<()> {
+pub async fn open_signin(window: WebviewWindow) -> Result<()> {
     main_only(&window)?;
-    let _guard = runtime.administrative_lock.lock().await;
-    signin::open(&window, &runtime).await
+    signin::open(&window).await
 }
 #[tauri::command]
 pub async fn get_signin_status(

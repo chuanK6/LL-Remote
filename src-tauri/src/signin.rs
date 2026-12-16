@@ -23,12 +23,7 @@ const HOST: &str = "www.natpierce.cn";
 const LOGIN_PATH: &str = "/pc/login/login.html";
 const SIGNIN_PATH: &str = "/pc/sign/index.html";
 
-pub async fn open(owner: &WebviewWindow, runtime: &Runtime) -> Result<()> {
-    let account = runtime.nat.cached_account().await;
-    let credential = match account.username.as_deref() {
-        Some(username) if account.authenticated => current_credential(runtime, username).await,
-        _ => None,
-    };
+pub async fn open(owner: &WebviewWindow) -> Result<()> {
     let app = owner.app_handle().clone();
     let window = owner.clone();
     let runtime = owner.state::<Arc<Runtime>>().inner().clone();
@@ -42,8 +37,10 @@ pub async fn open(owner: &WebviewWindow, runtime: &Runtime) -> Result<()> {
                 }
                 let url = Url::parse(&format!("https://{HOST}{SIGNIN_PATH}"))
                     .expect("fixed Jiaoyue sign-in URL");
-                let credential = Mutex::new(credential);
-                let submitted = AtomicBool::new(false);
+                let cancel = CancellationToken::new();
+                let login_runtime = runtime.clone();
+                let login_cancel = cancel.clone();
+                let login_started = AtomicBool::new(false);
                 let builder = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::External(url))
                     .title("LL远程 · 皎月连签到")
                     .inner_size(1140.0, 720.0)
@@ -59,20 +56,20 @@ pub async fn open(owner: &WebviewWindow, runtime: &Runtime) -> Result<()> {
                             return;
                         }
                         if page.url().path() == LOGIN_PATH {
-                            let secret = credential.lock().ok().and_then(|mut value| value.take());
-                            let json = Zeroizing::new(
-                                serde_json::to_string(&secret).expect("string fields serialize"),
-                            );
                             let program = include_str!("signin-login.js");
-                            if webview
-                                .eval(format!("({program})({});", json.as_str()))
-                                .is_err()
-                            {
-                                tracing::warn!("Could not run Jiaoyue website login");
+                            let _ = webview.eval(format!("({program})(null);"));
+                            if !login_started.swap(true, Ordering::Relaxed) {
+                                let cancel = login_cancel.clone();
+                                let runtime = login_runtime.clone();
+                                let target = webview.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    tokio::select! {
+                                        _ = cancel.cancelled() => {}
+                                        _ = inject_login_credential(runtime, target) => {}
+                                    }
+                                });
                             }
-                        } else if page.url().path() == SIGNIN_PATH
-                            && !submitted.swap(true, Ordering::Relaxed)
-                        {
+                        } else if page.url().path() == SIGNIN_PATH {
                             let _ = webview.eval(include_str!("signin-dates.js"));
                             if webview.eval(include_str!("signin-submit.js")).is_err() {
                                 tracing::warn!("Could not activate the Jiaoyue sign-in button");
@@ -82,7 +79,6 @@ pub async fn open(owner: &WebviewWindow, runtime: &Runtime) -> Result<()> {
                 #[cfg(windows)]
                 let builder = builder.with_environment(_main_webview.environment());
                 let signin = builder.build()?;
-                let cancel = CancellationToken::new();
                 let on_close = cancel.clone();
                 signin.on_window_event(move |event| {
                     if matches!(event, WindowEvent::Destroyed) {
@@ -96,6 +92,31 @@ pub async fn open(owner: &WebviewWindow, runtime: &Runtime) -> Result<()> {
         })
         .map_err(window_error)?;
     receive.await.map_err(window_error)?.map_err(window_error)
+}
+
+async fn inject_login_credential(
+    runtime: Arc<Runtime>,
+    window: WebviewWindow,
+) {
+    let account = runtime.nat.cached_account().await;
+    let Some(username) = account.username.filter(|_| account.authenticated) else {
+        return;
+    };
+    let Some(secret) = current_credential(&runtime, &username).await else {
+        return;
+    };
+    if !window.url().is_ok_and(|url| official_origin(&url) && url.path() == LOGIN_PATH) {
+        return;
+    }
+    let json = Zeroizing::new(serde_json::to_string(&secret).expect("string fields serialize"));
+    let program = include_str!("signin-login.js");
+    let script = Zeroizing::new(format!(
+        "if (window.top === window && location.origin === 'https://{HOST}' && location.pathname === '{LOGIN_PATH}') {{ ({program})({}); }}",
+        json.as_str()
+    ));
+    if window.eval(script.as_str()).is_err() {
+        tracing::warn!("Could not run Jiaoyue website login");
+    }
 }
 
 async fn observe_dates(runtime: Arc<Runtime>, window: WebviewWindow, cancel: CancellationToken) {

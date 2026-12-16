@@ -13,6 +13,7 @@ import SessionPanel from './pages/SessionPanel.vue'
 import SessionAnnotationToolbar from './pages/SessionAnnotationToolbar.vue'
 import MainSidebar from './components/MainSidebar.vue'
 import IncomingControlPanel from './components/IncomingControlPanel.vue'
+import HostIdentityDialog from './components/HostIdentityDialog.vue'
 import RoleSwitchDialog from './components/RoleSwitchDialog.vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import type { IncomingControl } from './types'
@@ -211,7 +212,22 @@ watch(() => app.signinAccount, account => {
 watch(() => app.snapshot.session.stage, stage => {
   if (overlay) return
   if (stage === 'pairing') router.push('/pairing')
-  else if (stage === 'streaming' && route.name === 'pairing' && app.snapshot.session.deviceId) router.replace(`/device/${app.snapshot.session.deviceId}`)
+})
+// Wait for the snapshot that contains the committed profile. The stream event
+// can arrive first, and saving a new record can evict the open history row.
+watch(() => [app.snapshot.session, app.snapshot.devices, app.snapshot.history] as const, ([session, devices, history], previous) => {
+  const id = session.deviceId
+  if (overlay || session.stage !== 'streaming' || !id || !devices.some(device => device.id === id)) return
+  const requested = session.requestedDeviceId
+  const fromRecord = route.name === 'history-device' && requested &&
+    previous?.[2].some(entry => entry.id === route.params.id && entry.deviceId === requested)
+  const fromDevice = requested && route.params.id === requested &&
+    ['device', 'saved-history-device', 'favorite-device'].includes(String(route.name))
+  if (route.name === 'pairing' || (fromDevice && requested !== id) ||
+      (fromRecord && !history.some(entry => entry.id === route.params.id && entry.deviceId === id))) {
+    app.selectedDeviceId = id
+    void router.replace({ name: 'device', params: { id } })
+  }
 })
 watch(() => route.fullPath, () => {
   closeDrawer()
@@ -284,6 +300,7 @@ watch(() => route.fullPath, () => {
     </main>
   </div>
   <RoleSwitchDialog v-if="!overlay" />
+  <HostIdentityDialog v-if="!overlay" />
   <dialog v-if="!overlay" ref="pairingDialog" class="pairing-dialog app-dialog" aria-labelledby="incomingPairingTitle" @close="clearPairingInput" @cancel="app.loading && $event.preventDefault()">
     <h2 id="incomingPairingTitle" class="panel-title"><KeyRound :size="20" />确认远程连接 PIN</h2>
     <p>确认后对方将进入本机桌面。请核对设备，只为信任的连接输入对方显示的四位 PIN。</p>

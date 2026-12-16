@@ -47,8 +47,9 @@ watch(device, value => { if (value) app.selectedDeviceId = value.id }, { immedia
 async function connect(application = 'Desktop', viewing = false) {
   const deviceId = device.value?.id
   if (!deviceId) return
-  await app.connect({ deviceId, app: application, viewing })
-  if (device.value?.source === 'direct') {
+  const direct = device.value?.source === 'direct' || (!!device.value?.directAddress && record.value?.method === 'IP 直连')
+  await app.connect({ deviceId, app: application, viewing, ...(direct && device.value?.source !== 'direct' ? { direct: true } : {}) })
+  if (direct) {
     if (app.error?.code === 'ADDRESS_REQUIRED') await router.push({ name: 'direct', query: { device: deviceId, ...(viewing ? { viewing: '1' } : {}) } })
     return
   }
@@ -115,11 +116,11 @@ function showHistory() { if (device.value) return router.push({ path: '/history'
         <span>{{ device.accountOnline ? '同账号设备' : sourceLabel(device.source) }}<template v-if="device.peerCode"> · {{ device.peerCode }}</template></span>
         <span v-if="device.lastConnectedAt">最近连接 {{ formatTime(device.lastConnectedAt) }}</span>
       </template>
-      <button v-if="device.source === 'direct' && !session" class="tiny-button"
-        @click="router.push({ name: 'direct', query: { device: device.id } })">更换直连地址</button>
+      <button v-if="(device.source === 'direct' || device.directAddress) && !session" class="tiny-button"
+        @click="router.push({ name: 'direct', query: { device: device.id } })">{{ device.source === 'direct' ? '更换直连地址' : '使用 IP 直连' }}</button>
       <button v-if="!historyDetail" class="tiny-button" @click="showHistory"><History :size="14" />连接记录</button>
     </div>
-    <p v-if="!historyDetail && device.accountOnline && device.note" class="setting-detail device-note">{{ device.note }}</p>
+    <p v-if="device.note" class="setting-detail device-note">{{ device.note }}</p>
     <div v-if="historyDetail && (session || networkConnected)" class="record-session-actions">
       <button v-if="streaming" class="secondary" :disabled="app.loading" @click="app.run(() => bridge.showSession())">会话设置</button>
       <button class="secondary" :disabled="app.loading" @click="app.disconnectDevice(device.id)">断开连接</button>

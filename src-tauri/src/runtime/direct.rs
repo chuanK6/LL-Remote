@@ -154,7 +154,7 @@ impl Runtime {
             .transpose()?;
         if device
             .as_ref()
-            .is_some_and(|device| device.source != "direct")
+            .is_some_and(|device| device.source != "direct" && device.direct_address.is_none())
         {
             return Err(AppError::new(
                 ErrorCode::InvalidInput,
@@ -165,7 +165,7 @@ impl Runtime {
             .as_deref()
             .filter(|address| !address.trim().is_empty());
         let address = supplied
-            .or_else(|| device.as_ref().and_then(|device| device.address.as_deref()))
+            .or_else(|| device.as_ref().and_then(|device| device.direct_address.as_deref().or(device.address.as_deref())))
             .ok_or_else(|| {
                 AppError::new(ErrorCode::AddressRequired, "请输入被控电脑的 IP 地址。")
             })?;
@@ -191,9 +191,8 @@ impl Runtime {
             .address
             .as_deref()
             .expect("validated direct connection address");
-        let expected = device.and_then(|device| device.uuid.as_deref());
         let scope = self.store()?.account_scope.clone();
-        let info = probe_host(address, expected, &cancel).await.map_err(|error| {
+        let info = probe_host(address, None, &cancel).await.map_err(|error| {
             if error.code == ErrorCode::SunshineUnavailable {
                 AppError::new(ErrorCode::SunshineUnavailable, format!("无法通过 {address} 访问对方的 Sunshine。请确认对方已开启直连接受控制，并检查地址、Windows 防火墙或路由器端口转发。"))
             } else {
@@ -203,49 +202,11 @@ impl Runtime {
         if cancel.is_cancelled() {
             return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
         }
-        let (id, preferences) = {
-            let mut store = self.store()?;
-            if store.account_scope != scope {
-                return Err(AppError::new(
-                    ErrorCode::Busy,
-                    "当前设备资料已切换，请重新连接。",
-                ));
-            }
-            let saved = store.account_data.devices.iter().find(|device| {
-                device.source == "direct"
-                    && device
-                        .uuid
-                        .as_deref()
-                        .is_some_and(|uuid| uuid.eq_ignore_ascii_case(&info.uuid))
-            });
-            let mut preferences = saved
-                .map(|device| device.preferences.clone())
-                .unwrap_or_else(|| store.preferences.stream.clone());
-            preferences.window_mode = "windowed".into();
-            let id = store.merge_device(Device {
-                host_name: info.name.clone(),
-                display_name: info.name.clone(),
-                source: "direct".into(),
-                uuid: Some(info.uuid.clone()),
-                address: Some(info.address.clone()),
-                service_ready: Some(true),
-                observed_at: Some(now()),
-                preferences: preferences.clone(),
-                ..Device::default()
-            });
-            store.save_devices()?;
-            (id, preferences)
+        let connected = Device {
+            source: "direct".into(),
+            direct_address: Some(info.address.clone()),
+            ..Device::default()
         };
-        {
-            let mut session = self.session.lock().await;
-            session.snapshot.device_id = Some(id);
-            session.snapshot.device_name = Some(info.name.clone());
-            session.address = Some(info.address.clone());
-        }
-        if let Ok(snapshot) = self.snapshot().await {
-            let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
-        }
-        self.stream_host(request, info, preferences, None, true, &cancel)
-            .await
+        self.stream_host(request, info, device, connected, None, &scope, &cancel).await
     }
 }

@@ -129,6 +129,7 @@ pub fn run() {
             commands::direct_addresses,
             commands::set_direct_acceptance,
             commands::resolve_role_switch,
+            commands::resolve_host_identity,
             commands::cancel_connection,
             commands::disconnect_device,
             commands::get_session,

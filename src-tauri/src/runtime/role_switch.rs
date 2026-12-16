@@ -148,7 +148,7 @@ impl Runtime {
                 && request.peer_code.is_none()
                 && device
                     .as_ref()
-                    .is_some_and(|device| device.peer_code.is_none())
+                    .is_some_and(|device| device.connection_code().is_none())
             {
                 if let Some(id) = device.as_ref().and_then(|device| device.nat_id.as_deref()) {
                     if let Ok(Ok(host)) =

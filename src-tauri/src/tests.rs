@@ -946,3 +946,114 @@ fn dpapi_roundtrip_is_persistent_and_does_not_store_the_password_as_plaintext() 
     );
     assert!(reopened.get("../../credentials.bin").is_err());
 }
+
+#[test]
+fn upgrade_profile_history_keeps_success_routes_and_separate_decisions() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = Store::open(temp.path().into()).unwrap();
+    let mut old = account_directory_device("peer", "  Office. ", Some("old"));
+    old.favorite = true;
+    old.address = Some("10.1.2.3".into());
+    old.observed_at = Some("2026-12-31T00:00:00Z".into());
+    let mut latest = Device {
+        source: "direct".into(), host_name: "OFFICE".into(), uuid: Some("current".into()),
+        address: Some("192.168.1.12:47989".into()), ..Device::default()
+    };
+    latest.preferences.bitrate_kbps = 35000;
+    let mut anonymous = Device { host_name: "远程电脑".into(), ..Device::default() };
+    store.account_data.devices = vec![old.clone(), latest.clone(), anonymous.clone()];
+    anonymous.id = "another".into();
+    store.account_data.devices.push(anonymous);
+    store.account_data.identity_migration_version = 0;
+    for index in (0..77).rev() {
+        let mut entry = saved_device_history(&index.to_string(), if index == 72 { &latest.id } else { &old.id });
+        entry.connected_at = format!("2026-12-01T00:{:02}:{:02}Z", index / 60, index % 60);
+        if index > 72 { entry.result = "failed".into(); }
+        store.account_data.history.push(entry);
+    }
+    store.save_devices().unwrap();
+    let mut upgraded = Store::open(temp.path().into()).unwrap();
+    let winner = upgraded.device(&latest.id).unwrap();
+    assert!(winner.favorite && winner.matches_uuid("current") && !winner.matches_uuid("old"));
+    assert_eq!(winner.address.as_deref(), Some("10.1.2.3"));
+    assert_eq!(winner.direct_address, latest.address);
+    assert_eq!(winner.preferences.bitrate_kbps, 35000);
+    assert_eq!(upgraded.account_data.devices.len(), 3);
+    assert_eq!(upgraded.account_data.history.len(), 60);
+    assert!(upgraded.account_data.history.iter().all(|entry| entry.device_id.as_ref() == Some(&latest.id) && entry.id.parse::<usize>().unwrap() >= 17));
+    let mut another = account_directory_device("peer", "office", Some("separate"));
+    another.note = "different".into();
+    let id = upgraded.save_connected_device(another, None, Some(&winner)).unwrap();
+    assert_ne!(id, latest.id);
+    let mut canceled = saved_device_history("canceled", &id);
+    canceled.result = "canceled".into();
+    canceled.connected_at = "2026-12-02T12:00:00+08:00".into();
+    upgraded.add_history(canceled);
+    upgraded.save_devices().unwrap();
+    let reopened = Store::open(temp.path().into()).unwrap();
+    assert_eq!(reopened.account_data.history.len(), 60);
+    assert_eq!(reopened.account_data.devices.len(), 4);
+    assert_eq!(reopened.device(&id).unwrap().note, "different");
+    assert!(reopened.device(&latest.id).unwrap().matches_uuid("current"));
+}
+
+#[test]
+fn confirmed_repair_retains_identity_links_and_both_routes() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = Store::open(temp.path().into()).unwrap();
+    let mut old = account_directory_device("peer", "Office", Some("old"));
+    old.address = Some("10.4.2.1".into());
+    old.display_name = "My office".into();
+    old.credential_ref = Some("obsolete".into());
+    let mut row = account_directory_device("new-peer", "Office", None);
+    row.address = Some("10.4.2.5".into());
+    store.account_data.devices = vec![old.clone(), row.clone()];
+    store.account_data.history.push(saved_device_history("prior", &row.id));
+    let mut new = account_directory_device("new-peer", "Office", Some("new"));
+    new.address = row.address.clone();
+    new.id = old.id.clone();
+    let id = store.save_connected_device(new, Some(&old), Some(&row)).unwrap();
+    assert_eq!(id, old.id);
+    assert_eq!(store.account_data.history[0].device_id.as_ref(), Some(&id));
+    let device = store.device(&id).unwrap();
+    assert!(device.matches_uuid("new") && !device.matches_uuid("old"));
+    assert!(device.credential_ref.is_none());
+    assert_eq!(device.display_name, old.display_name);
+    let direct = Device { source: "direct".into(), uuid: Some("new".into()), address: Some("192.168.1.2:47989".into()), ..Device::default() };
+    assert_eq!(store.save_connected_device(direct, Some(&device), None).unwrap(), id);
+    let saved = store.device(&id).unwrap();
+    assert_eq!(saved.address, row.address);
+    assert_eq!(saved.direct_address.as_deref(), Some("192.168.1.2:47989"));
+}
+
+#[test]
+#[ignore = "Optional local upgrade check, reads only the specified devices.json and migrates a temporary copy"]
+fn inspect_profile_upgrade_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = std::env::var_os("LLREMOTE_DEVICE_FIXTURE").unwrap();
+    let bytes = std::fs::read(input).unwrap();
+    let before: crate::model::AccountData = serde_json::from_slice(&bytes).unwrap();
+    let directory = temp.path().join("accounts/unassigned");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("devices.json"), bytes).unwrap();
+    let store = Store::open(temp.path().into()).unwrap();
+    let after = &store.account_data;
+    let unresolved = after.history.iter().filter_map(|entry| entry.device_id.as_ref())
+        .filter(|id| !after.devices.iter().any(|d| &d.id == *id)).count();
+    let mut history = before.history.clone();
+    history.sort_by_key(|e| chrono::DateTime::parse_from_rfc3339(&e.connected_at).ok());
+    assert_eq!(after.history.len(), history.len().min(60));
+    assert!(history.iter().rev().take(60).all(|e| after.history.iter().any(|row| row.id == e.id)));
+    assert_eq!(unresolved, 0);
+    for device in &after.devices {
+        if let Some(key) = device.host_name_key() {
+            let latest = before.devices.iter().filter(|d| d.host_name_key().as_ref() == Some(&key))
+                .max_by_key(|d| &d.last_connected_at).unwrap();
+            if latest.last_connected_at.is_some() { assert!(latest.id == device.id); }
+        }
+    }
+    let again = Store::open(temp.path().into()).unwrap();
+    assert_eq!(again.account_data.devices.len(), after.devices.len());
+    println!("profiles {} -> {}, history {} -> {}, dangling links {}", before.devices.len(),
+        after.devices.len(), before.history.len(), after.history.len(), unresolved);
+}

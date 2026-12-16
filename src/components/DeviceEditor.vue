@@ -85,7 +85,7 @@ onBeforeUnmount(() => {
       <button type="button" class="plain-icon" aria-label="关闭设备编辑弹窗" :disabled="loading" @click="close"><X :size="19" /></button>
     </div>
     <form @submit.prevent="save">
-      <p v-if="device.accountOnline" class="setting-detail">皎月连主机名 {{ onlineDeviceName(device) }}</p>
+      <p v-if="device.accountOnline" class="setting-detail">皎月连主机名 {{ device.accountHostName || onlineDeviceName(device) }}</p>
       <div class="editor-fields">
         <div>
           <label class="form-label" for="editorName">{{ device.accountOnline ? '本机显示名称' : '设备名称' }}</label>

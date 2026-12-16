@@ -1,6 +1,6 @@
 use crate::{
     error::{AppError, ErrorCode, Result},
-    model::{now, Account, Device, LocalServerPasswords},
+    model::{host_name_key, now, Account, Device, LocalServerPasswords},
     storage::SecretRecord,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -279,7 +279,8 @@ impl Channel {
                     };
                     hosts.push(NatHost {
                         id: values[0].into(),
-                        name: values[1].into(),
+                        name: host_name_key(values[1]).map(|_| values[1].trim().to_owned())
+                            .or_else(|| known.map(|host| host.name.clone())).unwrap_or_default(),
                         address,
                         service_ready,
                         online: true,
@@ -308,8 +309,8 @@ impl Channel {
                 let online = fields.len() >= 5;
                 let address = online.then(|| vpn_address(field(4))).flatten();
                 if let Some(host) = self.hosts.iter_mut().find(|host| host.id == field(1)) {
-                    if online {
-                        host.name = field(3).into();
+                    if online && host_name_key(field(3)).is_some() {
+                        host.name = field(3).trim().into();
                     }
                     host.address = address.clone();
                     host.service_ready = Some(address.is_some());
@@ -317,7 +318,7 @@ impl Channel {
                 } else if online && !field(1).is_empty() {
                     self.hosts.push(NatHost {
                         id: field(1).into(),
-                        name: field(3).into(),
+                        name: field(3).trim().into(),
                         address: address.clone(),
                         service_ready: Some(address.is_some()),
                         online: true,
@@ -333,7 +334,7 @@ impl Channel {
                 if !self.hosts.iter().any(|host| host.id == field(1)) {
                     self.hosts.push(NatHost {
                         id: field(1).into(),
-                        name: field(2).into(),
+                        name: field(2).trim().into(),
                         address: None,
                         service_ready: None,
                         online: true,
@@ -2046,7 +2047,8 @@ mod tests {
                 .join(SEPARATOR),
             )
             .unwrap();
-        channel.apply(&list).unwrap();
+        channel.apply(&list.replace("Peer", " ")).unwrap();
+        assert_eq!(channel.hosts[0].name, "Peer");
         assert_eq!(channel.hosts[0].address.as_deref(), Some("10.9.0.1"));
         assert_eq!(
             channel

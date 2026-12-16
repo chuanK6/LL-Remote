@@ -14,7 +14,9 @@
     window.jQuery(document).ajaxSuccess(async (_, response, request) => {
       if (new URL(request.url, location.href).href !== `${location.origin}/pc/sign/qiandao.html` || String(response.responseJSON?.code) !== '200') return
       try {
-        const page = await fetch(location.pathname, { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 5000)
+        const page = await fetch(location.pathname, { cache: 'no-store', signal: controller.signal }).finally(() => clearTimeout(timer))
         if (!page.ok || new URL(page.url).pathname !== location.pathname) return
         const body = new DOMParser().parseFromString(await page.text(), 'text/html').body
         body.querySelectorAll('script, style').forEach(node => node.remove())

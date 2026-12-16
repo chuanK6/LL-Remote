@@ -28,6 +28,7 @@ const records = computed(() => {
   })
   // Keep older saved connections even when they have no detailed history/time.
   for (const device of app.snapshot.devices) {
+    if (app.snapshot.history.length >= 60) break
     if (recordedIds.has(device.id) || device.historyFallbackHidden || (!device.lastConnectedAt && device.source === 'account')) continue
     entries.push({
       id: `saved-${device.id}`, deviceId: device.id, device,
@@ -37,9 +38,11 @@ const records = computed(() => {
   }
   const search = query.value.trim().toLowerCase()
   return entries
+    .sort((left, right) => Number(left.savedOnly) - Number(right.savedOnly)
+      || (Date.parse(right.connectedAt) || 0) - (Date.parse(left.connectedAt) || 0))
+    .slice(0, 60)
     .filter(entry => (!filterId.value || entry.deviceId === filterId.value)
       && `${recordName(entry)} ${entry.device?.note || ''} ${entry.peerCode || ''}`.toLowerCase().includes(search))
-    .sort((left, right) => (Date.parse(right.connectedAt) || 0) - (Date.parse(left.connectedAt) || 0))
 })
 const cards = computed(() => records.value.map(entry => ({ ...entry, to: detailRoute(entry) })))
 
