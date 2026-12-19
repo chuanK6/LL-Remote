@@ -146,15 +146,16 @@ namespace LLRemote
             public Mode[] Modes;
             public string[] Identities;
         }
-        private sealed class DisplayFailure : Exception
+        public sealed class DisplayFailure : Exception
         {
             public readonly string Code;
             public readonly int Native;
             public readonly uint? PathCount, ModeCount, PathLimit, ModeLimit;
-            public DisplayFailure(string code, int native) { Code = code; Native = native; }
+            public DisplayFailure(string code, int native) : base(code) { Code = code; Native = native; }
             public DisplayFailure(string code, int native, uint paths, uint modes, uint pathLimit, uint modeLimit)
+                : this(code, native)
             {
-                Code = code; Native = native; PathCount = paths; ModeCount = modes;
+                PathCount = paths; ModeCount = modes;
                 PathLimit = pathLimit; ModeLimit = modeLimit;
             }
         }
@@ -198,7 +199,17 @@ namespace LLRemote
             request.Header.Size = (uint)Marshal.SizeOf(typeof(TargetName));
             request.Header.Adapter = path.Target.Adapter;
             request.Header.Id = path.Target.Id;
-            Check(GetTargetName(ref request), "monitor-query-failed");
+            int result = GetTargetName(ref request);
+            // Windows can keep a forced desktop source after a DP monitor powers
+            // down. Such a target has no monitor interface to save or restore.
+            // Keep named targets even if the availability bit is stale.
+            const uint forced = 0x4 | 0x8 | 0x10;
+            bool detached = !path.Target.Available || (path.Target.Status & forced) != 0;
+            if (!path.Target.Available && result == 1168) return null; // ERROR_NOT_FOUND
+            Check(result, "monitor-query-failed");
+            if (String.IsNullOrEmpty(request.DevicePath) &&
+                (detached || ((request.Flags & 0x5) == 0 && String.IsNullOrEmpty(request.FriendlyName) &&
+                    request.EdidManufacturer == 0 && request.EdidProduct == 0))) return null;
             return CanonicalInstance(request.DevicePath);
         }
         private static string OutputName(DisplayPath path)
@@ -230,6 +241,10 @@ namespace LLRemote
                 uint pathCount, modeCount;
                 Check(GetDisplayConfigBufferSizes(flags, out pathCount, out modeCount), "display-query-failed");
                 CheckQueryCounts(flags, pathCount, modeCount);
+                // QueryDisplayConfig requires non-null buffers even when the
+                // sizing call saw no paths. Always confirm with the real query.
+                pathCount = Math.Max(1u, pathCount);
+                modeCount = Math.Max(1u, modeCount);
                 DisplayPath[] paths = new DisplayPath[pathCount];
                 Mode[] modes = new Mode[modeCount];
                 int result = QueryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
@@ -244,6 +259,22 @@ namespace LLRemote
                     try { identities[i] = TargetIdentity(paths[i]); }
                     catch (DisplayFailure) { if (flags == QdcActivePaths) throw; identities[i] = null; }
                 }
+                if (flags == QdcActivePaths && Array.IndexOf(identities, null) >= 0)
+                {
+                    // Keep the original mode indexes of all identified outputs.
+                    // In particular a disappearing target must not hide a second
+                    // physical display or the exact LL output beside it.
+                    int retained = 0;
+                    for (int i = 0; i < paths.Length; i++)
+                    {
+                        if (identities[i] == null) continue;
+                        paths[retained] = paths[i];
+                        identities[retained++] = identities[i];
+                    }
+                    Array.Resize(ref paths, retained);
+                    Array.Resize(ref identities, retained);
+                }
+                if (flags == QdcActivePaths && paths.Length == 0) modes = new Mode[0];
                 return new NativeLayout { Paths = paths, Modes = modes, Identities = identities };
             }
             throw new DisplayFailure("display-query-changed", 122);

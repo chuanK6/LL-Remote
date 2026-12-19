@@ -769,6 +769,7 @@ try {
         'return-physical' {
             Phase 'return-physical'
             $data=@{restored=$false}
+            if([bool]$request.displayOff) { break }
             $original=[string]$request.originalLayout
             $applied=[string]$request.appliedLayout
             if([string]::IsNullOrEmpty($original) -and $null -ne $script:state -and $script:state.originalRestoreDeferred) {
@@ -824,7 +825,10 @@ catch {
     if($exceptionType -notmatch '^[A-Za-z][A-Za-z0-9]{0,63}$'){ $exceptionType='Exception' }
     $hresult=([long]$errorObject.HResult -band 4294967295)
     $win32=$null
-    if ($errorObject -is [ComponentModel.Win32Exception]) { $win32=([long]$errorObject.NativeErrorCode -band 4294967295) }
+    if ($errorObject.GetType().FullName -eq 'LLRemote.VirtualDisplayTopology+DisplayFailure' -and $errorObject.Native -ne 0) {
+        $win32=([long]$errorObject.Native -band 4294967295)
+    }
+    elseif ($errorObject -is [ComponentModel.Win32Exception]) { $win32=([long]$errorObject.NativeErrorCode -band 4294967295) }
     elseif (($hresult -band 4294901760) -eq 2147942400) { $win32=$hresult -band 65535 }
     if($exceptionType -eq 'PrivilegeNotHeldException'){ $code='privilege-not-held' }
     elseif($exceptionType -eq 'UnauthorizedAccessException'){ $code='access-denied' }

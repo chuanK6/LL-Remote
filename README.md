@@ -2,11 +2,11 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.24 修复了皎月连复用设备编号时已配对主机可能误报身份不符的问题。** 「我的设备」可手动刷新，删除本机资料后仍在线的主机会重新显示。从 0.1.23 升级只需更新控制端。[查看发布说明与升级步骤](docs/releases/0.1.24.md)
+**0.1.25 修复了开启虚拟显示器后，实体屏已经休眠时首次连接仍可能黑屏的问题。** 从 0.1.24 升级只需更新被控端。虚拟显示器默认关闭，可在被控电脑的「设置 → 电源与屏幕」中开启。[查看发布说明与升级步骤](docs/releases/0.1.25.md)
 
 **剪贴板与文件传输默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-Portable-x64-0.1.24.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.24/LLRemote-Portable-x64-0.1.24.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.24)
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.25/LLRemote-Portable-x64-0.1.25.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.25/LLRemote-Portable-x64-0.1.25.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.25)
 
 ![开始协助页面（0.1.22 网页预览）](docs/releases/0.1.22-assist.png)
 
@@ -56,10 +56,10 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.24 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.25 --reference . --require-clean-data
 ```
 
-[发布校验](docs/validation/0.1.24.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.23-history.json)
+[发布校验](docs/validation/0.1.25.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.24-history.json)
 
 ## 项目资料
 

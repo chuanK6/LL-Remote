@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-20",
+  "version": "0.1.25",
+  "tag": "v0.1.25",
+  "candidate": "0.1.24-v2",
+  "candidateRecord": "0.1.24-history.json#records/docs/validation/0.1.24-virtual-display-v2.json",
+  "scope": "用户确认 v2 在原被控电脑实体屏休眠后首次连接的黑屏场景测试通过。正式主程序重编为 0.1.25，保留原内核、显示组件及配对校验。",
+  "releaseChecks": {
+    "tauriReleaseBuildLocked": "passed",
+    "vueTscAndViteBuild": "passed",
+    "productVersion": "0.1.25",
+    "rustPassed": 123,
+    "rustIgnored": 8,
+    "ignoredNativeCaptureSeparatelyPassed": 1,
+    "unitPassed": 71,
+    "playwrightPassed": 50,
+    "displayFixtures": { "sleep": 11, "topology": 71, "offState": 10, "win10": 20, "autoMode": 23, "journal": 2 },
+    "physicalProbeReadOnlyPassed": 5,
+    "driverPlanReadOnly": { "packageVerified": true, "signatureVerified": true, "conflictingVdd": true, "registryConflict": true, "systemChanged": false },
+    "filesComparedWithV2": { "engines": 1580, "component-tools": 32, "notices": 12, "mismatches": 0 }
+  },
+  "limits": "Playwright 使用网页预览和隔离替身。正式版未另行执行管理员服务、驱动安装、真实切屏、双机串流、多屏回接或长期断线恢复。另有 7 项默认忽略的 Rust 测试未执行。",
+  "sha256": {
+    "LLRemote.exe": "f15021f2b48dee3d81c9903ee31ab914f8e8ae565af5e1de7628f6578d7c0aff",
+    "engines/Moonlight/Moonlight.exe": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+    "notices/sources/Moonlight-v6.2.0-LLRemote.zip": "0c826611f11803e54bd42fff749316016ca13cafde7b0b0bdd5ad45bdf604702",
+    "notices/sources/Sunshine-v2026.1214.917.zip": "a8428ce4275b5400104c886f1ab44cc399dec107f75d9f12cf6a1f3fffa49a22"
+  },
+  "archive": "LLRemote-Portable-x64-0.1.25.zip",
+  "checkedNativeBinaries": 142,
+  "bundledWebView2Binaries": 0,
+  "webview2Delivery": "system-evergreen",
+  "nestedQtPluginsChecked": true,
+  "pinnedComponentHashesMatch": true,
+  "resourceFilesCompared": 1604,
+  "missingDependencies": 0,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false
+}

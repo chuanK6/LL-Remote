@@ -54,6 +54,8 @@ pub fn activate_window(window: windows_sys::Win32::Foundation::HWND) -> bool {
 mod display_power;
 mod display_observer;
 pub(crate) use display_observer::{display_powered, request_display_wake};
+mod display_capture;
+pub(crate) use display_capture::display_capture_available;
 
 pub struct PowerManager {
     initialized: bool,

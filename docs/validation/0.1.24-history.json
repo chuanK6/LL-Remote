@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "description": "同版本试用记录；正式发布事实仍以 0.1.24.json 和发布回执为准。",
+  "records": {
+    "docs/validation/0.1.24-virtual-display-v1.json": {
+      "date": "2026-12-19",
+      "version": "0.1.24",
+      "candidate": "v1",
+      "reportedTrigger": "用户报告最新版开启虚拟显示器无报错，但显示器已休眠时首次连接仍黑屏。",
+      "finding": "实体屏预检原先仅依据活动布局和电源读数；Sunshine 2026.1214.917 的输出枚举另需通过 Desktop Duplication。保留 EDID 的活动路径可能不满足该采集条件。未在用户双机环境确认具体返回码。",
+      "changes": [
+        "针对所选实体输出增加只读 Desktop Duplication 预检，明确不可用时继续原有唤醒和虚拟屏准备流程。",
+        "安全桌面访问拒绝、采集资源上限和未知错误保留原输出，查询失败不作为无屏。",
+        "切回实体屏复查电源和采集可用性，休眠期间保留虚拟输出及恢复记录。"
+      ],
+      "validation": {
+        "rustCheckLocked": true,
+        "displayFilter": {
+          "passed": 4,
+          "ignored": 1
+        },
+        "virtualDisplayRust": {
+          "passed": 18,
+          "ignored": 0
+        },
+        "nativeDesktopDuplication": {
+          "passed": 1,
+          "scope": "本机物理主屏可复制；不存在的指定输出不可用；没有读取帧或修改系统。"
+        },
+        "physicalDisplayProbe": {
+          "passed": 5,
+          "physicalCount": 1,
+          "powerKnownCount": 0,
+          "systemChanged": false
+        },
+        "topologyFixture": {
+          "passed": 71,
+          "liveDisplayCalls": false
+        },
+        "offStateFixture": {
+          "passed": 10,
+          "nativeQueries": "mocked",
+          "systemChanged": false
+        },
+        "journalFixture": {
+          "passed": 2,
+          "driverChanges": false
+        },
+        "nativePackagePlan": {
+          "packageVerified": true,
+          "signatureVerified": true,
+          "administrator": false,
+          "conflictingVdd": true,
+          "registryConflict": true,
+          "systemChanged": false
+        },
+        "frontendBuild": true,
+        "releaseBuildLocked": true,
+        "package": {
+          "checkedNativeBinaries": 142,
+          "resourceFilesCompared": 1604,
+          "missingDependencies": 0,
+          "bundledWebView2Binaries": 0,
+          "pinnedComponentHashesMatch": true,
+          "scope": "本机依赖和文件校验；不证明远控画面可用"
+        }
+      },
+      "acceptance": "待被控端复测。不能用本机采集接口成功、模拟恢复或打包检查代替双机实际画面。",
+      "remaining": [
+        "用户原故障：实体屏已休眠时首次连接的实际画面。",
+        "连接中熄屏、实体屏唤醒切回、断线重连与退出恢复。",
+        "管理员主程序、Win10／4060 Ti、多屏及长期双机效果。"
+      ],
+      "delivery": {
+        "status": "ready",
+        "directory": "release/LLRemote-Portable-x64-0.1.24-v1",
+        "programVersion": "0.1.24",
+        "updateSide": "被控端；沿用最新版控制端",
+        "archive": "release/LLRemote-Portable-x64-0.1.24-v1.zip",
+        "cleanData": true,
+        "rootConfig": false,
+        "kernelsIdenticalToFormal": true,
+        "archiveSha256": "ae63d1f4d427bdc9cf9fea0210e7eb33699eaeb91fb4e651eda02a89d1f3ec4c",
+        "archiveBytes": 181484061,
+        "crcVerified": true,
+        "extractedBundleVerified": true,
+        "temporaryDeliveryCleaned": true
+      },
+      "executableSha256": "4017b1b5535c1e27012bec191177cc1124b29b2f86e5d1e48b15d8531e20ed24",
+      "sunshineSha256": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+      "moonlightSha256": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f"
+    },
+    "docs/validation/0.1.24-virtual-display-v2.json": {
+      "date": "2026-12-19",
+      "version": "0.1.24",
+      "candidate": "v2",
+      "reportedTrigger": "v1 在另一台电脑的显示器已休眠后首次连接仍黑屏。",
+      "evidence": {
+        "host": "Windows 10 19045，驱动 24.12.24，最后一份诊断为 DisplayFailure，设备问题码 22（禁用）。",
+        "ll": "配对通道就绪后有 14 次 probe-display 失败和一次未标明操作的异常，HRESULT 0x80131500。旧异常未携带具体代码和原生返回值。",
+        "sunshine": "Sunshine 日志从重启后开始，未覆盖故障连接。不能据此认定内核升级导致黑屏。"
+      },
+      "changes": [
+        "Windows 明确熄屏时，跳过可能丢失熄屏状态的唤醒与复查，先保存显示布局并切换 LL 虚拟输出，再请求显示和限时复查 DXGI。其他预检查询失败时重试一次，未知状态保留原输出。",
+        "确认空路径时提供非空查询缓冲区。排除无监视器的占位目标，保留其余具名输出及其模式，查询被拒或身份损坏时禁止用空布局代替。",
+        "预检交接等待从回执开始计算。原布局读取失败且未写入日志时释放租约，不触发显式恢复。保留 DisplayFailure 的错误标识和 Windows 返回值。"
+      ],
+      "validation": {
+        "rustCheckLocked": true,
+        "rustDisplayFilter": { "passed": 23, "ignored": 1, "ignoredNativeCaptureRunSeparatelyPassed": 1 },
+        "frontendUnitPassed": 71,
+        "frontendBuild": true,
+        "fixtures": { "sleep": 11, "topology": 71, "offState": 10, "win10": 20, "autoMode": 23, "journal": 2 },
+        "localReadOnly": "实体显示检查 5 项和主屏复制接口通过。驱动包和签名校验通过，本机已有其他虚拟驱动及注册表冲突，未安装、切屏或操作真实驱动。"
+      },
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.24-v2",
+        "archive": "release/LLRemote-Portable-x64-0.1.24-v2.zip",
+        "archiveBytes": 181490101,
+        "archiveSha256": "3f4cfef860e415578f15d93783631880d7dbb59f4d1b827b54c6b20c6062c6c3",
+        "executableSha256": "92109cf6f00f5f5960fa8233630a496d2565f92dccdf11a1071fcef78fe05f7f",
+        "updateSide": "仅被控端，全包解压，保留该机的 Data 与根目录 config。沿用 v1 的 Sunshine 和 Moonlight。",
+        "releaseBuildLocked": true,
+        "cleanData": true,
+        "rootConfig": false,
+        "crcVerified": true,
+        "extractedBundleVerified": true,
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "finalFileHashesCompared": 1727,
+        "temporaryDeliveryCleaned": true
+      },
+      "acceptance": "用户确认 v2 在原被控端显示器休眠后首次连接的黑屏场景测试通过，作为 0.1.25 发布基线。未单独确认旧异常的具体子类型、多屏回接或长期断线恢复。"
+    }
+  }
+}

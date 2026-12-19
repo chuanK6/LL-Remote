@@ -96,6 +96,8 @@ fn phase_label(value: &Value) -> Option<&'static str> {
         "enable-device" => Some("启动虚拟显示设备"),
         "capture-layout" | "capture-original" | "original-layout" => Some("保存原显示布局"),
         "probe-display" => Some("检查实体显示输出"),
+        "wake-physical" => Some("唤醒实体屏"),
+        "return-physical" => Some("切回实体屏"),
         "activate-display" => Some("切换虚拟屏"),
         "restore-display" => Some("恢复原显示布局"),
         "cleanup-driver" => Some("清理本次驱动准备"),
@@ -119,7 +121,7 @@ fn win32_code(report: &Value) -> Option<u32> {
 
 fn log_native_failure(request: &Value, report: &Value) {
     let operation = match request["operation"].as_str() {
-        Some(operation @ ("status" | "plan" | "probe" | "configure-mode" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
+        Some(operation @ ("status" | "plan" | "probe" | "wake" | "return-physical" | "configure-mode" | "install" | "remove" | "recover" | "enable" | "disable" | "capture" | "activate" | "restore")) => operation,
         _ => "unknown",
     };
     let code = diagnostic_identifier(&report["code"]);
@@ -206,6 +208,11 @@ pub struct VirtualDisplayManager {
     failure: Option<AppError>,
     lease: Option<Lease>,
     deferred_restore: bool,
+}
+fn physical_probe_available(report: &Value, capture: Option<bool>) -> Result<bool> {
+    let available = report["physicalAvailable"].as_bool().ok_or_else(||
+        AppError::new(ErrorCode::ProtocolUnsupported, "显示检测未返回有效状态，已保留当前采集。"))?;
+    Ok(available && capture != Some(false))
 }
 impl VirtualDisplayManager {
     pub fn new(data_root: PathBuf, resource_root: PathBuf) -> Self {
@@ -334,14 +341,17 @@ impl VirtualDisplayManager {
     pub fn needs_physical_return(&self) -> bool {
         self.deferred_restore || self.status.active || self.has_session_journal()
     }
-    pub async fn try_return_to_physical(&mut self) -> Result<bool> {
-        if !self.needs_physical_return() { return Ok(false); }
+    pub async fn try_return_to_physical(&mut self, display_off: bool) -> Result<bool> {
+        if !self.needs_physical_return() || display_off { return Ok(false); }
+        // Do not restore an active EDID path which Sunshine still cannot capture.
+        if !self.physical_available("", display_off).await? { return Ok(false); }
         let record = self.read_journal()?;
         if self.lease.is_none() { self.lease = Some(Lease::acquire()?); }
         let result = self.executor.run(json!({
             "operation":"return-physical",
             "originalLayout":record.as_ref().map(|journal| &journal.original_layout),
             "appliedLayout":record.as_ref().and_then(|journal| journal.applied_layout.as_ref()),
+            "displayOff":display_off,
         })).await;
         if record.is_none() { self.lease = None; }
         if result?["restored"] != true { return Ok(false); }
@@ -357,7 +367,14 @@ impl VirtualDisplayManager {
     pub async fn physical_available(&mut self, preferred_output: &str, display_off: bool) -> Result<bool> {
         let report=self.executor.run(json!({"operation":"probe","preferredOutput":preferred_output,"displayOff":display_off})).await?;
         if report["mode"].is_object() { self.update_mode(&report["mode"]); }
-        report["physicalAvailable"].as_bool().ok_or_else(|| AppError::new(ErrorCode::ProtocolUnsupported,"显示检测未返回有效状态，已保留当前采集。"))
+        if !physical_probe_available(&report, None)? || display_off { return Ok(false); }
+        let output = report["outputName"].as_str().unwrap_or_default().to_owned();
+        let capture = tokio::task::spawn_blocking(move || crate::platform::display_capture_available(&output))
+            .await.unwrap_or(None);
+        if capture == Some(false) {
+            tracing::debug!("Physical display has an active path but Desktop Duplication is unavailable");
+        }
+        physical_probe_available(&report, capture)
     }
     pub async fn wake_physical(&self, preferred_output: &str) -> Result<()> {
         self.executor.run(json!({"operation":"wake","preferredOutput":preferred_output})).await?;
@@ -376,6 +393,7 @@ impl VirtualDisplayManager {
         let result = async {
             let captured = self.executor.run(json!({"operation":"capture"})).await?;
             let original = captured["layout"].as_str().ok_or_else(|| AppError::new(ErrorCode::SystemFailed, "无法保存原显示布局。"))?;
+            tracing::info!(saved_layout = captured["fallback"] == true, "Virtual display original layout captured");
             let mut journal = Journal { schema:1, device_instance:INSTANCE.into(), monitor_instance:None,
                 original_layout:original.into(), applied_layout:None };
             // Durable recovery information exists BEFORE the device can add a monitor.
@@ -402,6 +420,11 @@ impl VirtualDisplayManager {
             Ok(output)
         }.await;
         if let Err(error) = &result {
+            if !self.has_session_journal() {
+                // A failed read must never trigger explicit layout recovery.
+                self.lease = None;
+                return result;
+            }
             // Preparation failed before any stream started; request the original layout explicitly.
             // Any rollback error keeps the record and the last working screen.
             let rollback = self.release(true).await;
@@ -516,6 +539,32 @@ mod tests {
     }
     fn owned() -> Value { json!({"driverInstalled":true,"driverManaged":true}) }
     fn options() -> VirtualDisplayOptions { VirtualDisplayOptions {enabled:true,width:1920,height:1080,refresh_rate:60} }
+    #[test]
+    fn sleeping_active_path_requires_capture_but_unknown_results_preserve_physical() {
+        let active = json!({"physicalAvailable":true});
+        assert!(!physical_probe_available(&active, Some(false)).unwrap());
+        assert!(physical_probe_available(&active, Some(true)).unwrap());
+        assert!(physical_probe_available(&active, None).unwrap());
+        assert!(!physical_probe_available(&json!({"physicalAvailable":false}), Some(true)).unwrap());
+        assert!(physical_probe_available(&json!({}), Some(false)).is_err());
+    }
+    #[tokio::test]
+    async fn sleeping_physical_return_keeps_virtual_output_and_recovery_until_usable() {
+        let (mut manager, root) = fixture(vec![
+            ("probe", Ok(json!({"physicalAvailable":false}))),
+            ("probe", Ok(json!({"physicalAvailable":true}))),
+            ("return-physical", Ok(json!({"restored":true}))),
+        ]);
+        manager.save_journal(&Journal {schema:1,device_instance:INSTANCE.into(),monitor_instance:Some("DISPLAY\\LL_TEST\\0001".into()),
+            original_layout:"{}".into(),applied_layout:Some("{}".into())}).unwrap();
+        manager.status.active = true;
+        assert!(!manager.try_return_to_physical(true).await.unwrap());
+        assert!(!manager.try_return_to_physical(false).await.unwrap());
+        assert!(manager.status.active && manager.journal_path.exists());
+        assert!(manager.try_return_to_physical(false).await.unwrap());
+        assert!(!manager.status.active && !manager.journal_path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[tokio::test]
     async fn automatic_mode_overrides_old_presets_and_reports_actual_fallback() {
         let (mut manager,root)=fixture(vec![
@@ -627,7 +676,6 @@ mod tests {
     async fn failure_before_journaling_reuses_lease_and_manual_recovery_is_retryable() {
         let (mut manager, root) = fixture(vec![
             ("status",Ok(owned())), ("capture",Err(AppError::new(ErrorCode::SystemFailed,"capture failure"))),
-            ("recover",Ok(json!({}))), ("status",Ok(owned())),
             ("recover",Ok(json!({}))), ("status",Ok(owned())),
         ]);
         assert!(manager.prepare(&options()).await.is_err());
