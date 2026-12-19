@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.22-profile-v12.json": {
+      "date": "2026-12-16",
+      "version": "0.1.22",
+      "candidate": "v12",
+      "releaseBuild": true,
+      "exeSha256": "d79356ecb6b63f93b54e08aabba72897ee4df9d4c10cf079c4196b65c31bf4f4",
+      "zipSha256": "d6c2733c1b792e2020b01c19335de21a3f3bd7fdd7c72af5d09895bb0bc34b18",
+      "verifiedZipFiles": 1658,
+      "cleanDistribution": true,
+      "localFilesPreserved": 370,
+      "originalDataUnchanged": true,
+      "engineHashesUnchanged": true,
+      "rustPassed": 114,
+      "rustIgnored": 6,
+      "optionalLocalCopyPassed": true,
+      "unitPassed": 70,
+      "browserPassed": 50,
+      "firewallMockPassed": 19,
+      "migration": {
+        "profilesBefore": 9,
+        "profilesAfter": 4,
+        "historyBefore": 77,
+        "historyAfter": 60,
+        "danglingLinks": 0
+      },
+      "limits": "签到用浏览器模拟官网。未实测 Windows 10 官网登录、管理员真实防火墙变更和双机重新配对。"
+    }
+  }
+}

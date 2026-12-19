@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.23-directory-v13.json": {
+      "date": "2026-12-16",
+      "version": "0.1.23",
+      "candidate": "v13",
+      "releaseBuild": true,
+      "exeSha256": "93888320b7350ef4e6f016478c716fcfb35c1fe640449b2d81d9b9aca59fea2e",
+      "rustPassed": 118,
+      "rustIgnored": 7,
+      "unitPassed": 71,
+      "browserPassed": 50,
+      "localCopyReplay": {
+        "passed": true,
+        "profiles": 5,
+        "history": 60,
+        "directoryNames": 2,
+        "rounds": 3,
+        "deleteAndRefresh": true
+      },
+      "limits": "使用本机资料副本模拟目录换号、重载及删除。未实测用户原双机在线列表及配对串流。",
+      "checkedNativeBinaries": 142,
+      "bundledWebView2Binaries": 0,
+      "webview2Delivery": "system-evergreen",
+      "nestedQtPluginsChecked": true,
+      "pinnedComponentHashesMatch": true,
+      "resourceFilesCompared": 1604,
+      "nsisBundleMarkerAccepted": false,
+      "missingDependencies": 0,
+      "systemBaseline": "Current local Windows; clean Windows acceptance deferred",
+      "zipSha256": "515e1c97bb3ac62d18b1c37218ca58a7d231dc7808e0b7f7817509f70600276a",
+      "verifiedZipFiles": 1658,
+      "cleanDistribution": true,
+      "localFilesPreserved": 389,
+      "originalDataUnchanged": true
+    }
+  }
+}

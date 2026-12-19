@@ -1,0 +1,816 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.18-adaptive-display.json": {
+      "version": "0.1.18",
+      "date": "2026-12-12",
+      "timezone": "Asia/Shanghai",
+      "scope": "Physical-display-first virtual-display candidate, Sunshine VPN firewall query/timeout handling, annotation display selection and future privacy-screen assessment.",
+      "userReports": [
+        "Local acceptance running but Sunshine VPN firewall preparation timed out; original firewall restoration not confirmed.",
+        "Annotation display did not match Sunshine capture output.",
+        "Do not blank an available physical display merely by enabling virtual display; also support switching after the monitor is turned off during a connection.",
+        "Assess a future wallpaper privacy screen with local input blocked while remote control continues."
+      ],
+      "displayPolicy": {
+        "physicalAvailable": "Preserve the original Sunshine output and use the virtual display as standby.",
+        "confirmedUnavailable": "Use Windows display-power notifications, validated active non-owned output and readable DDC/CI power state; two unavailable observations at a two-second polling interval trigger preparation of the owned virtual output.",
+        "unknown": "Unsupported/failed detection preserves existing capture; it does not force a topology change.",
+        "duringConnection": "Changing to the owned virtual-only output lets the pinned Sunshine capture loop reenumerate/reinitialize without restarting Sunshine or the network service; real hardware streaming remains unverified.",
+        "afterFallback": "Keep the virtual output for this acceptance period; stopping acceptance handles original restoration, deferring when the original remains unavailable.",
+        "hardwareLimit": "Some monitors retain EDID while off and do not provide DDC/CI power state. Hardware-button shutdown cannot be guaranteed detectable in that case."
+      },
+      "firewallChanges": [
+        "Empty rule names return empty instead of enumerating the whole rule store.",
+        "Query ordinary known rule IDs at the provider; retain literal comparison for names containing wildcard characters.",
+        "Filter active blocks by enabled/direction/action and own verification by group. ObjectNotFound is an empty match; other provider errors remain failures.",
+        "Reduce helper mutex wait from40s to5s; retain transaction journals, ownership checks and later-user-edit protection.",
+        "Persist only phase/mutationStarted/current PID progress. On timeout, reap the old helper and check its progress plus pending journal before requesting restoration; do not claim unconfirmed restoration when mutation never began."
+      ],
+      "annotationChanges": [
+        "Resolve the requested GDI output through QWindowsScreen HMONITOR instead of relying only on the Qt label.",
+        "Wait up to3s for display events; no geometry/primary-screen guessing for an explicit output. Rust readiness budget is8s.",
+        "Rebuild the existing Moonlight6.2.0 extension and matching source archive; do not upgrade the engine or dependencies."
+      ],
+      "validation": {
+        "rustVirtualDisplayTestsPassed": 14,
+        "rustSunshineTestsPassed": 8,
+        "nativeInitialDisplayPowerNotificationTestsPassed": 1,
+        "topologyStructuralTestsPassed": 67,
+        "frontendVirtualDisplayTestsPassed": 7,
+        "mockedFirewallTransactionTestsPassed": 14,
+        "nativeReadOnlyPhysicalProbeTestsPassed": 3,
+        "nativeQtScreenHandleTestsPassed": 4,
+        "nativeFilteredFirewallReadOnly": {
+          "milliseconds": 1224,
+          "missingRuleReturnedEmpty": true,
+          "systemChanged": false
+        },
+        "moonlightReleaseBuild": "Passed; native screen tests also passed without changing display topology.",
+        "moonlightSha256": "f9dba73dce981d3a7291e562ca5963fb57325f4f2b70b76eba18aac3da9d0716",
+        "matchingSourceArchiveUpdated": true,
+        "bothSignedDriverInputsVerified": true,
+        "windowsReleaseBuild": "Passed final build: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json; finished in5m14s including build-lock wait.",
+        "liveDriverTopologyOrFirewallChangedThisTask": false,
+        "bundle": {
+          "checkedNativeBinaries": 140,
+          "resourceFilesCompared": 1609,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanData": true
+        }
+      },
+      "remainingAcceptance": [
+        "Affected Windows10/RTX4060Ti host: bright-screen acceptance, turning the monitor off mid-stream, capture reinitialization, annotations and stop/restoration.",
+        "Real Sunshine VPN firewall application/restoration on the affected machine; mocked transactions and read-only queries do not establish this outcome."
+      ],
+      "privacyScreen": {
+        "implementation": false,
+        "document": "docs/隐私屏保护方案.md",
+        "assessment": "Virtual display is a foundation. Wallpaper requires an active physical output and independent cover windows; local-input isolation requires separate handling of remote injection and physical input. Ordinary application hooks cannot completely block Windows secure attention or administrative termination."
+      },
+      "developmentRollback": {
+        "branch": "feature/virtual-display",
+        "baselineCommit": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+        "previousProgramPreserved": "release/LLRemote-Portable-x64-0.1.17"
+      },
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.18",
+        "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+        "publicAssetsUpdated": false,
+        "archiveValidationRecord": "Archive contains checks completed before creation; workspace receipt records final archive verification and local synchronization.",
+        "status": "Same-version physical-display-first candidate delivered locally; temporary delivery cleaned.",
+        "mainExecutableSha256": "4991e96501f5a42bf687328f73b645c6061297c0152bb9c1dd3f7c8bd48180ed",
+        "zipSha256": "4ccb9f0c911c77765a485fc1a56e110a213a58575fc4cadbb3dad688de8fa780",
+        "zipBytes": 183101694,
+        "archiveFilesVerifiedByCRCAndSHA256": 1649,
+        "localProgramFilesVerifiedAfterSync": 1649,
+        "preservedLocalFiles": 431,
+        "preservedLocalHashesUnchanged": true,
+        "original017FilesVerifiedUnchanged": 2052,
+        "dataAndPairingPreserved": true,
+        "cleanDataInArchive": true,
+        "temporaryDeliveryCleaned": true,
+        "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+        "baselineEvidence": ".work/virtual-display-evaluation/adaptive-local-baseline.json"
+      }
+    },
+    "docs/validation/0.1.18-display-profile-fix.json": {
+      "version": "0.1.18",
+      "date": "2026-12-12",
+      "timezone": "Asia/Shanghai",
+      "branch": "fix/virtual-display-profile",
+      "userReports": [
+        "原屏2K240被分配1080p60，要求尽量保持原配置",
+        "缩放倍率要和原系统一样"
+      ],
+      "changes": [
+        "Preserve resolution when refreshing falls back to60/30Hz",
+        "Choose already loaded modes at the original resolution before unrelated defaults",
+        "Declare original-resolution compatible modes before installation; prefer compatible startup",
+        "Prefer pre-install physical layout during deferred restore",
+        "Cache effective physical DPI and apply the same absolute percent only to the exact active virtual source; read back and report unconfirmed results"
+      ],
+      "scalingImplementation": {
+        "read": "Hidden per-monitor-aware window / GetDpiForWindow; validated saved physical source when inactive",
+        "write": "DisplayConfigSetDeviceInfo per-source DPI relative to virtual recommendation; source uniqueness checked",
+        "compatibility": "Undocumented Windows10/11 DPI device-info types are checked at runtime; rejection preserves the working stream and reports mismatch. No global/custom DPI registry writes."
+      },
+      "validation": {
+        "frontendTestsPassed": 7,
+        "rustVirtualDisplayTestsPassed": 16,
+        "topologyFixtureTestsPassed": 67,
+        "modeOwnershipFixtureTestsPassed": 23,
+        "profileFallbackFixtureTestsPassed": 12,
+        "nativeReadonlyProbeTestsPassed": 5,
+        "nativeReadonlyPhysicalScalePercent": 125,
+        "offStateFixtureTestsPassed": 10,
+        "win10CompatibilityFixtureTestsPassed": 20,
+        "actualDriverTopologyOrDpiSetTested": false,
+        "releaseBuild": "Passed final Release build: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json (3m54s); frontend type check/production build passed.",
+        "bundle": {
+          "nativeFilesChecked": 140,
+          "resourceFilesCompared": 1609,
+          "missingDependencies": 0,
+          "cleanData": true,
+          "pinnedHashesMatch": true
+        },
+        "playwrightTestsPassed": 4,
+        "previous017DirectoryPresent": false
+      },
+      "remainingAcceptance": [
+        "Actual Win10 / RTX4060 Ti 2K240 -> original-resolution compatibility fallback",
+        "Actual physical scale150/125 percent on virtual display",
+        "Monitor-off reconnect and restoration on original machine"
+      ],
+      "publicReleaseUnchanged": true,
+      "sourceRollback": "5e5225242dcc0164bcd7832a2c81d4aab9f35dc7",
+      "previousDevelopmentRollback": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+      "delivery": {
+        "directory": "release\\LLRemote-Portable-x64-0.1.18",
+        "zip": "release\\LLRemote-Portable-x64-0.1.18.zip",
+        "checksum": "release\\LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+        "mainExecutableSha256": "6bf47309c3efbbe3326ec1931b36429d03a1698fdd254de8b781146500032681",
+        "zipSha256": "8be88b9318a68e033c2de4f43b53c4d1979bbf8edb30968ad88b105445063270",
+        "zipBytes": 183122647,
+        "archiveFilesVerifiedByCRCAndSHA256": 1651,
+        "localProgramFilesVerifiedAfterSync": 1651,
+        "preservedLocalFiles": 439,
+        "preservedLocalHashesUnchanged": true,
+        "dataAndPairingPreserved": true,
+        "original017DirectoryPresent": false,
+        "original017FilesVerifiedUnchanged": 0,
+        "cleanDataInArchive": true,
+        "publicReleaseUpdated": false,
+        "temporaryDeliveryCleaned": true,
+        "temporaryDeliveryCleanupVerification": ".work/package-current was absent on resume and after running the scoped cleanup script.",
+        "baselineEvidence": ".work/display-profile-baseline.json",
+        "archiveValidationRecord": "Archive contains checks completed before creation; workspace receipt adds final archive/local synchronization checks.",
+        "archiveExtractedAndHashesVerified": true
+      }
+    },
+    "docs/validation/0.1.18-display-return-fix.json": {
+      "version": "0.1.18",
+      "date": "2026-12-13",
+      "delivery": "LLRemote-Portable-x64-0.1.18-display-return-fix",
+      "changes": [
+        "关闭性能监测时立即销毁性能窗口并停止跟随循环",
+        "实体屏以原身份回接为扩展或镜像输出时恢复原布局，禁用准确自有虚拟输出",
+        "空闲时继续检查断线遗留的延后恢复记录",
+        "接受控制默认监听隐私通道，控制端显式启用保护",
+        "切换输出时通过本地认证管道更新标注目标，保留远端 TLS 通道",
+        "TLS 请求客户端证书后按 Sunshine 配对 DER 授权，未授权不执行任何操作"
+      ],
+      "validation": {
+        "frontendTargetedTestsPassed": 18,
+        "topologyFixtureTestsPassed": 71,
+        "displayOffFixtureTestsPassed": 10,
+        "nativeLiveDisplayTopologyChanged": false
+      },
+      "remainingAcceptance": [
+        "原被控端配对握手及隐私屏实际开启",
+        "真实显示器亮起时恢复主屏布局以及断线后的延后恢复",
+        "两端实际串流中的性能监测关闭及采集恢复"
+      ]
+    },
+    "docs/validation/0.1.18-monitor-off-fix.json": {
+      "version": "0.1.18",
+      "date": "2026-12-12",
+      "timezone": "Asia/Shanghai",
+      "scope": "Same-version fix for preparing the integrated virtual display while the remote desktop's physical monitor is off; public release attachments unchanged.",
+      "userReport": {
+        "message": "Windows 未完成虚拟显示器操作，请关闭选项后重试。（步骤：恢复安装前屏幕；代码：original-monitor-unavailable；HRESULT 0x80131509）",
+        "confirmedHost": "被控台式机",
+        "confirmedPhysicalMonitorState": "显示器已熄屏或关闭"
+      },
+      "cause": "Installation required immediate restoration of the saved physical display even when that output was unavailable. This blocked completion despite a usable owned virtual display.",
+      "changes": [
+        "Permit a valid empty original layout for the new integrated restoration path and establish the first owned output on a desktop with no active display.",
+        "Defer restoration only for unavailable original targets with an exact usable owned output; preserve the original layout and finish installation without a recovery failure latch.",
+        "Resume an already bound incomplete owned installation instead of first removing it and demanding an unavailable original display.",
+        "Use validated ACTIVE paths to supplement stale or missing ALL candidate metadata; retain exact target identity and native validation before applying a layout.",
+        "Exclude the owned virtual display from cached original layouts and repack retained source modes.",
+        "Normal session end accepts deferred restoration, keeps the usable virtual output, removes the local session journal and releases the lease so another connection can start.",
+        "Explicit feature OFF, after runtime checks confirm there is no stream, disables only the exact owned device while retaining unavailable-original history.",
+        "Malformed snapshots, query failures, foreign devices and ambiguous identities remain errors. Never apply a zero-path layout over a newly working virtual screen."
+      ],
+      "validation": {
+        "rustVirtualDisplayTestsPassed": 12,
+        "rustProductionPowerShellProtocol": "Read-only production helper status/plan covered; session deferral and explicit OFF use mocked executor responses.",
+        "topologyStructuralTestsPassed": 67,
+        "topologyLiveDisplayCalls": false,
+        "realProductionJournalWritesPassed": 2,
+        "mockedMonitorOffStateTestsPassed": 10,
+        "mockedMonitorOffCases": [
+          "Empty original layout establishes the first owned output.",
+          "Unavailable original does not block installation or disable the sole usable output.",
+          "Owned output is not cached as the original display.",
+          "Ordinary cleanup preserves the usable virtual screen and permits reconnect.",
+          "Explicit feature OFF disables the exact owned screen.",
+          "An available original retains ordinary restoration behavior."
+        ],
+        "windowsReleaseBuild": "Passed: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+        "gitDiffCheck": "Passed before packaging.",
+        "bundle": {
+          "checkedNativeBinaries": 139,
+          "resourceFilesCompared": 1605,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanData": true,
+          "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data"
+        },
+        "thisFixChangedLiveDriverOrTopology": false,
+        "previousNativeValidation": "Prior installation, four advertised modes, restoration and temporary owned-device removal were validated on the development laptop with its physical panel available; see 0.1.18-virtual-display-operation-fix.json. These results do not validate this monitor-off change."
+      },
+      "remainingAcceptance": [
+        "Update the affected remote desktop and retest enabling the feature with its physical monitor off, Sunshine/Moonlight capture, stopping acceptance and reconnecting.",
+        "The original remote hardware and real two-machine monitor-off streaming have not been tested by this workspace."
+      ],
+      "developmentRollback": {
+        "branch": "feature/virtual-display",
+        "baselineBranch": "main",
+        "baselineCommit": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+        "previousProgramPreserved": "release/LLRemote-Portable-x64-0.1.17",
+        "meaning": "Revert unsuccessful feature development to the original source/program; do not restore ignored user Data through Git."
+      },
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.18",
+        "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+        "status": "Same-version local program and clean archive updated; temporary delivery cleaned.",
+        "mainExecutableSha256": "af4930ad4504efa84067a421b1c21ba9e58b9530ebac0327ff6b4d36823864a4",
+        "publicAssetsUpdated": false,
+        "archiveValidationRecord": "The archive contains checks completed before archive creation; the workspace receipt will record completed archive verification and local synchronization.",
+        "zipSha256": "3e02b5f15c3b99deac42c2c7776260c0d41009718646cd81fc6caa4e639eff7d",
+        "zipBytes": 182930767,
+        "archiveFilesVerifiedByCRCAndSHA256": 1642,
+        "localProgramFilesVerifiedAfterSync": 1642,
+        "preservedLocalFiles": 428,
+        "preservedLocalHashesUnchanged": true,
+        "original017FilesVerifiedUnchanged": 2052,
+        "dataAndPairingPreserved": true,
+        "cleanDataInArchive": true,
+        "temporaryDeliveryCleaned": true,
+        "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+        "baselineEvidence": ".work/virtual-display-evaluation/monitor-off-local-baseline.json"
+      }
+    },
+    "docs/validation/0.1.18-privacy-connection-fix.json": {
+      "version": "0.1.18",
+      "date": "2026-12-13",
+      "delivery": "LLRemote-Portable-x64-0.1.18-privacy-connection-fix",
+      "observations": [
+        "用户报告 TCP 48020，Qt 网络错误 1，表示远端关闭连接。",
+        "控制端日志中串流进入 streaming。暂无被控端对应日志，未确认这次关闭的直接原因。",
+        "虚拟显示器的 GDI 输出名独立于 LL 已验证的 Sunshine 网络端点。"
+      ],
+      "changes": [
+        "读取 Sunshine 的 file_state 配对状态，兼容旧 root.devices 证书并拒绝已明确禁用的证书。",
+        "显示实际拨号 IP、端口和对端关闭的阶段，保持经配对证书和主机标识验证的路由。",
+        "移除安全菜单旁的重复开关，保留页面内开关。",
+        "性能监测使用 Moonlight 作为原生窗口所有者，取消全局置顶，远控失焦时隐藏。"
+      ],
+      "validation": {
+        "frontendTargetedTestsPassed": 18,
+        "browserTestsPassed": 6,
+        "moonlightReleaseBuild": "passed",
+        "annotationTlsRegression": "passed, actual TLS accepts legacy exact certificate and rejects disabled and foreign certificates",
+        "sunshinePairingStatePathTest": "passed",
+        "nativePerformanceWindowOrderTest": "passed, another top-level window covers the overlay"
+      },
+      "remainingAcceptance": [
+        "两端使用新版确认原设备的 TCP 48020 握手及隐私屏启用，实际串流切换其他应用时复验性能监测。"
+      ]
+    },
+    "docs/validation/0.1.18-privacy-listener.json": {
+      "version": "0.1.18",
+      "date": "2026-12-13",
+      "delivery": "LLRemote-Portable-x64-0.1.18-privacy-listener",
+      "observations": [
+        "本机日志记录 16:21:05 进入串流，16:21:57 断开。用户报告 TCP 48020 连接等待 10 秒超时。",
+        "旧版只在被控端收到连接后记录通道阶段，原机服务状态未知。"
+      ],
+      "changes": [
+        "被控端显示监听端点、等待原因及重试入口，正在监听时可手动刷新访问规则。",
+        "等待本机地址就绪，绑定失败和临时访问规则故障退避重试，策略拒绝不循环重试。",
+        "优化访问规则查询，控制端记录阶段变化，被控端记录监听状态，设置可打开当前日志目录。"
+      ],
+      "validation": {
+        "frontendTargeted": 30,
+        "browser": 6,
+        "rustAnnotation": 9,
+        "firewallMock": 12,
+        "powershellReadOnlyEntry": 2,
+        "liveFirewallModified": false,
+        "moonlightRebuilt": false
+      },
+      "remainingAcceptance": [
+        "原被控端监听、真实组网和防火墙访问、控制端隐私屏开启及解除。",
+        "Windows 桌面上点击日志入口实际打开文件夹。"
+      ]
+    },
+    "docs/validation/0.1.18-privacy-screen-fix.json": {
+      "version": "0.1.18",
+      "date": "2026-12-13",
+      "delivery": "LLRemote-Portable-x64-0.1.18-privacy-screen-fix",
+      "observations": [
+        "用户试用报告隐私屏显示断开。",
+        "控制端日志显示两次串流正常进入 streaming，旧版将隐私屏的错误统一显示为断开。",
+        "只读检查观察到旧版 Moonlight 向 TCP 48020 连接时处于 SynSent。被控端实际监听和防火墙状态未取得。"
+      ],
+      "changes": [
+        "悬浮球菜单直接开关隐私屏，加高至 466 DIP，完整显示常用选项。",
+        "保留四个设置类别和键盘导航，隐藏滚动条但保持滚动。",
+        "首击主动连接配对通道，保留详细故障诊断和重连入口。",
+        "隐私屏通道与标注显示窗口的准备解耦，复用现有接受控制和配对。",
+        "虚拟屏只在收到配对连接预检或实际入站串流时评估，尝试唤醒实体屏并复查后才切换。",
+        "隐私屏关屏期间保留关闭状态，串流结束后按既有恢复策略处理。"
+      ],
+      "validation": {
+        "frontendTargetedTestsPassed": 18,
+        "browserTestsPassed": 6,
+        "rustCheck": "passed",
+        "moonlightReleaseBuild": "passed",
+        "nativeScreenChecksPassed": 4,
+        "topologyFixtureTestsPassed": 67,
+        "displayOffFixtureTestsPassed": 10,
+        "profileFallbackFixtureTestsPassed": 12,
+        "annotationTlsRegression": "passed, includes the first toggle in normal streaming mode and refusal diagnostics"
+      },
+      "remainingAcceptance": [
+        "在原被控端确认 TCP 48020 响应、隐私屏启用、画面、键鼠与恢复，待两端使用修正版复测。",
+        "接受控制待命时关屏、接入时正常唤醒、无法唤醒时切入虚拟屏和断线恢复须在原硬件验证。"
+      ]
+    },
+    "docs/validation/0.1.18-privacy-screen-preview.json": {
+      "version": "0.1.18",
+      "date": "2026-12-13",
+      "delivery": "LLRemote-Portable-x64-0.1.18-privacy-screen-preview",
+      "validation": {
+        "frontendTargetedTestsPassed": 18,
+        "productionFrontendBuild": "passed",
+        "rustCheck": "passed",
+        "tauriReleaseBuild": "passed",
+        "moonlightReleaseBuild": "passed",
+        "nativeAnnotationScreenChecksPassed": 4,
+        "annotationTlsRegression": "passed, including privacy denied by default, no active stream and invalid wallpaper identifier",
+        "nativeAnnotationCaptureAffinityProbe": "passed, read back WDA_EXCLUDEFROMCAPTURE on the local Windows installation",
+        "wallpapersMatchingDesktopOriginals": 13
+      },
+      "remainingAcceptance": [
+        "Two-machine Sunshine capture while the physical monitor shows a wallpaper",
+        "Normal remote keyboard and mouse while local physical input is blocked",
+        "Compatible monitor standby, wake and display continuity",
+        "Local emergency release and real disconnect recovery"
+      ]
+    },
+    "docs/validation/0.1.18-privacy-transport.json": {
+      "version": "0.1.18",
+      "date": "2026-12-13",
+      "delivery": "LLRemote-Portable-x64-0.1.18-privacy-transport",
+      "changes": [
+        "Windows Sunshine 相对路径以程序旁 config 为基准，保留绝对路径",
+        "对端出示证书前关闭握手时尝试一次 P-256，保留 TLS 版本范围、配对与主机检查",
+        "被控端仅转发固定的 Privacy channel 阶段码"
+      ],
+      "validation": {
+        "rustSunshineFilter": {
+          "passed": 10,
+          "ignored": 2
+        },
+        "tauriRelease": "passed",
+        "moonlightRelease": "passed",
+        "generatedCredentialsLoopback": "Two connections to a separate Moonlight helper reached READY and received the expected INACTIVE response without a real stream.",
+        "simulatedCloseBeforeServerHello": {
+          "initialBytes": 1574,
+          "retryBytes": 517,
+          "reply": "inactive"
+        },
+        "nativeRegression": "passed including display preflight, wrong pin, foreign client, revocation, host UUID, reconnect and timeout"
+      },
+      "limits": [
+        "本机控制端配置信息使用绝对路径。未取得原被控端对应时刻的日志，未确认原故障是否由相对路径或 TLS 消息长度引起。",
+        "仍待原双机实际联通、开启遮罩、确认远控画面和断线解除保护。"
+      ]
+    },
+    "docs/validation/0.1.18-settings-auto-mode.json": {
+      "version": "0.1.18",
+      "date": "2026-12-12",
+      "timezone": "Asia/Shanghai",
+      "scope": [
+        "Automatic physical-display mode inheritance and compatibility fallback",
+        "Four settings categories and shared UI refinement",
+        "Moonlight vertical sync preferences and CLI"
+      ],
+      "modePolicy": {
+        "source": "Selected Sunshine physical output, otherwise physical primary; cache validated snapshots while physical capture continues.",
+        "fractionalRefresh": true,
+        "portrait": true,
+        "maxPixels": 8294400,
+        "maxSide": 7680,
+        "refreshRangeHz": [
+          24,
+          240
+        ],
+        "maxPixelRate": 995328000,
+        "fallback": "Limit refresh for excessive pixel rate; 1080p60 for invalid/oversized/missing original mode; retain loaded mode if virtual device is already enabled; selected driver mode failure may use 1080p60.",
+        "ownership": "Exact owned root device and VDDPATH; old/new hash journal for atomic XML updates; later user config edits rejected and preserved.",
+        "performanceLimit": "Compatibility bounds do not guarantee encoding, decoding or network performance on all machines."
+      },
+      "settingsCategories": [
+        "通用",
+        "远控",
+        "电源与屏幕",
+        "组件与存储"
+      ],
+      "vsync": {
+        "default": true,
+        "oldDataCompatible": true,
+        "nativeIniRegistry": true,
+        "explicitLaunchFlags": [
+          "--vsync",
+          "--no-vsync"
+        ],
+        "applies": "Next connection; saved changes do not interrupt active session."
+      },
+      "validation": {
+        "frontendTypeCheck": "Passed",
+        "frontendVirtualDisplayTestsPassed": 7,
+        "playwrightTestsPassed": 4,
+        "playwrightProjects": [
+          "1140x844",
+          "960x700 @1.5"
+        ],
+        "rustLibraryTests": {
+          "passed": 99,
+          "ignored": 4,
+          "note": "Before additional successful-mode test; final virtual-display subset includes it."
+        },
+        "rustFinalVirtualDisplayTestsPassed": 15,
+        "topologyFixtureTestsPassed": 67,
+        "automaticModeOwnershipFixtureTestsPassed": 14,
+        "offStateFixtureTestsPassed": 10,
+        "productionAtomicJournalTestsPassed": 2,
+        "nativeReadonlyProbeTestsPassed": 3,
+        "liveDriverOrTopologyChanged": false,
+        "releaseBuild": "Passed final build: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json (3m13s Rust; frontend type check and production build passed).",
+        "bundle": {
+          "checkedNativeBinaries": 140,
+          "resourceFilesCompared": 1609,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanData": true,
+          "webview2Delivery": "system-evergreen"
+        },
+        "playwrightFinalScreenshots": [
+          "test-results/settings-desktop.png",
+          "test-results/settings-scaled.png",
+          "test-results/moonlight-desktop.png",
+          "test-results/moonlight-scaled.png"
+        ],
+        "win10CompatibilityFixtureTestsPassed": 20
+      },
+      "remainingAcceptance": [
+        "Win10 / RTX 4060 Ti driver automatic mode application and physical-display-off remote streaming",
+        "Real video tear/latency behavior with vertical sync on/off",
+        "Desktop UI perception and long session behavior"
+      ],
+      "preserved": [
+        "User Data, config, DPAPI, pairing and existing services",
+        "Original local 0.1.17",
+        "Development rollback baseline main df1ef83073e38b3c6e30ab1e961e8869f46fbbe3"
+      ],
+      "githubAttachmentsUpdated": false,
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.18",
+        "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+        "mainExecutableSha256": "caec3d7d6beb959e55eb470d0c964fea9929eedc485827664adcd3354255581a",
+        "zipSha256": "4d2352f52118ae42eb2f413491415ceaba12c9d2f1e9db36609f785938a8add9",
+        "zipBytes": 183117276,
+        "archiveFilesVerifiedByCRCAndSHA256": 1650,
+        "localProgramFilesVerifiedAfterSync": 1650,
+        "preservedLocalFiles": 434,
+        "preservedLocalHashesUnchanged": true,
+        "original017FilesVerifiedUnchanged": 2052,
+        "dataAndPairingPreserved": true,
+        "cleanDataInArchive": true,
+        "archiveValidationRecord": "Archive includes checks completed before creation; workspace receipt adds archive and local synchronization verification.",
+        "temporaryDeliveryCleaned": true,
+        "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+        "baselineEvidence": ".work/settings-delivery-snapshot.json"
+      }
+    },
+    "docs/validation/0.1.18-v1.json": {
+      "date": "2026-12-13",
+      "version": "0.1.18",
+      "delivery": "v1",
+      "hostLog": {
+        "listenerStarts": 25,
+        "readyEvents": 5,
+        "annotationCaptureFallbackWin32": 8
+      },
+      "previousHelper": "First privacyLease after authenticated loopback terminated the previous packaged helper with 0xC0000005.",
+      "change": "Read active and output as independent QJsonValue objects from a retained payload.",
+      "validation": {
+        "releaseMoonlightRebuilt": true,
+        "mainExecutableUnchanged": true,
+        "isolatedHelper": "Same helper maintained authenticated loopback through 30 one-second leases and one output update.",
+        "nativeAnnotationRegression": "passed",
+        "sourceArchiveRefreshed": true
+      },
+      "remaining": [
+        "Original two-computer session stability",
+        "Wallpaper capture exclusion and local display",
+        "Input protection and disconnect recovery"
+      ]
+    },
+    "docs/validation/0.1.18-v2.json": {
+      "date": "2026-12-13",
+      "version": "0.1.18",
+      "delivery": "v2",
+      "localReadOnly": {
+        "digitizerFlags": 193,
+        "pointerDevices": 1,
+        "virtualDigitizer": true,
+        "v2DeviceCheck": "allowed"
+      },
+      "checks": {
+        "digitizerFixtures": 10,
+        "nativeAnnotationRegression": "passed including 30 lease updates, output change and TLS",
+        "moonlightRelease": "passed",
+        "frontendUnitTests": 30,
+        "browserTests": 6,
+        "previewAssets": 13,
+        "imageFit": "contain",
+        "panel": "316 x 466, 100% and 150% browser device scale"
+      },
+      "remaining": [
+        "Original host hardware classification, physical display and Sunshine capture",
+        "Actual two-machine privacy and local input behavior, hot plug and disconnect recovery"
+      ]
+    },
+    "docs/validation/0.1.18-v3.json": {
+      "date": "2026-12-13",
+      "version": "0.1.18",
+      "delivery": "v3",
+      "releaseSha256": {
+        "LLRemote.exe": "75e97173b43c0c5865428dbfab220408861f4d3a7320f100e29978e62ad0d84d",
+        "Moonlight.exe": "f78d5137017d08d27a0894fc49fd81fb22cf86f763260abcbb6c1c5df0db781a"
+      },
+      "exit": {
+        "rustExitTestsPassed": 3,
+        "rustSunshineTestsPassed": 9,
+        "mockedNetSecurityTestsPassed": 14,
+        "conflict": "Temporary mismatched program path triggered the production restore error. The test retained the record and completed cleanup without changing system rules.",
+        "timeoutSeconds": 25,
+        "forcedCleanupSeconds": 2
+      },
+      "privacy": {
+        "localDevices": "Two temporary Windows synthetic touch devices and one synthetic pen. No input events sent.",
+        "v2": "flags=197, touchScreen",
+        "v3": "flags=197, allowed",
+        "crossProcess": "Production helper reached intentional missing wallpaper after device validation. Protection stayed off. 30 lease renewals, display update and TLS regression passed."
+      },
+      "remaining": [
+        "Elevated desktop tray actions, actual process exit and physical host firewall state",
+        "Original host device identity and two-machine privacy display, local inputs and recovery"
+      ]
+    },
+    "docs/validation/0.1.18-v4.json": {
+      "date": "2026-12-13",
+      "version": "0.1.18",
+      "delivery": "v4",
+      "releaseSha256": {
+        "LLRemote.exe": "f2188a6354b5b6f83cc89913beb22df4064048bcd30eb8d24cc657ea91dc440f",
+        "Moonlight.exe": "4f5a72a814afb4d65e18372bdb1e13039ca8502a5bc003a6924ea23c0cdb5a44"
+      },
+      "checks": {
+        "frontendUnit": 30,
+        "browser": 6,
+        "modes": [
+          "wallpaper",
+          "off"
+        ],
+        "nativeSmallWindows": {
+          "overlapDetected": true,
+          "coverRaised": true,
+          "focusPreserved": true,
+          "hiddenCoverRejected": true
+        },
+        "nativeHelper": "Isolated cross-process TLS, 30 lease updates, display change and retry passed. Intentional missing wallpaper stopped activation before input, power and cursor changes."
+      },
+      "remaining": [
+        "Physical host Start menu, shell taskbar and system surfaces",
+        "Actual Windows cursor request, client pointer visibility, emergency release and disconnect recovery",
+        "Full-screen host and Sunshine capture on the original two computers"
+      ]
+    },
+    "docs/validation/0.1.18-virtual-display-operation-fix.json": {
+      "version": "0.1.18",
+      "date": "2026-12-12",
+      "timezone": "Asia/Shanghai",
+      "scope": "Same-version integrated virtual-display installation fix; public GitHub release remains unchanged.",
+      "userReport": "?????????????????????????????",
+      "confirmedCauses": [
+        {
+          "step": "write-state",
+          "windowsCode": 87,
+          "hresult": "0x80070057",
+          "exception": "ArgumentException",
+          "cause": "Windows PowerShell converts $null in File.Replace backup-path argument into an empty path. The second durable journal write fails.",
+          "fix": "Pass System.Management.Automation.Language.NullString.Value; both real initial write and atomic replacement pass."
+        },
+        {
+          "step": "restore-install-layout",
+          "cause": "Windows mirrors the newly created virtual screen with the original display; restore validation previously allowed only a virtual-only snapshot.",
+          "fix": "Allow the original displays plus exactly one owned virtual display, ignoring only that new virtual monitor in original clone-group membership. Keep full current/applied comparison to preserve later user changes."
+        },
+        {
+          "step": "restore-install-layout",
+          "cause": "QDC_ALL_PATHS returns169 candidate paths and338 modes on the actual hybrid-GPU system, exceeding the prior64/256 active-snapshot limits.",
+          "fix": "Use bounded4096/8192 limits for transient candidate enumeration, retaining64/256 and JSON size bounds for active persisted snapshots."
+        }
+      ],
+      "changes": [
+        "Persist safe operation phase, bounded code, exception type and numeric HRESULT/Win32 information; do not persist raw native exception text, credentials or arbitrary paths.",
+        "Native error presentation includes a concrete step and code; signed SetupAPI error codes are preserved as unsigned32 with hexadecimal representation.",
+        "Record the known generated XML hash before mutation and recover the unchanged known XML left by the old failed journal writer."
+      ],
+      "validation": {
+        "rustVirtualDisplayTestsPassed": 10,
+        "topologyStructuralTestsPassed": 34,
+        "realProductionJournalWritesPassed": 2,
+        "windowsReleaseBuild": "passed using node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+        "nativeAdministratorValidation": {
+          "driverVersion": "26.12.3",
+          "freshInstallPassed": true,
+          "enablePassed": true,
+          "advertisedModesPassed": 4,
+          "modes": [
+            "1920x1080@60",
+            "1920x1080@30",
+            "2560x1440@60",
+            "2560x1440@30"
+          ],
+          "originalDisplayLayoutRestored": true,
+          "temporaryOwnedDriverRemoved": true,
+          "oldIncompleteInstallRecovered": true,
+          "finalOwnedDevicePresent": false,
+          "finalVddRegistryKeyPresent": false,
+          "otherDisplayDriversUntouched": true,
+          "evidence": ".work/virtual-display-evaluation/admin-retry-result.json"
+        },
+        "bundle": {
+          "checkedNativeBinaries": 139,
+          "resourceFilesCompared": 1605,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true
+        }
+      },
+      "remainingAcceptance": [
+        "Affected desktop monitor-off/sleep streaming and real two-machine Sunshine/Moonlight capture; driver/topology validation does not establish those outcomes."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.18",
+        "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+        "status": "Same-version local program and clean archive updated",
+        "dataAndPairingPreserved": true,
+        "publicAssetsUpdated": false,
+        "mainExecutableSha256": "50071269cc26843d5c7ad6cc03d7e77fd70b39adf7c08c6ea25ad362ec142b61",
+        "zipSha256": "6bfae85dfb6e0c2287cb0b5ba79383c056e8df673ee8b15b6dcc877d5d5e7c0d",
+        "zipBytes": 184411323,
+        "archiveFilesVerifiedByCRCAndSHA256": 1641,
+        "localProgramFilesVerifiedAfterSync": 1641,
+        "preservedLocalFiles": 440,
+        "preservedLocalHashesUnchanged": true,
+        "cleanDataInArchive": true,
+        "temporaryDeliveryCleaned": true,
+        "archiveValidationRecord": "The archive contains pre-archive checks; this workspace receipt records the completed archive and local synchronization."
+      }
+    },
+    "docs/validation/0.1.18-win10-virtual-display.json": {
+      "version": "0.1.18",
+      "date": "2026-12-12",
+      "timezone": "Asia/Shanghai",
+      "scope": "Integrated Windows 10 signed-driver compatibility candidate; public GitHub attachments unchanged.",
+      "userReport": {
+        "code": "monitor-not-ready",
+        "phase": "identify-monitor",
+        "hresult": "0x80131509",
+        "host": "Remote desktop",
+        "windows": "Windows 10; exact build not supplied",
+        "gpu": "NVIDIA RTX 4060 Ti",
+        "restarted": true,
+        "alsoFailsWithPhysicalMonitorOn": true
+      },
+      "upstreamEvidence": {
+        "repository": "https://github.com/VirtualDrivers/Virtual-Display-Driver",
+        "license": "MIT",
+        "release26123": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/26.12.3",
+        "relatedIssue": "https://github.com/VirtualDrivers/Virtual-Display-Driver/issues/355",
+        "observedReports": "December 3 and December 9, 2026 comments report Windows 10 with the IddCx 1.11 update installed but no virtual display after restart; prior signed releases work for those reporters.",
+        "limits": "Matching upstream symptoms do not establish the affected host's root cause. The maintainer's separate excessive-mode reproduction does not by itself explain LL's four configured modes."
+      },
+      "integration": {
+        "windows10": "Build17134 through21999 selects official signed24.12.24, driver11.30.4.434, from VirtualDisplayDriver/Windows10.",
+        "windows11": "Build22000 and newer retains26.12.3.",
+        "userInterface": "One default-off LLRemote option; no separate installer application or driver management UI.",
+        "driverBinary": "Use upstream signed INF/CAT/DLL without recompiling or modifying them.",
+        "hostManagement": "Rust invokes LL's PowerShell/C# helper; SetupAPI manages only ROOT\\LLREMOTE_VIRTUALDISPLAY\\0000; Windows IDD provides the screen; Sunshine captures the exact validated output.",
+        "existingInstallation": "Preserve original layout and LL's registry/configuration, then explicitly bind the chosen published INF to the exact owned device with DI_ENUMSINGLEINF and a selected driver record. Do not let Windows choose a newer driver by rank.",
+        "failure": "Keep failed compatibility-switch state and exact previous binding, permit explicit OFF and retry, retain old owned-INF hashes/ownership, and reject later user configuration changes.",
+        "diagnostics": "Persist numeric PnP status/problem/NTSTATUS, actual Windows build and selected known release alongside the existing bounded phase/code; human-readable error includes actionable numeric device state."
+      },
+      "compatibilityInput": {
+        "manifest": "component-tools/virtual-display-win10-package.json",
+        "officialAsset": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip",
+        "archiveBytes": 134079,
+        "archiveSha256": "f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4",
+        "upstreamAssetDigest": null,
+        "signer": "SignPath Foundation",
+        "signerThumbprint": "3cf8cf26d8ba266c3a483ab7d26d4a818e317d76",
+        "individualHashesAndCatalogMembershipVerified": true,
+        "driverFilesPrepared": 3
+      },
+      "validation": {
+        "rustVirtualDisplayTestsPassed": 13,
+        "mockedCompatibilityStateTestsPassed": 20,
+        "mockedMonitorOffStateTestsPassed": 10,
+        "bothPinnedPackagesHashSignatureAndCatalogMembership": "Passed using scripts/prepare-virtual-display.ps1; no driver installed.",
+        "nativeReadOnlySelectedInfCheck": {
+          "passed": true,
+          "version": "26.12.3.103",
+          "deviceProblemCode": 22,
+          "meaning": "Existing local owned device is intentionally disabled; the new single-INF compatibility enumeration resolves its exact published driver.",
+          "systemChanged": false
+        },
+        "topologyStructuralBaseline": "67 passed in the preceding monitor-off change; VirtualDisplayTopology.cs is unchanged in this candidate.",
+        "windowsReleaseBuild": "Passed: node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json; finished in3m12s.",
+        "thisTaskChangedInstalledDriverOrLiveTopology": false,
+        "bundle": {
+          "checkedNativeBinaries": 140,
+          "resourceFilesCompared": 1609,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanData": true,
+          "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.18 --reference . --require-clean-data"
+        }
+      },
+      "remainingAcceptance": [
+        "The affected Windows 10/RTX4060Ti host must create its virtual monitor with the compatibility candidate, then validate Sunshine/Moonlight capture while the physical monitor is off.",
+        "Mocked migration tests and local read-only checks do not validate real older-driver installation, rebind, Windows10 compatibility or two-machine streaming."
+      ],
+      "developmentRollback": {
+        "branch": "feature/virtual-display",
+        "baselineCommit": "df1ef83073e38b3c6e30ab1e961e8869f46fbbe3",
+        "previousProgramPreserved": "release/LLRemote-Portable-x64-0.1.17",
+        "ignoredUserDataPreserved": true
+      },
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.18",
+        "zip": "release/LLRemote-Portable-x64-0.1.18.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.18.zip.sha256.txt",
+        "status": "Windows 10 compatibility candidate delivered locally; temporary delivery cleaned.",
+        "mainExecutableSha256": "4eec70e3165e3d36ff31166a6b72dac638e3bd4970e75c954d7ecd4f3d0cca1f",
+        "publicAssetsUpdated": false,
+        "archiveValidationRecord": "The archive contains checks completed before archive creation; the workspace receipt records final archive verification and local synchronization.",
+        "zipSha256": "b1020a262a37154011040e11f1e0e88687007fcc49e60536f94f132208850985",
+        "zipBytes": 183070623,
+        "archiveFilesVerifiedByCRCAndSHA256": 1647,
+        "localProgramFilesVerifiedAfterSync": 1647,
+        "preservedLocalFiles": 428,
+        "preservedLocalHashesUnchanged": true,
+        "original017FilesVerifiedUnchanged": 2052,
+        "dataAndPairingPreserved": true,
+        "cleanDataInArchive": true,
+        "temporaryDeliveryCleaned": true,
+        "cleanupCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+        "baselineEvidence": ".work/virtual-display-evaluation/win10-local-baseline.json"
+      }
+    }
+  }
+}

@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.19-uac-release.json": {
+      "version": "0.1.19",
+      "date": "2026-12-13",
+      "timezone": "Asia/Shanghai",
+      "status": "user-accepted-same-version-release-preparation",
+      "userAcceptance": {
+        "acceptedCandidate": "v6",
+        "networkAssessment": "User considers the prior stream disconnection likely related to their own network; no independent network diagnosis is claimed.",
+        "scope": "General user acceptance. No per-scenario Windows 10/11, physical/virtual display, secure-desktop input or long-session matrix was supplied."
+      },
+      "implementation": [
+        "Launch LL-managed Sunshine streaming with a temporary LocalSystem service in the LL owner session using Desktop Duplication.",
+        "Preserve Sunshine configuration, pairing and output overrides; clean up this capture process when the owner exits.",
+        "Normalize Win32 verbatim drive and UNC paths before starting Sunshine to avoid shader include failure."
+      ],
+      "build": {
+        "reusedCandidate": "v6",
+        "executableSha256": "d9caf3fdbae11745f620d51e693cab660b4fb21c62ed19acfe49f31f34530af0",
+        "recompiledForPublication": false,
+        "kernelsOrDependenciesUpgraded": false,
+        "functionalTestsRunForPublication": false
+      },
+      "priorValidation": [
+        "docs/validation/0.1.19-uac-v5.json",
+        "docs/validation/0.1.19-uac-v6.json",
+        "docs/validation/0.1.19-uac-v6-delivery.json"
+      ],
+      "priorValidationLimit": "Candidate automated and native lifecycle checks do not constitute a two-machine UAC matrix. The v6 formal-package launch was not run because administrator authorization was canceled; this release follows the user's acceptance.",
+      "publication": {
+        "branch": "main",
+        "tag": "v0.1.19",
+        "retainOriginalTag": true,
+        "originalTaggedSourceCommit": "e2b5bec541bc7048949dbd74eb70420101054a2c",
+        "assetBaseName": "LLRemote-Portable-x64-0.1.19",
+        "distributionDataEmpty": true,
+        "preserveLocalDataConfigurationAndPairing": true,
+        "receipt": "docs/releases/0.1.19-uac-publication.json"
+      }
+    },
+    "docs/validation/0.1.19-uac-v5-delivery.json": {
+      "candidate": "E:\\LL Remote\\release\\v5",
+      "zip": "E:\\LL Remote\\release\\v5.zip",
+      "zipSha256": "eede1e357148341ff367dc6e0d712b751a80b261f862e482e76b196eeaced79c",
+      "zipFilesVerified": 1660,
+      "crcAndHashesMatch": true,
+      "distributionDataEmpty": true,
+      "originalFilesUnchanged": 2000,
+      "localProfileFilesPreserved": 342,
+      "localDataFilesCopied": 341,
+      "executableSha256": "3c2fd3cb1808484cd2d8434be379f3e284bffc6e40f53d5c9131c4cae5093172",
+      "date": "2026-12-13",
+      "temporaryPackageDirectoryCleaned": true,
+      "programVersion": "0.1.19",
+      "functionalStatus": "UAC capture and input await real two-machine verification"
+    },
+    "docs/validation/0.1.19-uac-v5.json": {
+      "date": "2026-12-13",
+      "version": "0.1.19",
+      "delivery": "v5",
+      "status": "candidate-awaiting-two-machine-uac-validation",
+      "cause": {
+        "observedLog": "release/LLRemote-Portable-x64-0.1.19/Data/engines/Sunshine/config/sunshine.log",
+        "time": "2026-12-13 19:18:52",
+        "errors": [
+          "OpenInputDesktop 0x00000005",
+          "DuplicateOutput 0x80070005",
+          "mouse input access denied"
+        ],
+        "previousLaunch": "elevated user process"
+      },
+      "implementation": {
+        "launch": "demand-start temporary LocalSystem service in the LL owner session",
+        "capture": "Desktop Duplication (capture=ddx)",
+        "lifetime": "SCM registration marked for deletion, owner process handle and kill-on-close job",
+        "uacInteraction": "user selects the visible prompt remotely"
+      },
+      "checks": {
+        "rustLibraryPassed": 109,
+        "rustLibraryIgnored": 5,
+        "newRegressionTests": 2,
+        "nativeAdapterStartStop": true,
+        "originalConfigBytesPreserved": true,
+        "nativeCaptureAndEncoderInitialization": "1920x1080 DDX, h264_qsv and hevc_qsv",
+        "captureProcessSid": "S-1-5-18",
+        "captureInOwnerSession": true,
+        "forcedOwnerExitCleanup": {
+          "sunshineExited": true,
+          "serviceExited": true,
+          "registrationRemoved": true
+        },
+        "realLoopbackPairingPassed": true,
+        "realLoopbackStreamingRun": false,
+        "actualUacCaptureAndInputTested": false,
+        "nativeOs": "Windows 11, build 22621.2134",
+        "bundle": {
+          "nativeBinaries": 140,
+          "resourceFilesCompared": 1609,
+          "pinnedHashesMatch": true,
+          "missingDependencies": 0,
+          "dataEmpty": true
+        }
+      },
+      "remaining": [
+        "Windows 10 and Windows 11 real two-machine UAC capture and mouse/keyboard interaction",
+        "Stream continuity during entry to and exit from secure desktop",
+        "Physical and LL virtual output, privacy mode and disconnection recovery"
+      ],
+      "evidence": [
+        ".work/secure-desktop-probe.json",
+        ".work/secure-desktop-crash-validation.json",
+        ".work/secure-desktop-pairing.json",
+        ".work/secure-desktop-pairing.log"
+      ],
+      "build": {
+        "target": "Windows x64 Tauri Release",
+        "frontend": "vue-tsc and Vite production build passed",
+        "sha256": {
+          "LLRemote.exe": "3c2fd3cb1808484cd2d8434be379f3e284bffc6e40f53d5c9131c4cae5093172",
+          "Moonlight.exe": "f78d5137017d08d27a0894fc49fd81fb22cf86f763260abcbb6c1c5df0db781a",
+          "sunshine.exe": "10c9bda290cbc539f1d2e2f52ae4c475189c4308869c358ce5d04be34448bb31"
+        }
+      }
+    },
+    "docs/validation/0.1.19-uac-v6-delivery.json": {
+      "date": "2026-12-13",
+      "candidate": "v6",
+      "directory": "release/v6",
+      "archive": "release/v6.zip",
+      "checksumFile": "release/v6.zip.sha256",
+      "archiveSha256": "a2519bea03142692bbcab62bfbbbf55fd2dcba8ed894fcdda9ab54c33b8f1bd8",
+      "archiveFilesVerified": 1662,
+      "archiveCrcAndHashesMatch": true,
+      "distributionDataEmpty": true,
+      "localDataSource": "release/v5/Data",
+      "localDataFilesCopied": 342,
+      "localDataBytes": 40107898,
+      "localDataPathsAndHashesPreserved": true,
+      "candidatePackageFilesCompared": 1662,
+      "candidateMatchesCleanStaging": true,
+      "nativeBinariesChecked": 140,
+      "resourceFilesCompared": 1609,
+      "pinnedComponentHashesMatch": true,
+      "missingDependencies": 0,
+      "executableSha256": "d9caf3fdbae11745f620d51e693cab660b4fb21c62ed19acfe49f31f34530af0",
+      "formalPackageStartup": "not-run; Windows administrator authorization was canceled",
+      "temporaryPackageDirectoryCleaned": true
+    },
+    "docs/validation/0.1.19-uac-v6.json": {
+      "date": "2026-12-13",
+      "version": "0.1.19",
+      "candidate": "v6",
+      "status": "candidate-awaiting-formal-package-start-and-two-machine-uac-validation",
+      "cause": {
+        "observed": "Sunshine shader compilation failed when its working directory used a Win32 extended path prefix.",
+        "controlExperiment": {
+          "compiler": "System D3DCompileFromFile with the bundled Sunshine shader",
+          "extendedWorkingDirectory": "0x80004005",
+          "ordinaryWorkingDirectory": "0x00000000"
+        },
+        "previousCoverageGap": "The v5 development-directory check did not cover the Tauri packaged resource path."
+      },
+      "implementation": {
+        "startupBoundary": "Normalize Win32 verbatim drive paths and verbatim UNC paths before starting Sunshine.",
+        "debugProbe": "Canonicalize bundled engine and Data paths before the capture-service probe.",
+        "regression": {
+          "drivePath": "passed",
+          "uncPath": "passed"
+        }
+      },
+      "package": {
+        "build": "Windows x64 Tauri Release",
+        "executableSha256": "d9caf3fdbae11745f620d51e693cab660b4fb21c62ed19acfe49f31f34530af0",
+        "resourceValidation": {
+          "nativeBinariesChecked": 140,
+          "resourceFilesCompared": 1609,
+          "pinnedComponentHashesMatch": true,
+          "missingDependencies": 0,
+          "distributionDataEmpty": true
+        },
+        "formalPackageStartup": {
+          "status": "not-run",
+          "reason": "Windows returned administrator authorization canceled before the formal package startup check could run."
+        }
+      },
+      "localCandidate": {
+        "directory": "release/v6",
+        "userDataSource": "release/v5/Data",
+        "dataFilesCopied": 342,
+        "dataPreservedByteForByte": true,
+        "distributionArchive": "release/v6.zip",
+        "checksumFile": "release/v6.zip.sha256"
+      },
+      "remaining": [
+        "Formal package startup and packaged Sunshine start/restart/stop with isolated Data",
+        "Real UAC secure-desktop video, mouse and keyboard interaction",
+        "Two-machine UAC entry/exit and stream recovery on Windows 10 and Windows 11",
+        "Physical and LL virtual output behavior"
+      ]
+    }
+  }
+}

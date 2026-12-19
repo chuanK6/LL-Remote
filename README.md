@@ -59,11 +59,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portabl
 python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.24 --reference . --require-clean-data
 ```
 
-[发布校验](docs/validation/0.1.24.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.23-directory-v13.json)
+[发布校验](docs/validation/0.1.24.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.23-history.json)
 
 ## 项目资料
 
-[项目总结](docs/项目总结.md) · [AI 接手指南](docs/AI接手指南.md) · [版本演进记录](docs/版本演进记录.md) · [更新日志](CHANGELOG.md) · [第三方许可证与对应源码](notices/THIRD-PARTY-NOTICES.md)
+[文档索引](docs/README.md) · [项目概览](docs/项目总结.md) · [开发与接手指南](docs/AI接手指南.md) · [更新日志](CHANGELOG.md) · [第三方许可证与对应源码](notices/THIRD-PARTY-NOTICES.md)
 
 第三方源码归档及许可证随完整包提供。当前未提供代码签名或自动升级，旧版公开发布及标签保留。
 

@@ -72,7 +72,8 @@ report = {
     "largestFiles": [{"path": name, "bytes": size} for size, name in sorted(largest, reverse=True)],
     "errors": errors,
 }
-output = root / "docs" / "workspace-inventory.json"
+output = root / ".work" / "workspace-inventory.json"
+output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 top = [{"path": name, **data} for name, data in directories.items() if name != "." and "/" not in name]
 detail = [{"path": name, **data} for name, data in directories.items() if name.count("/") == 1]

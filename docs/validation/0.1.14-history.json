@@ -1,0 +1,348 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.14-navigation-thumbnails-archive-receipt.json": {
+      "version": "0.1.14",
+      "revision": "navigation-wallpaper-thumbnails-2026-11-25",
+      "completedAt": "2026-11-25T16:35:44+08:00",
+      "timezone": "Asia/Shanghai",
+      "archive": "release/LLRemote-Portable-x64-0.1.14.zip",
+      "archiveSha256": "d22969b8723cb4701ab83c225aa761cc0022671b96137bc003857f34a36c0c3e",
+      "archiveBytes": 182132500,
+      "archiveFiles": 1626,
+      "archiveEntries": 1691,
+      "zipIntegrityPassed": true,
+      "zipAllFileHashesMatchCleanStage": true,
+      "zipDataEmpty": true,
+      "rootAndNativeUserConfigurationExcluded": true,
+      "executableSha256": "a6bcee3b0a5680775320a79ed52d6b83977f941cfb1d1a5e87edd87e5e44209f",
+      "executableMatchesLocalAndBuild": true,
+      "localResourceFilesCompared": 1626,
+      "localFilesUpdated": 8,
+      "preservedDataAndConfigurationFiles": 389,
+      "allPreservedFileHashesUnchanged": true,
+      "runtimeTestsExecuted": false,
+      "githubPublished": false,
+      "temporaryArtifactsRemoved": true,
+      "temporaryPathsAreHistorical": true,
+      "cleanupRecord": "docs/validation/0.1.14-navigation-thumbnails-cleanup.json"
+    },
+    "docs/validation/0.1.14-navigation-thumbnails-cleanup.json": {
+      "version": "0.1.14",
+      "revision": "navigation-wallpaper-thumbnails-2026-11-25",
+      "date": "2026-11-25",
+      "timezone": "Asia/Shanghai",
+      "command": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+      "finalReleaseVerifiedBeforeCleanup": true,
+      "targets": [
+        {
+          "Path": "E:\\LL Remote\\.work\\package-current",
+          "Files": 1629,
+          "Bytes": 531024360,
+          "Deleted": true
+        }
+      ],
+      "userDataDeleted": false,
+      "releasePreserved": true
+    },
+    "docs/validation/0.1.14-navigation-thumbnails.json": {
+      "version": "0.1.14",
+      "revision": "navigation-wallpaper-thumbnails-2026-11-25",
+      "date": "2026-11-25",
+      "timezone": "Asia/Shanghai",
+      "status": "Superseded: user screenshot showed wallpapers covering saved-device rows; corrected candidate recorded separately",
+      "userClarification": "Remove the All Devices navigation/page; preserve device profiles rather than deleting all stored devices",
+      "changes": [
+        "Remove All Devices sidebar entry and table page; isolate favorites in FavoritesPage.vue",
+        "Use Start Assistance as desktop default and post-login/deletion destination; redirect legacy /devices and keep initial onboarding behavior",
+        "Shared history/favorite cards show the current Device.wallpaper using the existing DeviceWallpaper component with bundled default fallback",
+        "Increase thumbnail dimensions to 116x76, with responsive 96x64 and 88x60 variants; preserve details links and hover/focus deletion behavior",
+        "Remove an obsolete table-only unit scenario and update existing navigation expectations without running tests"
+      ],
+      "frontendBuild": {
+        "command": "npm run build",
+        "passed": true,
+        "assets": [
+          "index-BEz9zkf8.css",
+          "index-DMVhCgpO.js"
+        ]
+      },
+      "nativeReleaseBuild": {
+        "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+        "passed": true
+      },
+      "portableBundleVerification": {
+        "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.14 --reference . --require-clean-data",
+        "passed": true,
+        "checkedNativeBinaries": 138,
+        "resourceFilesCompared": 1597,
+        "missingDependencies": 0,
+        "bundledWebView2Binaries": 0,
+        "pinnedComponentHashesMatch": true,
+        "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+      },
+      "unitTestsExecuted": false,
+      "webInteractionTestsExecuted": false,
+      "desktopTestsExecuted": false,
+      "engineTestsExecuted": false,
+      "userDataModified": false,
+      "githubPublished": false,
+      "historicalAcceptance": "The user-accepted, published wallpaper reconnect revision does not validate this later navigation/thumbnail UI change",
+      "pendingUserAcceptance": [
+        "All Devices entry/page removed while online devices, favorites and history remain accessible",
+        "First-use/setup/login, default home and old /devices bookmarks navigate correctly",
+        "Saved/custom/default wallpaper thumbnails render on history and favorites with acceptable size and layout",
+        "Editing a device wallpaper updates its multiple history and favorite thumbnails"
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.14",
+        "archive": "release/LLRemote-Portable-x64-0.1.14.zip",
+        "temporaryRoot": ".work/package-current",
+        "temporaryArtifactsRemoved": true,
+        "localExecutableUpdated": true,
+        "localArchiveUpdated": true,
+        "checksum": "release/LLRemote-Portable-x64-0.1.14.zip.sha256.txt",
+        "executableSha256": "a6bcee3b0a5680775320a79ed52d6b83977f941cfb1d1a5e87edd87e5e44209f",
+        "zipSha256": "d22969b8723cb4701ab83c225aa761cc0022671b96137bc003857f34a36c0c3e",
+        "archiveData": "Empty Data; independent clean packaging directory",
+        "preservedDataAndConfigurationFiles": 389,
+        "allPreservedFileHashesUnchanged": true,
+        "archiveReceipt": "docs/validation/0.1.14-navigation-thumbnails-archive-receipt.json",
+        "temporaryPathsAreHistorical": true,
+        "cleanupRecord": "docs/validation/0.1.14-navigation-thumbnails-cleanup.json",
+        "completedAt": "2026-11-25T16:37:36+08:00"
+      },
+      "userReportedRegression": "Wallpaper image covers the complete row instead of replacing only the left computer icon",
+      "supersededBy": "docs/validation/0.1.14-thumbnail-layout-fix.json"
+    },
+    "docs/validation/0.1.14-thumbnail-layout-fix-archive-receipt.json": {
+      "version": "0.1.14",
+      "revision": "thumbnail-position-fix-2026-11-25",
+      "completedAt": "2026-11-25T16:46:18+08:00",
+      "timezone": "Asia/Shanghai",
+      "archive": "release/LLRemote-Portable-x64-0.1.14.zip",
+      "archiveSha256": "9939ee676d2e3dbaeeb1b03828fcd8ba51910c53d58f92a9c73c8e9c82929008",
+      "archiveBytes": 182136035,
+      "archiveFiles": 1628,
+      "archiveEntries": 1693,
+      "zipIntegrityPassed": true,
+      "zipAllFileHashesMatchCleanStage": true,
+      "zipDataEmpty": true,
+      "rootAndNativeUserConfigurationExcluded": true,
+      "executableSha256": "f939042ac7ff456974607c7e32f2c7e676bcb71e423ca404d1f7bb540c47e21a",
+      "executableMatchesLocalAndBuild": true,
+      "localResourceFilesCompared": 1628,
+      "localFilesUpdated": 9,
+      "preservedDataAndConfigurationFiles": 390,
+      "allPreservedFileHashesUnchanged": true,
+      "runtimeTestsExecuted": false,
+      "githubPublished": false,
+      "temporaryArtifactsRemoved": true,
+      "temporaryPathsAreHistorical": true,
+      "cleanupRecord": "docs/validation/0.1.14-thumbnail-layout-fix-cleanup.json"
+    },
+    "docs/validation/0.1.14-thumbnail-layout-fix-cleanup.json": {
+      "version": "0.1.14",
+      "revision": "thumbnail-position-fix-2026-11-25",
+      "date": "2026-11-25",
+      "timezone": "Asia/Shanghai",
+      "command": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute",
+      "finalReleaseVerifiedBeforeCleanup": true,
+      "targets": [
+        {
+          "Path": "E:\\LL Remote\\.work\\package-current",
+          "Files": 1632,
+          "Bytes": 531045258,
+          "Deleted": true
+        }
+      ],
+      "userDataDeleted": false,
+      "releasePreserved": true
+    },
+    "docs/validation/0.1.14-thumbnail-layout-fix.json": {
+      "version": "0.1.14",
+      "revision": "thumbnail-position-fix-2026-11-25",
+      "date": "2026-11-25",
+      "timezone": "Asia/Shanghai",
+      "status": "Accepted by user; released implementation promoted to version 0.1.15",
+      "previousCandidateRecord": "docs/validation/0.1.14-navigation-thumbnails.json",
+      "userReportedRegression": {
+        "source": "User message and screenshot in this workspace",
+        "symptom": "Wallpaper fills each saved-device row and obscures its device name, metadata and connection time",
+        "requestedBehavior": "Replace only the left computer icon with a wallpaper thumbnail; preserve the remaining list content and layout"
+      },
+      "rootCause": "DeviceWallpaper uses cover-art, whose shared detail-page CSS sets position:absolute and inset:0. The thumbnail wrapper did not establish a containing block, so the image was positioned over the entire relative saved-device-item.",
+      "changes": [
+        "Set the saved-device-thumbnail wrapper to position:relative",
+        "Override the reused image to position:static and inset:auto inside SavedDeviceList; preserve 100% size and object-fit:cover within the bounded thumbnail",
+        "Keep the existing card grid, device name, connection method/code, note, time, arrow, detail link and deletion button",
+        "Retain custom/default wallpaper sharing and the 116x76, 96x64 and 88x60 thumbnail dimensions"
+      ],
+      "frontendBuild": {
+        "command": "npm run build (Tauri beforeBuildCommand)",
+        "passed": true,
+        "assets": [
+          "index-CKvC0r_Q.css",
+          "index-BOnAPbM5.js"
+        ]
+      },
+      "productionCssInspection": {
+        "passed": true,
+        "imagePosition": "static",
+        "imageInset": "auto",
+        "framePosition": "relative",
+        "frameWidth": "116px",
+        "frameHeight": "76px",
+        "frameOverflow": "hidden",
+        "scope": "Read generated CSS; no browser or application launched"
+      },
+      "nativeReleaseBuild": {
+        "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+        "passed": true
+      },
+      "portableBundleVerification": {
+        "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.14 --reference . --require-clean-data",
+        "passed": true,
+        "checkedNativeBinaries": 138,
+        "resourceFilesCompared": 1597,
+        "missingDependencies": 0,
+        "bundledWebView2Binaries": 0,
+        "pinnedComponentHashesMatch": true,
+        "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+      },
+      "unitTestsExecuted": false,
+      "webInteractionTestsExecuted": false,
+      "desktopTestsExecuted": false,
+      "engineTestsExecuted": false,
+      "userDataModified": false,
+      "githubPublished": false,
+      "pendingUserAcceptance": [
+        "History and favorites show the wallpaper only in the left thumbnail; device names, metadata, notes and times remain visible",
+        "Custom/default/failed-load wallpapers remain bounded at normal and narrower window widths",
+        "Detail navigation, wallpaper sharing and hover/focus deletion remain usable"
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.14",
+        "archive": "release/LLRemote-Portable-x64-0.1.14.zip",
+        "temporaryRoot": ".work/package-current",
+        "temporaryArtifactsRemoved": true,
+        "localExecutableUpdated": true,
+        "localArchiveUpdated": true,
+        "checksum": "release/LLRemote-Portable-x64-0.1.14.zip.sha256.txt",
+        "executableSha256": "f939042ac7ff456974607c7e32f2c7e676bcb71e423ca404d1f7bb540c47e21a",
+        "zipSha256": "9939ee676d2e3dbaeeb1b03828fcd8ba51910c53d58f92a9c73c8e9c82929008",
+        "archiveData": "Empty Data; independent clean packaging directory",
+        "preservedDataAndConfigurationFiles": 390,
+        "allPreservedFileHashesUnchanged": true,
+        "archiveReceipt": "docs/validation/0.1.14-thumbnail-layout-fix-archive-receipt.json",
+        "temporaryPathsAreHistorical": true,
+        "cleanupRecord": "docs/validation/0.1.14-thumbnail-layout-fix-cleanup.json",
+        "completedAt": "2026-11-25T16:47:44+08:00"
+      },
+      "userAcceptance": {
+        "confirmed": true,
+        "date": "2026-11-25",
+        "source": "User message in this workspace",
+        "feedback": "User confirmed functional tests passed and authorized GitHub publication as 0.1.15",
+        "perScenarioMatrixSupplied": false
+      },
+      "subsequentVersionRecord": "docs/validation/0.1.15.json",
+      "pendingUserAcceptanceAreHistorical": true
+    },
+    "docs/validation/0.1.14-wallpaper-archive-receipt.json": {
+      "archiveSha256": "d052aede859579da94abeed39c2b4e8483940328464546b5ac0873e479446a49",
+      "archiveFiles": 1687,
+      "zipIntegrityPassed": true,
+      "zipDataEmpty": true,
+      "executableMatchesLocalAndBuild": true
+    },
+    "docs/validation/0.1.14-wallpaper-reconnect.json": {
+      "version": "0.1.14",
+      "revision": "wallpaper-reconnect-2026-11-25",
+      "date": "2026-11-25",
+      "timezone": "Asia/Shanghai",
+      "status": "Accepted by user and published to GitHub v0.1.14 on 2026-11-25",
+      "rootCause": "Native directory IDs changed across offline/reconnect. Read-only local data inspection found two same-name account profiles with different native IDs: the old unverified row still referenced an existing wallpaper, while the newer verified row did not.",
+      "changes": [
+        "Persist a separate accountHostName so Sunshine names, display names and code connection source cannot replace directory continuity metadata",
+        "Reconcile the complete current-account directory using unique names only when the old native ID is not owned by another live row, existing identity is not bound to another directory name and candidate confirmed UUIDs do not conflict",
+        "Retain the canonical profile ID, wallpaper, favorites and settings; rebind every affected history deviceId",
+        "Keep saved Sunshine UUID as the expected identity checked before connecting; directory names are continuity hints rather than verified host identity",
+        "Online, history and favorite details read and edit the same Device.wallpaper; histories do not store independent wallpapers or create hosts"
+      ],
+      "checks": {
+        "frontendBuild": {
+          "command": "npm run build",
+          "passed": true
+        },
+        "rustCheck": {
+          "command": "npm run rust:check",
+          "passed": true
+        },
+        "regressionCompilation": {
+          "command": "node scripts/cargo.mjs check --tests --manifest-path src-tauri/Cargo.toml",
+          "passed": true,
+          "testsExecuted": false
+        },
+        "nativeReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "passed": true
+        },
+        "portableBundleVerification": {
+          "command": "python scripts/verify-bundle.py .work/wallpaper-reconnect-0.1.14/LLRemote-Portable-x64-0.1.14 --reference . --require-clean-data",
+          "passed": true,
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "bundledWebView2Binaries": 0
+        }
+      },
+      "regressionCasesAdded": 5,
+      "unitTestsExecuted": false,
+      "desktopTestsExecuted": false,
+      "engineTestsExecuted": false,
+      "userDataModified": false,
+      "userRuntimeAcceptance": {
+        "date": "2026-11-25",
+        "source": "User",
+        "feedback": "测试之后，功能正常，可以提交GitHub，更新资源和文件，版本还是0.1.14",
+        "perScenarioMatrixSupplied": false
+      },
+      "historicalAcceptance": "The 2026-11-24 user confirmation and GitHub publication apply to the original executable and do not validate this revision",
+      "githubPublished": true,
+      "delivery": {
+        "localDirectory": "release/LLRemote-Portable-x64-0.1.14",
+        "localArchive": "release/LLRemote-Portable-x64-0.1.14.zip",
+        "cleanPackagingDirectory": ".work/package-current/LLRemote-Portable-x64-0.1.14",
+        "previousProgramAndArchiveBackup": ".work/wallpaper-reconnect-0.1.14/previous-delivery",
+        "executableSha256": "66b1952bc8f87e532da5c4700833845736e0f0e8e18fee193334578757c3d57e",
+        "localExecutableUpdated": true,
+        "preservedDataAndConfigurationFiles": 386,
+        "allPreservedFileHashesUnchanged": true,
+        "archiveReceipt": "docs/validation/0.1.14-wallpaper-archive-receipt.json",
+        "archiveData": "Empty Data; archived from independent clean packaging directory",
+        "temporaryArtifactsRemoved": true,
+        "temporaryPathsAreHistorical": true,
+        "cleanupRecord": "docs/validation/delivery-cleanup-2026-11-25.json",
+        "publicationReceipt": "docs/releases/0.1.14-wallpaper-publication.json",
+        "zipSha256": "65e499bda364a6d25492d800fc5da5cb03d38e31aec8c8c5a226c17615d7fb89",
+        "publicDownloadFilesVerified": true,
+        "protectedDataAndConfigHashesUnchanged": true
+      },
+      "publicationAuthorized": true,
+      "attachmentNaming": "Keep original asset filenames; clear custom Chinese labels",
+      "publicationPreparation": "docs/releases/0.1.14-wallpaper-preparation.json",
+      "releaseRepackaging": {
+        "date": "2026-11-25",
+        "sameUserAcceptedExecutable": true,
+        "documentsUpdated": true,
+        "bundleAndZipChecked": true,
+        "testsRerun": false
+      },
+      "sourceCommit": "120724102ce1953233ed94e7f606616ebc51a50a",
+      "publicationReceipt": "docs/releases/0.1.14-wallpaper-publication.json",
+      "anonymousDownloadsVerified": true
+    }
+  }
+}

@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.20-performance-v10-delivery.json": {
+      "candidate": "v10",
+      "archiveSha256": "b920d8ae5a4c471f696bd4a2104e9456d1e3ad36b130e9d1ca02a70842326797",
+      "archiveBytes": 179876699,
+      "filesVerified": 1661,
+      "sha256AndCrcVerified": true,
+      "cleanData": true,
+      "v9IdenticalFiles": 1651,
+      "sunshineFilesUnchanged": 138,
+      "moonlightSourceFilesVerified": 1143,
+      "nativeBinariesChecked": 142,
+      "missingDependencies": 0,
+      "packagedHelperLoopbackPassed": true,
+      "githubPublished": false,
+      "localDataAndConfigFilesVerified": 347,
+      "localWebView2Copied": true,
+      "localWebView2Reason": "v9 WebView2 files available"
+    },
+    "docs/validation/0.1.20-performance-v10.json": {
+      "date": "2026-12-15",
+      "version": "0.1.20",
+      "candidate": "v10",
+      "branch": "perf/sunshine-startup",
+      "base": "v9",
+      "baseArchiveSha256": "4071bf8f52d62264ea8575fda8fc351e23fd9847703642146bead6508f142320",
+      "issue": "打开性能监测后全屏远控露出控制端任务栏",
+      "change": "控制端 Moonlight 在 D3D11、DXVA2、SDL 画面右下角绘制独立的性能纹理。移除性能 WebView。悬浮面板收起时检查前台窗口再尝试恢复焦点。",
+      "sha256": {
+        "LLRemote.exe": "9f5f09cf1c8c4bc0b887ad7fb1b999d8cc095c44b9c876a63393290ad65f04dc",
+        "engines/Moonlight/Moonlight.exe": "952e624275edbdfe2cc7ee1e415683c12ac54f3d6f6c2531f88064eb4ebc69eb",
+        "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc"
+      },
+      "passed": [
+        "Tauri 和 Moonlight Release 构建",
+        "tests/unit/session-viewing.test.ts 的 14 项测试",
+        "Rust controls::tests 的 2 项标注工具栏布局测试",
+        "node scripts/test-annotation.mjs 使用离屏 Qt、SDL 和模拟的纹理接收端检查开关、透明边距、指标刷新、清除标注、关闭后顶层窗口列表及既有标注回归"
+      ],
+      "pending": [
+        "双机全屏打开性能监测，收起菜单后观察任务栏和指标连续更新，再关闭监测",
+        "Alt+Tab 切出切回，窗口与全屏切换，实际显卡渲染和重连"
+      ],
+      "githubPublished": false
+    },
+    "docs/validation/0.1.20-sunshine-startup-v9-delivery.json": {
+      "candidate": "v9",
+      "archiveSha256": "4071bf8f52d62264ea8575fda8fc351e23fd9847703642146bead6508f142320",
+      "archiveBytes": 180916820,
+      "filesVerified": 1659,
+      "sha256AndCrcVerified": true,
+      "cleanData": true,
+      "localDataAndConfigFiles": 347,
+      "originalFilesVerified": 2012,
+      "sunshineFilesVerified": 138,
+      "nativeBinariesChecked": 142,
+      "missingDependencies": 0,
+      "githubPublished": false
+    },
+    "docs/validation/0.1.20-sunshine-startup-v9.json": {
+      "date": "2026-12-14",
+      "version": "0.1.20",
+      "candidate": "v9",
+      "branch": "perf/sunshine-startup",
+      "scope": "独立试用分支，仅更新随包 Sunshine；LLRemote、Moonlight、皎月连和用户 Data/config 保持不变。",
+      "sunshine": {
+        "version": "2026.1214.917",
+        "executable": "Sunshine/sunshine.exe",
+        "sha256": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+        "sourceArchive": "notices/sources/Sunshine-v2026.1214.917.zip",
+        "sourceArchiveSha256": "a8428ce4275b5400104c886f1ab44cc399dec107f75d9f12cf6a1f3fffa49a22",
+        "prerelease": true,
+        "upstreamSha256": "6c0c162a5b12f8799d57221094a25a386f46a4983629bf35445982d46c744ecc",
+        "archiveSha256": "3635cfd2a180aa5a27426bd6ff8fc895db72c5872cdcc82a15d0e043f108dc3a",
+        "commit": "0ed8e057611873a73e74a2e8653c4405a074b518",
+        "brokerFix": "https://github.com/LizardByte/libvirtualhid/pull/149"
+      },
+      "startupComparison": {
+        "method": "本机普通进程，隔离中文路径，127.0.0.1，capture=ddx。从启动到管理、发现、配对和串流四个 TCP 接口可连接。旧版创建临时账号，新版复用测试账号与证书并读取配置、应用、配对列表和待处理 PIN。",
+        "previousBundledBuildSeconds": 28.13,
+        "candidateSeconds": [
+          3.247,
+          2.815,
+          2.832
+        ],
+        "candidateMeanSeconds": 2.965,
+        "managementApi": true,
+        "existingAccountAndCertificateCompatibility": true,
+        "firstRun": {
+          "baseline": 28.361,
+          "candidate": [
+            3.194,
+            2.787,
+            2.815
+          ]
+        },
+        "finalPackage": {
+          "baseline": 27.552,
+          "candidate": [
+            3.079,
+            2.696,
+            2.691
+          ],
+          "mean": 2.822
+        }
+      },
+      "hardwareTests": "未执行管理员服务、实际点击接受控制、双机串流、UAC 画面或真实配对验收。",
+      "formalMain": "main 未修改，正式 0.1.20 目录和 ZIP 未覆盖。"
+    },
+    "docs/validation/0.1.20-v7-delivery.json": {
+      "date": "2026-12-14",
+      "version": "0.1.20",
+      "candidate": "v7",
+      "directory": "release/v7",
+      "archive": "release/v7.zip",
+      "checksumFile": "release/v7.zip.sha256",
+      "archiveSha256": "ef07fb6ac7231e42ebce67fa6a97a450919199e9974b1b5e870e2515539174b0",
+      "archiveBytes": 196775663,
+      "archiveFilesVerified": 1661,
+      "archiveCrcAndHashesMatch": true,
+      "distributionDataEmpty": true,
+      "sourceManifestHashesMatch": true,
+      "extensionSourcesMatch": true,
+      "nativeBinariesChecked": 142,
+      "resourceFilesCompared": 1611,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "localDataSource": "release/LLRemote-Portable-x64-0.1.19",
+      "localDataFilesCopied": 341,
+      "rootConfigCopied": true,
+      "localDataAndConfigHashesPreserved": true,
+      "originalDirectoryFilesUnchanged": 2006,
+      "hardwareTests": "Deferred to user",
+      "githubPublished": false,
+      "temporaryPackageDirectoryCleaned": true
+    },
+    "docs/validation/0.1.20-v7.json": {
+      "date": "2026-12-14",
+      "version": "0.1.20",
+      "candidate": "v7",
+      "branch": "feature/session-sharing",
+      "build": "Windows x64 Tauri Release",
+      "executableSha256": "842c66d65b871c707a8ac712014fedb1f225d19b5d58bd0229891ae199ab56b2",
+      "moonlightSha256": "e67a06921f4e9842a7f9fef8a4f97ca0a71472ccdcb7afec625bee17cfa0aa91",
+      "moonlightSourcesSha256": "78173c37afb701f63d9f8e67f6da5fce990767d8f2279395277da3060b607f4c",
+      "unitTests": {
+        "suite": "tests/unit/session-viewing.test.ts",
+        "passed": 13
+      },
+      "hardwareTests": "Deferred to user, including packaged startup, two-machine sharing consent, clipboard, transfers and disconnects.",
+      "distribution": "Local candidate only"
+    },
+    "docs/validation/0.1.20-v8-delivery.json": {
+      "date": "2026-12-14",
+      "version": "0.1.20",
+      "candidate": "v8",
+      "directory": "release/v8",
+      "archive": "release/v8.zip",
+      "checksumFile": "release/v8.zip.sha256",
+      "archiveSha256": "d3428fca94f9bea4415e99bf3683052678686e34f97746a3da9beb3356efc1a8",
+      "archiveBytes": 197696236,
+      "archiveFilesVerified": 1663,
+      "archiveCrcAndHashesMatch": true,
+      "distributionDataEmpty": true,
+      "sourceManifestHashesMatch": true,
+      "extensionSourcesMatch": true,
+      "nativeBinariesChecked": 142,
+      "resourceFilesCompared": 1611,
+      "missingDependencies": 0,
+      "pinnedComponentHashesMatch": true,
+      "localDataSource": "release/v7",
+      "localDataFilesCopied": 344,
+      "rootConfigCopied": true,
+      "localDataAndConfigHashesPreserved": true,
+      "originalDirectoryFilesUnchanged": 2006,
+      "hardwareTests": "Deferred to user",
+      "githubPublished": false,
+      "temporaryPackageDirectoryCleaned": true
+    },
+    "docs/validation/0.1.20-v8.json": {
+      "date": "2026-12-14",
+      "version": "0.1.20",
+      "candidate": "v8",
+      "branch": "feature/session-sharing",
+      "build": "Windows x64 Tauri Release",
+      "executableSha256": "9557c11871e5c0831086d437fa0fdfccf103d6016920c0b56862edd07ed69d42",
+      "moonlightSha256": "a86682f82a22b631910c198921709293ee1ef4a337fdc8ebbb458a0a48d9d68d",
+      "moonlightSourcesSha256": "6efa219b99ecdffc015c983d1d8ef97f20beb819b414403cc11826e1ce1e2444",
+      "sourceManifestHashesMatch": true,
+      "extensionSourcesMatch": true,
+      "frontend": {
+        "session-viewing": 14,
+        "virtual-display-settings": 7
+      },
+      "rust": "cargo check and sharing_settings_upgrade_and_persist_independently passed",
+      "native": "Offscreen paired TLS loopback passed for independent channels, policy revocation, location listing, text, image, folder upload and download, pause, cancellation, resume, packaged Moonlight helpers and disconnect. Synthetic identity and temporary data.",
+      "preview": "Qt offscreen 1200x740, Windows fonts",
+      "hardwareTests": "Deferred to user. No desktop streaming or two-machine test.",
+      "githubPublished": false
+    }
+  }
+}

@@ -1,0 +1,990 @@
+{
+  "schemaVersion": 1,
+  "description": "Original historical records keyed by their former repository path. Values are preserved without changing acceptance claims.",
+  "records": {
+    "docs/validation/0.1.16-annotation-capture-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Local v0.1.16 annotation capture compatibility release updated; affected host/two-machine retest pending",
+      "userReported": "Windows could not exclude the annotation layer from capture, so the annotation service did not start",
+      "diagnosis": "The previous implementation treated any SetWindowDisplayAffinity failure as a hard startup failure. Local native Qt tests can apply and read back 0x11, so the user's exact Windows/graphics rejection is not reproduced and the original error code was not recorded.",
+      "changes": [
+        "Start with a 1x1 pen window, apply display exclusion and verify the actual affinity; expand only when drawing.",
+        "If exclusion is unavailable, reset the window to ordinary capture and negotiate renderMode=captured over the authenticated channel; the client uses strokes already in the streamed desktop and suppresses the duplicate local pen overlay.",
+        "Do not accept WDA_MONITOR as true exclusion. Reject only invalid windows or failure to restore normal capture, preserving numeric Windows error codes.",
+        "Log the numeric reason for compatibility fallback without forwarding arbitrary native output. Keep pairing, input isolation and user data unchanged."
+      ],
+      "validation": {
+        "nativeWindowAndPolicyProbe": {
+          "command": "node scripts/probe-annotation-window.mjs",
+          "result": "passed",
+          "scope": "Own temporary empty, noninteractive Qt/native windows; no Sunshine, network streaming or user-data changes",
+          "dwmComposed": true,
+          "localApiError": 0,
+          "localCaptureMode": "local",
+          "affinityAfterExpansion": 17,
+          "simulatedUnsupportedApiFallback": true,
+          "olderWindowsBlackoutPrevention": true,
+          "unsafeResetRejected": true
+        },
+        "nativeTlsProtocolTests": {
+          "command": "node scripts/test-annotation.mjs",
+          "result": "passed",
+          "newCoverage": "Both local and captured render-mode advertisements; existing pairing/UUID/replay/ownership checks retained"
+        },
+        "frontendTargetedTests": {
+          "command": "npx vitest run tests/unit/session-viewing.test.ts",
+          "result": "passed",
+          "passed": 5,
+          "failed": 0
+        },
+        "rustErrorCodeTest": {
+          "command": "npm run rust:test -- capture_errors_keep_numeric",
+          "result": "passed",
+          "passed": 1,
+          "failed": 0
+        },
+        "moonlightCppRelease": "passed",
+        "nativeReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "result": "passed"
+        },
+        "bundleVerification": {
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanDataFiles": 0
+        },
+        "localReleaseUpdated": true,
+        "userDataModified": false,
+        "realTwoMachineStreamTest": false,
+        "githubUpdated": false,
+        "frontendProductionBuild": "passed",
+        "releasePreservation": {
+          "copiedFiles": 1632,
+          "preservedFiles": 355,
+          "allPreservedHashesUnchanged": true,
+          "userDataCopied": false
+        }
+      },
+      "acceptancePending": [
+        "Retest the affected host with both complete updated packages: annotation service should start when exclusion is unavailable.",
+        "Confirm ordinary Sunshine capture contains the transparent host pen window, both screens show the same strokes, and the client does not duplicate them.",
+        "Confirm pen, undo/clear, zoom/pan/reset, normal-mode switching and disconnect cleanup in the affected Windows/graphics environment."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "07F786EDA7A78902264C1CAC0695176F4C01CC4BBC8CDBD17EC5B11E6D86D83D"
+      }
+    },
+    "docs/validation/0.1.16-annotation-connection-delivery.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "validationRecord": "docs/validation/0.1.16-annotation-connection-progress.json",
+      "scope": "Final archive verification evidence stored outside the verified ZIP after verification",
+      "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+      "zipSha256": "7E90437FD6744FD0311BFDF855EB86296E3E702CDA06356DB45DA62FBAEF59B2",
+      "executableSha256": "2832BEF4392963FD8C7C0678B3D603998F730A0FC9ED493F793588F373E1274E",
+      "moonlightSha256": "8688091A07ECA8687095ECC5838912E38872A62DE1AFF24FED3E98E654CD6939",
+      "filesComparedAgainstCleanStageAndInstalledRelease": 1638,
+      "zipCrcPassed": true,
+      "zipDataFiles": 0,
+      "installedFilesMatch": true,
+      "preservedFiles": 363,
+      "preservedHashesUnchanged": true,
+      "userDataCopied": false,
+      "realTwoMachineValidationDeferredByUser": true,
+      "userReason": "Controlled PC not configured; user requested package update first",
+      "githubUpdated": false,
+      "temporaryDeliveryCleanupCommand": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute"
+    },
+    "docs/validation/0.1.16-annotation-connection-progress.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Local complete portable package updated; real two-machine acceptance deferred at user request until the controlled PC is configured",
+      "userReported": {
+        "location": "Floating-ball annotation hint",
+        "text": "正在准备标注连接… 始终显示",
+        "connection": "Jiaoyuelian",
+        "bothPackagesUpdated": true
+      },
+      "diagnosis": {
+        "confirmedCodeGap": "The initial message was not replaced when TCP/TLS attempts stalled. The 10-second watchdog aborted the socket without an explicit progress/failure update.",
+        "actualRouteCause": "Not established from local isolated tests; the updated native status is needed to identify TCP, certificate or service-confirmation failure on the user's route.",
+        "newShutdownFinding": "Production client/server lifecycle regression reproduced Windows heap corruption (0xC0000374). Socket callbacks could run after captured stack state or Server peer/document members were destroyed."
+      },
+      "changes": [
+        "Report TCP connection, TLS certificate validation and hello confirmation; include fixed localized failure phase, annotation TCP port and numeric network error. Preserve failures during automatic attempts until explicit retry or ready.",
+        "Add annotation/retry in native apply, Rust validation and floating-ball UI; only reconnect the annotation channel.",
+        "Detach native client socket callbacks before event-loop stack teardown, and Server child-socket callbacks before member teardown.",
+        "Extend production client/Server/control-pipe regression under temporary credentials and SDL dummy without processing main Qt events. No real streaming or personal credentials are used.",
+        "Rebuild Moonlight and main executable; refresh matching source archive and retain all user Data/configuration/pairing."
+      ],
+      "validation": {
+        "frontendTypeCheck": "passed",
+        "frontendTargetedTests": {
+          "command": "npx vitest run tests/unit/session-viewing.test.ts",
+          "result": "passed",
+          "passed": 6,
+          "failed": 0
+        },
+        "rustTargetedTest": {
+          "command": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml annotation_and_view_actions",
+          "result": "passed",
+          "passed": 1,
+          "failed": 0
+        },
+        "productionProtocolClientAndControlPipe": {
+          "command": "node scripts/test-annotation.mjs",
+          "result": "passed",
+          "scope": "Isolated temporary TLS credentials, production client/network/Server/control-pipe code and SDL dummy; identity configuration and renderer are fixture boundaries.",
+          "coverage": [
+            "Mutual TLS, UUID, replay, revocation, ownership, atomic batches and geometry",
+            "Main Qt event loop paused while network and status pipe respond",
+            "Authenticated client ready status through production control pipe",
+            "Client pen command and host echo",
+            "Normal/viewing cycle and immediate annotation retry",
+            "Refused TCP port error",
+            "10-second TLS handshake timeout remains visible during automatic retry",
+            "Orderly live-connection teardown after the reproduced heap corruption"
+          ]
+        },
+        "moonlightReleaseBuild": {
+          "command": "node scripts/build-moonlight.mjs",
+          "result": "passed"
+        },
+        "mainReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "result": "passed"
+        },
+        "matchingSourceArchive": "refreshed",
+        "bundleVerification": {
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanDataFiles": 0
+        },
+        "localReleaseUpdated": true,
+        "realUserJiaoyuelianAnnotationConnectionConfirmed": false,
+        "realTwoMachineVisibleStrokes": false,
+        "githubUpdated": false,
+        "releasePreservation": {
+          "copiedFiles": 1638,
+          "preservedFiles": 363,
+          "allPreservedHashesUnchanged": true,
+          "userDataCopied": false
+        },
+        "realTwoMachineValidationDeferredByUser": true
+      },
+      "acceptancePending": [
+        "Reconnect with the new complete packages and confirm the floating ball reaches ready/pen-enabled, or record its specific TCP/TLS/confirmation error.",
+        "Actual two-machine pen visibility, capture fallback and real stop/firewall restoration remain to be verified."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "2832BEF4392963FD8C7C0678B3D603998F730A0FC9ED493F793588F373E1274E",
+        "moonlightSha256": "8688091A07ECA8687095ECC5838912E38872A62DE1AFF24FED3E98E654CD6939"
+      },
+      "userClarification": {
+        "text": "先暂停，我还没配置被控端电脑；先把安装包更新了",
+        "scope": "Pause live functional validation; finish updating the package"
+      }
+    },
+    "docs/validation/0.1.16-annotation-firewall-delivery.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "validationRecord": "docs/validation/0.1.16-annotation-firewall-fix.json",
+      "scope": "Final archive verification evidence created after assembling the ZIP; this record is stored beside source validation and in the local release, outside the verified ZIP.",
+      "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77",
+      "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+      "zipSha256": "316F8605923556C3413714A2C8A672033423AA5FA4CC140FF27A2F5C9DDCAC01",
+      "filesComparedAgainstCleanStage": 1634,
+      "zipCrcPassed": true,
+      "zipPathsAndUniqueNamesChecked": true,
+      "zipDataFiles": 0,
+      "installedExeMoonlightFirewallScriptsAndBuildReceiptMatch": true,
+      "preservedLocalFiles": 359,
+      "preservedHashesUnchanged": true,
+      "realFirewallMutations": 0,
+      "realDesktopOrTwoMachineTest": false,
+      "githubUpdated": false,
+      "temporaryDeliveryCleanup": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute (after archive verification)"
+    },
+    "docs/validation/0.1.16-annotation-firewall-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Local v0.1.16 directory and clean ZIP updated; live firewall lifecycle and affected host/two-machine retest pending",
+      "userReported": [
+        "Annotation access rules failed with generic Windows firewall policy warning",
+        "Enabling acceptance causes visible page churn every few seconds"
+      ],
+      "diagnosis": [
+        "Read-only local inspection found ungrouped default Moonlight Public TCP Any-port and UDP Any-port inbound blocks for the exact current release executable. No dedicated annotation allow was present.",
+        "Previous checks ignored the selected interface network profile.",
+        "Every 4-second background tick could relaunch a failed helper and temporarily clear its error, causing status/layout/focus churn; frontend background refresh itself does not set loading or reload the route."
+      ],
+      "changes": [
+        "Match selected interface/profile; temporarily exclude only the annotation port from recognized local Moonlight TCP Any-port prompt blocks. Preserve UDP, all other ports, custom and GPO blocks. Dedicated allow remains scoped to exact program/address/interface.",
+        "Persist original and changed port lists in Data/annotation-firewall.json and .pending before mutation. Restore on failure/stop/startup and before rescan on reapply; preserve later user port changes.",
+        "Suppress the same failed helper startup and repeated cleanup until explicit retry, configuration change or acceptance cycle. Preserve errors until success.",
+        "Add main-window-only retry_annotation_host under administrative lock and shared retry notice in Assist/Direct pages; retry annotation only.",
+        "Map fixed error codes/phases and numeric HRESULT/native codes without forwarding private native text. Pass required firewall StateFile from runtime.",
+        "Serialize startup firewall recovery with helper lifecycle and preserve a live helper lease if acceptance started first."
+      ],
+      "validation": {
+        "powershellAstAndMockedRules": {
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-annotation-firewall.ps1",
+          "result": "passed",
+          "cases": 11,
+          "realFirewallMutations": 0,
+          "coverage": [
+            "TCP-only exception",
+            "UDP preservation",
+            "profile matching",
+            "custom/GPO/explicit-port rejection",
+            "scoped allow",
+            "restore",
+            "later user edits",
+            "rollback",
+            "reapply and interrupted journal recovery",
+            "port boundaries",
+            "IPv4/IPv6 subnet and address ranges",
+            "explicit all-program blockers"
+          ]
+        },
+        "localReadOnlyPlan": {
+          "result": "passed",
+          "dryRun": true,
+          "profile": "Public",
+          "promptBlockExceptions": 1,
+          "annotationPort": 48020,
+          "realFirewallMutations": 0
+        },
+        "frontendTypeCheck": {
+          "command": "npm run check",
+          "result": "passed"
+        },
+        "frontendTargetedTests": {
+          "command": "npx vitest run tests/unit/local-share.test.ts tests/unit/session-viewing.test.ts tests/unit/device-connection.test.ts",
+          "result": "passed",
+          "passed": 35,
+          "failed": 0,
+          "scope": "Vue with mocked bridge; repeated snapshots preserve warning, password display, focus and scroll. Explicit retry retains warning, prevents duplicate submit and does not restart acceptance/streaming services."
+        },
+        "rustTargetedTests": {
+          "command": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml annotation::capture_tests -- --nocapture",
+          "result": "passed",
+          "passed": 4,
+          "failed": 0,
+          "scope": "Failed startup/cleanup gates and localized/redacted capture/firewall diagnostics."
+        },
+        "nativeReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "result": "passed"
+        },
+        "frontendProductionBuild": "passed",
+        "moonlightRebuilt": false,
+        "dependenciesOrKernelsUpgraded": false,
+        "workspaceStyleChecks": {
+          "scopedAnnotationRustfmt": "passed",
+          "wholeWorkspaceFmt": "Existing unrelated formatting differences remain; only annotation.rs was formatted",
+          "wholeDiffCheck": "Existing generated Moonlight patch blank context lines trigger trailing-space diagnostics; patch not changed in this task",
+          "scopedDiffCheck": "passed for files changed in this task"
+        },
+        "bundleVerification": {
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanDataFiles": 0
+        },
+        "localReleaseUpdated": true,
+        "existingUserFilesModified": false,
+        "liveFirewallApplyRestoreTest": false,
+        "desktopOrRealTwoMachineStreamTest": false,
+        "githubUpdated": false,
+        "releasePreservation": {
+          "copiedFiles": 1634,
+          "preservedFiles": 359,
+          "allPreservedHashesUnchanged": true,
+          "userDataCopied": false
+        },
+        "finalNativeBuild": {
+          "command": "node scripts/cargo.mjs build --release --manifest-path src-tauri/Cargo.toml",
+          "result": "passed",
+          "scope": "Refresh final Rust source after startup-recovery serialization; use already-built frontend assets."
+        }
+      },
+      "acceptancePending": [
+        "Run updated host acceptance: the default TCP prompt block should allow annotation on selected interface and stop should restore original port list.",
+        "Verify stable acceptance page and actionable warning/retry under a real failing policy.",
+        "Confirm actual bidirectional strokes, capture compatibility, zoom/pan/reset, switching modes and disconnect cleanup with both updated packages.",
+        "Retest custom/GPO policies and real lifecycle recovery without overwriting subsequent user rule edits."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77"
+      }
+    },
+    "docs/validation/0.1.16-annotation-route-delivery.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "validationRecord": "docs/validation/0.1.16-annotation-route-fix.json",
+      "scope": "Archive verification evidence stored after assembly, outside the verified ZIP",
+      "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+      "zipSha256": "E35259DCA43607B3D0B6C2369D545AF58E944DAEF3C29A5EB3125F87F4EB2401",
+      "executableSha256": "6190A95F728BD6520117663B9D282C0092008DCE791A682B06CB542B5A107C44",
+      "moonlightSha256": "E0EFB15B6340FA535C2A2179271E7FCB67668E5170C3986C5608FD3D5B419E32",
+      "filesComparedAgainstCleanStageAndInstalledRelease": 1640,
+      "zipCrcPassed": true,
+      "zipDataFiles": 0,
+      "installedFilesMatch": true,
+      "preservedFiles": 365,
+      "preservedHashesUnchanged": true,
+      "userDataCopied": false,
+      "actualRouteMismatchAndVpnTcpReachabilityVerified": true,
+      "userAnnotationRetestConfirmed": false,
+      "githubUpdated": false,
+      "temporaryDeliveryCleanupCommand": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute"
+    },
+    "docs/validation/0.1.16-annotation-route-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Route correction synchronized to local complete package; actual annotation retest awaiting user",
+      "userReported": "Annotation TCP48020 times out after 10 seconds; workspace is controller, host acceptance is enabled without errors",
+      "liveReadOnlyDiagnosis": {
+        "controllerMoonlightPid": 13756,
+        "requestedVpnHost": "10.6.22.1",
+        "controllerVpnAddress": "10.6.22.2",
+        "observedAnnotationTarget": "192.168.1.42",
+        "observedAnnotationState": "SYN_SENT",
+        "annotationPort": 48020,
+        "vpnTcpProbe": {
+          "connected": true,
+          "elapsedMs": 47
+        },
+        "lanTcpProbe": {
+          "connected": false,
+          "timeoutSeconds": 3
+        },
+        "conclusion": "Moonlight selected an alternate LAN activeAddress for video, while the annotation service listened/allowed the selected VPN route. The old client derived its annotation endpoint from activeAddress."
+      },
+      "changes": [
+        "Pass validated LL request address/httpPort through LLREMOTE_ANNOTATION_ENDPOINT when spawning every stream, including internal reconnects.",
+        "Prefer the explicit endpoint for annotations; malformed/unsupported explicit values fail without fallback to discovered LAN. Native calls without an explicit endpoint retain discovered-address behavior.",
+        "Normalize IPv6 URI brackets on the Rust boundary and preserve custom HTTP port plus the annotation offset.",
+        "Retain exact paired certificate DER and host UUID checks. Keep video routing, host listener binding and firewall scope unchanged."
+      ],
+      "validation": {
+        "rustEndpointTests": {
+          "command": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml annotation_endpoint_keeps_ll_route",
+          "result": "passed",
+          "passed": 1,
+          "coverage": [
+            "VPN IPv4",
+            "LAN/custom port",
+            "bare/bracketed IPv6",
+            "invalid request rejection"
+          ]
+        },
+        "productionClientRegression": {
+          "command": "node scripts/test-annotation.mjs",
+          "result": "passed",
+          "scope": "Temporary certificates, production client/Server/status pipe, SDL dummy, no personal identity or real streaming",
+          "coverage": [
+            "Unreachable discovered address plus reachable explicit LL endpoint still completes TLS/ready and stroke echo",
+            "Wrong pinned server certificate rejects the explicit route",
+            "Invalid JSON/overflow target refuses fallback",
+            "IPv6/custom-port selection",
+            "Existing ownership/replay/revocation, mode/retry and failure/timeout regressions retained"
+          ]
+        },
+        "moonlightReleaseBuild": "passed",
+        "mainReleaseBuild": "passed",
+        "matchingSourceArchive": "refreshed",
+        "bundleVerification": {
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanDataFiles": 0
+        },
+        "localReleaseUpdated": true,
+        "windowsFirewallMutatedByAutomation": false,
+        "userDataReset": false,
+        "realUserAnnotationRetestConfirmed": false,
+        "githubUpdated": false,
+        "releasePreservation": {
+          "copiedFiles": 1640,
+          "preservedFiles": 365,
+          "allPreservedHashesUnchanged": true,
+          "userDataCopied": false
+        }
+      },
+      "acceptancePending": [
+        "Restart the updated controller and reconnect through Jiaoyuelian; verify annotation uses the selected VPN endpoint and the floating ball enables the pen.",
+        "Actual two-machine pen visibility and real shutdown cleanup remain pending unless the user explicitly confirms them."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "6190A95F728BD6520117663B9D282C0092008DCE791A682B06CB542B5A107C44",
+        "moonlightSha256": "E0EFB15B6340FA535C2A2179271E7FCB67668E5170C3986C5608FD3D5B419E32"
+      }
+    },
+    "docs/validation/0.1.16-annotation-script-path-delivery.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "validationRecord": "docs/validation/0.1.16-annotation-script-path-fix.json",
+      "scope": "Final archive evidence stored outside the verified ZIP after verification",
+      "userConfirmedStartup": true,
+      "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+      "zipSha256": "BACFE0728AB6DFB5F7F918ECF452D3877961403A3ABDDF15BA6E16301898AD22",
+      "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77",
+      "filesComparedAgainstCleanStage": 1636,
+      "zipCrcPassed": true,
+      "zipDataFiles": 0,
+      "installedCriticalFilesMatch": true,
+      "additionalResourcesUpdatedAfterHotScriptCopy": 4,
+      "exeOrKernelCopied": false,
+      "dataOrConfigCopied": false,
+      "realTwoMachineStrokeTest": false,
+      "actualStopRestoreTest": false,
+      "githubUpdated": false,
+      "temporaryDeliveryCleanupCommand": "scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current -Execute"
+    },
+    "docs/validation/0.1.16-annotation-script-path-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Annotation startup fixed and confirmed by user; corrected script and clean ZIP synchronized to local release",
+      "userReported": "Annotation access-rule adjustment failed with only the generic rule-adjustment phase",
+      "diagnosis": {
+        "reproduced": true,
+        "ordinaryPathBeforeFix": "passed",
+        "extendedPathBeforeFix": "failed before firewall policy commands; no JSON stdout",
+        "nativeFailure": "Windows PowerShell 5 Join-Path cannot resolve the drive of a PSScriptRoot beginning with the Win32 extended path prefix",
+        "previousVerificationGap": "Mock tests substituted the dependency import and did not exercise the real powershell.exe -File entry point used by the application"
+      },
+      "changes": [
+        "Move script dependency import and state-path preparation into the guarded try.",
+        "Normalize Win32 extended prefixes for script directory and StateFile before provider operations, and use System.IO.Path.Combine for dependency import.",
+        "Add actual PowerShell -File regression tests from a temporary directory with Chinese characters and spaces, using ordinary and extended script/program/state paths.",
+        "Add mocked-rule transaction tests with actual persisted extended Data paths.",
+        "Deploy the corrected script to the running release without replacing executable, kernels, configuration or pairing."
+      ],
+      "validation": {
+        "mockedRulesAndAst": {
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-annotation-firewall.ps1",
+          "result": "passed",
+          "cases": 12,
+          "automationFirewallMutations": 0
+        },
+        "nativeEntryPoint": {
+          "command": "node scripts/test-annotation-script-paths.mjs",
+          "result": "passed",
+          "cases": 2,
+          "ordinaryPath": true,
+          "extendedPath": true,
+          "spacesAndChinese": true,
+          "actualPowershellFileInvocation": true,
+          "scope": "Read-only plan against real Windows interface/policy; no helper or real rules modified by the regression tool"
+        },
+        "applicationFeedback": {
+          "source": "User reply in this conversation",
+          "text": "标注服务已启动，错误消失",
+          "confirmed": true,
+          "scope": "Actual annotation helper startup/error disappearance only"
+        },
+        "postRetryReadOnlyInspection": {
+          "stateSchema": 1,
+          "annotationPort": 48020,
+          "exceptionBlocks": 0,
+          "ownedActiveRuleEnabled": true,
+          "ownedActiveRuleAction": "Allow",
+          "ownedRuleGroup": "LLRemote Annotation"
+        },
+        "localScriptDeployment": {
+          "copiedScriptHashVerified": true,
+          "exeHashUnchanged": true,
+          "userDataOrConfigCopied": false
+        },
+        "exeRebuilt": false,
+        "kernelsRebuilt": false,
+        "dependenciesUpgraded": false,
+        "bundleVerification": {
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanDataFiles": 0
+        },
+        "realTwoMachineStrokeTest": false,
+        "actualStopRestoreTest": false,
+        "githubUpdated": false
+      },
+      "acceptancePending": [
+        "Actual two-machine strokes, capture compatibility, zoom/pan/reset and switching modes have not been reported in this follow-up.",
+        "Actual close/stop firewall restoration has not been verified in this follow-up; mocked extended-path transaction restore passed."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "FAF37A7125539122E2BC4DE399BEBB81353498E9C748B5B7F406B252C8F87E77"
+      },
+      "fallback": "User authorized removal of annotation if it could not be repaired. Annotation retained after the user confirmed successful startup."
+    },
+    "docs/validation/0.1.16-annotation.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Local v0.1.16 shared-annotation release updated; real desktop/two-machine acceptance pending",
+      "scope": "Local implementation of shared annotations and viewing zoom/pan/reset; no GitHub publication",
+      "changes": [
+        "Viewing floating panel has pen, six colors, four widths, undo and owner-scoped clear, 50%-600% zoom, wheel-at-pointer zoom, drag/right-button pan and reset.",
+        "A supervised helper in the bundled Moonlight binary displays a noninteractive, click-through host overlay excluded from capture. Client pen pixels are rendered by the native D3D11/DXVA2/SDL video overlay paths.",
+        "A separate Qt thread handles mutual TLS without relying on the suspended GUI event loop during streaming. Existing pairing certificates are reused; enabled Sunshine clients and the pinned host certificate/UUID are verified.",
+        "Server-generated owner IDs, monotonic sequence checks, packet/point/stroke/rate/backlog limits and certificate revocation prevent cross-owner changes and unbounded input. Only annotation operations are accepted; no OS input injection.",
+        "Normal-mode exit, network disconnect/timeout, helper/host identity/display changes and internal stream restarts clear session pen state. Zoom does not change the remote resolution or saved stream preferences.",
+        "Annotation port is stream HTTP+31 TCP (48020 by default); public routing needs an extra forwarding rule. Dedicated local firewall rules are scoped to the helper program, selected IP/interface and port, and cleaned on shutdown/recovery."
+      ],
+      "validation": {
+        "frontendTargetedTests": {
+          "command": "npx vitest run tests/unit/session-viewing.test.ts tests/unit/device-connection.test.ts",
+          "result": "passed",
+          "passed": 16,
+          "failed": 0
+        },
+        "nativeAnnotationTests": {
+          "command": "node scripts/test-annotation.mjs",
+          "result": "passed",
+          "environment": "Temporary generated certificates and a loopback production TLS server with no desktop window",
+          "coverage": [
+            "Pen document and image output",
+            "Atomic invalid-point batch rejection",
+            "DPI/zoom anchor and pan bounds",
+            "Owner-scoped clear/undo",
+            "Server-assigned ownership collision isolation",
+            "Mutual TLS",
+            "Unpaired certificate rejection",
+            "Host UUID binding",
+            "Repeated-sequence rejection",
+            "Certificate revocation and disconnect cleanup"
+          ]
+        },
+        "rustTargetedTest": {
+          "command": "npm run rust:test -- annotation_and_view_actions",
+          "result": "passed",
+          "passed": 1,
+          "failed": 0
+        },
+        "firewallScriptSyntax": "passed; firewall rules were not executed or tested on the user's machine",
+        "moonlightCppReleaseBuild": {
+          "command": "node scripts/build-moonlight.mjs",
+          "result": "passed",
+          "stagedIntoEngines": true
+        },
+        "frontendProductionBuild": "passed",
+        "nativeReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "result": "passed"
+        },
+        "bundleVerification": {
+          "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.16 --reference . --require-clean-data",
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanDataFiles": 0
+        },
+        "localReleaseUpdated": true,
+        "personalDataModified": false,
+        "desktopOrRealStreamTest": false,
+        "githubUpdated": false,
+        "releasePreservation": {
+          "copiedFiles": 1631,
+          "preservedFiles": 351,
+          "allPreservedHashesUnchanged": true,
+          "userDataCopied": false
+        }
+      },
+      "requirements": [
+        "Both endpoints use this complete package and run LL; the host enables accepting control.",
+        "Host Sunshine certificate/key and enabled pairing state must be readable by its own LL helper.",
+        "A specified Sunshine output_name must match a Qt screen name; unknown identifiers fail explicitly rather than annotating a guessed screen.",
+        "Windows must support successful capture exclusion for the host overlay."
+      ],
+      "acceptancePending": [
+        "Real two-machine video/audio and both screens showing the same pen strokes, with no remote mouse/keyboard operation.",
+        "Click-through and capture exclusion of the host window; no duplicate client strokes.",
+        "Windowed, borderless, exclusive fullscreen, multiple DPI/monitors, and specified capture-output matching.",
+        "Pen-to-video alignment during zoom/pan and on D3D11, DXVA2 and SDL fallback renderers.",
+        "Normal/view switching, held-pointer gestures, quality restart, disconnect/reconnect and host display changes clearing the appropriate owner.",
+        "LAN/VPN and internet port forwarding plus Windows firewall policy behavior on both endpoints."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "A8371DDE6714F6F00E607628DD2629BDCF82B2949A2B71A8A16A9EF4652FCDA1",
+        "moonlightSha256": "9805f06df90b78a5959a8cb819eb3f6cf467376ff77cfec3a4744758fc10be5b"
+      }
+    },
+    "docs/validation/0.1.16-display-awake-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-11-28",
+      "timezone": "Asia/Shanghai",
+      "status": "Superseded after the affected desktop still switched its monitor off in the user retest",
+      "userReport": "An affected desktop still turns its monitor off at the configured timeout with keep-display-awake enabled.",
+      "change": "Keep the Windows system and display power requests and reset the display idle timer immediately and every 15 seconds while the setting is active. Stop refreshing when disabled or on application exit.",
+      "windowsNativeApiProbe": [
+        "Used a temporary isolated harness with the PowerManager implementation and real Windows power calls.",
+        "Verified system-only mode, immediate idle reset, worker reuse, a periodic idle reset, disabling, re-enabling and drop."
+      ],
+      "nativeReleaseBuild": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "productVersion": "0.1.16",
+      "executableSha256": "a7d16aa5b18e8d2e706749c7231fe4832afa0a803624801a685c7053fa5fc30f",
+      "portableBundleVerification": {
+        "checkedNativeBinaries": 138,
+        "resourceFilesCompared": 1597,
+        "pinnedComponentHashesMatch": true,
+        "missingDependencies": 0,
+        "verifiedZipFileCount": 1625,
+        "emptyZipData": true
+      },
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "archive": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksumFile": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "archiveSha256": "f46b7e117344e4ceba46f6f6ac8cf0bebf392fbc1d8a0af4e3bd7271c173736a",
+        "archiveBytes": 182321791,
+        "unchangedLocalFiles": 1960,
+        "unchangedLocalDataFiles": 336,
+        "temporaryPackageRemoved": true,
+        "githubPublished": false
+      },
+      "desktopOrEngineTestsExecuted": false,
+      "acceptancePending": [
+        "Leave the reported desktop unlocked and idle beyond its normal Windows display timeout, with the app running in the tray.",
+        "Confirm the monitor can time out after disabling the setting or exiting.",
+        "Confirm first Sunshine capture on the reported desktop. The exact cause of its earlier screen-off behavior remains unverified."
+      ]
+    },
+    "docs/validation/0.1.16-display-timeouts.json": {
+      "version": "0.1.16",
+      "date": "2026-11-28",
+      "timezone": "Asia/Shanghai",
+      "status": "User-confirmed revision published as v0.1.16; all three anonymous public downloads verified and temporary delivery removed",
+      "userRetest": "The prior candidate with periodic idle resets still switched off the monitor at the usual timeout.",
+      "userAcceptance": {
+        "date": "2026-11-28",
+        "source": "User message: 这次可以保持不熄屏，上传github并更新资源，版本保持不变",
+        "keepDisplayAwake": "Confirmed working by the user",
+        "detailedScenarioMatrixProvided": false,
+        "publicationAuthorized": true,
+        "versionUnchanged": true
+      },
+      "publicationRecord": "docs/releases/0.1.16-display-publication.json",
+      "change": "Keep persistent Windows power requests and temporarily set VIDEOIDLE and VIDEOCONLOCK to zero for AC and DC in the power plan active at enable time. Restore original values on disable, normal exit or restart recovery. Preserve later nonzero user edits.",
+      "validation": {
+        "releaseBuild": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+        "nativeReadWrite": "Real Windows read and write calls on a temporary inactive copy of the active power plan. Verified all four values, normal restore, preservation of a manual edit, recovery after dropping the lease, simultaneous enable rejection and rollback after simulated activation failure.",
+        "isolation": "Activation was simulated and a temporary HKCU backing key stood in for the production HKLM recovery record. The active Windows power plan and its four values were verified unchanged. The test plan was deleted successfully.",
+        "desktopOrEngineTestsExecuted": false,
+        "checkedNativeBinaries": 138,
+        "resourceFilesCompared": 1597,
+        "missingDependencies": 0,
+        "verifiedZipFileCount": 1625,
+        "emptyZipData": true
+      },
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "productVersion": "0.1.16",
+        "executableSha256": "621d3dd851158d169137b5e9265203ca7bad21203df2411eec086c7703385ef8",
+        "archive": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksumFile": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "archiveSha256": "628d088a76fc51be309c69db93e295f733e710c3243834fbfc8ac3637f8c28e1",
+        "archiveBytes": 182322467,
+        "unchangedLocalFiles": 1961,
+        "unchangedLocalDataFiles": 337,
+        "temporaryPackageRemoved": true,
+        "githubPublished": false
+      },
+      "acceptancePending": [
+        "Separately confirm behavior after locking the affected desktop; no lock-screen scenario result was supplied.",
+        "Confirm that turning off the setting or exiting restores the desktop's original display timeouts.",
+        "Check the first Sunshine stream on the affected desktop. The exact cause of its previous screen-off behavior remains unverified."
+      ],
+      "deliveryRecordScope": "Initial local candidate before publication documents were refreshed; final archive hashes and publication results are in the linked publication record",
+      "sameVersionPublication": {
+        "published": true,
+        "version": "0.1.16",
+        "sourceCommit": "e56f26d31a6ad07e26747e2ceb1ef41ae8d97e23",
+        "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.16",
+        "publicDownloadsVerified": true,
+        "verifiedOnLocalDate": "2026-11-29",
+        "temporaryUploadDirectoryRemoved": true,
+        "publicationRecord": "docs/releases/0.1.16-display-publication.json"
+      }
+    },
+    "docs/validation/0.1.16-lan-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-11-28",
+      "timezone": "Asia/Shanghai",
+      "status": "Local correction for user acceptance",
+      "changes": [
+        "Normalize Sunshine executable drive paths for Windows firewall rules",
+        "Verify the current profile policy and active TCP/UDP exceptions and preserve operation phases and native error codes",
+        "Provide IPv4 and bracketed IPv6 examples",
+        "Clarify the existing keep-display-awake setting",
+        "Delete a single selected history entry while preserving device data; full deletion is limited to the favorites UI"
+      ],
+      "productVersion": "0.1.16",
+      "executableSha256": "c64f4ddaef8c08ac7f5bd077511a866170217be03e1de0a4e89c573f03d9cd8a",
+      "directFirewallHelperSha256": "d02732e48796c2e1f7613fd2081b0a3e58064acf2f50cd2e5a7c20a4bafdec68",
+      "portableBundleVerification": {
+        "checkedNativeBinaries": 138,
+        "bundledWebView2Binaries": 0,
+        "webview2Delivery": "system-evergreen",
+        "nestedQtPluginsChecked": true,
+        "pinnedComponentHashesMatch": true,
+        "resourceFilesCompared": 1597,
+        "nsisBundleMarkerAccepted": false,
+        "missingDependencies": 0,
+        "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+      },
+      "firewallFixture": [
+        "LAN rule scope and drive path normalization",
+        "Removal of owned rules",
+        "TCP rollback after simulated UDP failure",
+        "Local-rule policy denial"
+      ],
+      "windowsReadOnly": "Adapter enumeration completed successfully. No real rule was added or removed during verification.",
+      "desktopOrEngineTestsExecuted": false,
+      "githubPublished": false,
+      "acceptancePending": [
+        "Administrator firewall writes and LAN connection on the reported machine",
+        "Monitor sleep and Sunshine capture on the affected desktop",
+        "History and favorites deletion semantics"
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "archive": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "sha256": "f84bcec98efe857a948fe3108b185bdcf1a8eea717c7b58dd9e6015113406f73",
+        "bytes": 187790976,
+        "existingDataModified": false,
+        "temporaryPackageRemoved": true
+      }
+    },
+    "docs/validation/0.1.16-power-status-bitrate-fix.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Local v0.1.16 release updated; real desktop stream acceptance pending",
+      "scope": "Same-version local release update; GitHub publication not performed",
+      "changes": [
+        {
+          "problem": "The power status setting showed question marks, including after enabling display-awake mode.",
+          "fix": "Restored readable Chinese status and error messages; replaced the localized status string sentinel with an explicit initialization flag."
+        },
+        {
+          "problem": "The performance monitor reported a real-time bitrate of 0 Mbps.",
+          "fix": "Pass the actual average Mbps from Moonlight's BandwidthTracker into the LL session metrics. The pinned VIDEO_STATS videoMegabitsPerSec field is not populated by Moonlight."
+        }
+      ],
+      "validation": {
+        "rustTargetedTest": {
+          "commands": [
+            "npm run rust:test -- reads_live_bitrate_from_moonlight_metrics",
+            "npm run rust:test -- power_status_text_is_readable"
+          ],
+          "result": "passed",
+          "passed": 2,
+          "failed": 0
+        },
+        "moonlightCppReleaseBuild": {
+          "result": "passed",
+          "output": ".work/moonlight-build/app/release/Moonlight.exe",
+          "stagedIntoEngines": false,
+          "unrelatedCompilerWarnings": [
+            "C4065 in ffmpeg.cpp: switch has a default label but no case labels",
+            "LNK4291 from Qt6EntryPoint.lib: control-flow guard metadata warning"
+          ],
+          "qmakeNotes": "The path-with-spaces project emitted three 'E:\\LL is not recognized' command messages; the Release target still compiled and linked successfully."
+        },
+        "frontendBuild": "Passed as part of the release build",
+        "nativeReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "result": "passed",
+          "executableSha256": "BA6B228B15DFA1F8D7C43FB37F6513D0A852B6CF0E665772B741AE27C77DDF8C"
+        },
+        "portableBundleVerification": {
+          "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.16 --reference . --require-clean-data",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanPackageDataFiles": 0
+        },
+        "releaseDataFilesObservedAfterSync": 347,
+        "releaseDataSync": "The Data directory was excluded from release copying. The running application held log and WebView cache files open, preventing a full hash comparison; no Data files were copied or overwritten.",
+        "releaseRootConfigPreserved": true,
+        "desktopOrStreamRuntimeTest": false,
+        "localReleaseUpdated": true,
+        "githubUpdated": false,
+        "userDataModified": false
+      },
+      "acceptancePending": [
+        "Run LLRemote and confirm both power status messages render as Chinese when disabled/enabled.",
+        "Start a real stream and confirm the performance monitor shows a nonzero bitrate that changes with stream activity."
+      ]
+    },
+    "docs/validation/0.1.16-shortcuts.json": {
+      "version": "0.1.16",
+      "date": "2026-11-28",
+      "timezone": "Asia/Shanghai",
+      "status": "Local portable candidate",
+      "changes": [
+        "Add configurable mouse capture, disconnect, and keep-display-awake shortcuts to Settings",
+        "Handle shortcuts in the LLRemote main window and the managed Moonlight stream window",
+        "Preserve preferences, device records and pairings"
+      ],
+      "moonlightBuild": "Rebuilt the pinned v6.2.0 LL management extension",
+      "nativeReleaseBuild": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+      "executableSha256": "2ce287287aa79ef3d0d85fd49bb0111078069927673e8551b4130ecf763f0ea6",
+      "portableBundleVerification": {
+        "checkedNativeBinaries": 138,
+        "bundledWebView2Binaries": 0,
+        "webview2Delivery": "system-evergreen",
+        "nestedQtPluginsChecked": true,
+        "pinnedComponentHashesMatch": true,
+        "resourceFilesCompared": 1597,
+        "nsisBundleMarkerAccepted": false,
+        "missingDependencies": 0,
+        "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+      },
+      "runtimeTestsExecuted": false,
+      "userAcceptancePending": [
+        "Mouse capture/release, complete disconnect and local display state",
+        "Custom combinations in windowed and fullscreen sessions",
+        "Changing combinations and resetting defaults"
+      ],
+      "githubPublished": false,
+      "delivery": {
+        "archive": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "sha256": "8237bf42f9ab1ca4658a8663290361276c5e3b1a69bcc38157559ce4fc1c29bf",
+        "bytes": 187854524,
+        "existingDataModified": false,
+        "temporaryPackageRemoved": true
+      }
+    },
+    "docs/validation/0.1.16-viewing-mode.json": {
+      "version": "0.1.16",
+      "date": "2026-12-02",
+      "timezone": "Asia/Shanghai",
+      "status": "Local v0.1.16 viewing-mode release updated; real desktop/stream acceptance pending",
+      "scope": "Same-version local viewing-mode update; GitHub publication not requested or performed",
+      "changes": [
+        "Device detail has a viewing-mode action immediately after input and audio; it starts a watching Desktop session or changes the current stream without reconnecting.",
+        "The floating panel switches normal/viewing modes after native acknowledgement. Video, sound, local shortcuts and floating controls remain available.",
+        "Viewing is applied before input handler startup. SDL dispatch and every host-bound LiSend input call block keyboard, mouse, scroll, touch/pen, gamepad and clipboard text, including asynchronous timers.",
+        "The transition releases old pressed input, neutralizes gamepads and touch/pen, stops timers, discards queued input and releases cursor/system-key capture.",
+        "Viewing belongs only to the session/request. Saved preferences remain unchanged. Direct connections, address/password completion, retry and internal stream restarts carry the mode; fresh connections default to normal.",
+        "Viewing ensures the floating ball is created even when the normal global ball preference is disabled, without persisting a preference change."
+      ],
+      "validation": {
+        "frontendTargetedTests": {
+          "command": "npx vitest run tests/unit/session-viewing.test.ts tests/unit/device-connection.test.ts",
+          "result": "passed",
+          "passed": 14,
+          "failed": 0
+        },
+        "nativeInputGateTest": {
+          "command": "node scripts/test-moonlight-input.mjs",
+          "result": "passed",
+          "coverage": "Normal/viewing/resume, cleanup sends under a recursive lock, and four concurrent simulated input/timer senders after acknowledgement; does not run Moonlight or Sunshine"
+        },
+        "rustTargetedTest": {
+          "command": "npm run rust:test -- viewing_is_session_only",
+          "result": "passed",
+          "passed": 1,
+          "failed": 0
+        },
+        "moonlightCppReleaseBuild": {
+          "command": "node scripts/build-moonlight.mjs",
+          "result": "passed",
+          "stagedIntoEngines": true,
+          "notes": "Existing Qt SIMD macro, ffmpeg C4065 and Qt entrypoint LNK4291 warnings; translation catalogs.json absent. Build and DLL deployment succeeded."
+        },
+        "frontendBuild": "passed",
+        "nativeReleaseBuild": {
+          "command": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json",
+          "result": "passed"
+        },
+        "portableBundleVerification": {
+          "command": "python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.16 --reference . --require-clean-data",
+          "result": "passed",
+          "checkedNativeBinaries": 138,
+          "resourceFilesCompared": 1597,
+          "missingDependencies": 0,
+          "pinnedComponentHashesMatch": true,
+          "cleanPackageDataFiles": 0
+        },
+        "desktopOrStreamRuntimeTest": false,
+        "localReleaseUpdated": true,
+        "githubUpdated": false,
+        "userDataModified": false,
+        "releasePreservation": {
+          "copiedFiles": 1629,
+          "preservedFiles": 349,
+          "allPreservedHashesUnchanged": true,
+          "userDataCopied": false,
+          "note": "User exited the running elevated release app before sync. Data, root config, credentials, pairing and all other files absent from the clean package were preserved."
+        }
+      },
+      "additionalFeatures": {
+        "userRequirement": "Pen annotations must be visible to both the controller and the person at the host",
+        "feasibility": "Feasible with an authenticated session-bound annotation channel and a noninteractive transparent host overlay; client zoom/pan needs shared transforms across D3D11, DXVA2 and SDL render paths",
+        "implementationStatus": "Assessed only; pen, zoom, pan and reset are not included in this build",
+        "designDocument": "docs/观看模式与标注方案.md"
+      },
+      "acceptancePending": [
+        "Connect a real host in viewing mode, confirm live video/audio and that keyboard, mouse, wheel, touch, pen and gamepads cannot operate the host.",
+        "Switch via the floating panel in windowed, borderless and exclusive fullscreen; confirm the ball remains clickable and normal mode resumes fresh input.",
+        "Switch while holding keys, mouse buttons, a touch gesture or gamepad controls; confirm release and no input replay.",
+        "Change resolution/FPS/bitrate while watching and confirm internal reconnect preserves viewing; disconnect and enter normally to confirm a fresh session controls again.",
+        "Verify viewing with the global floating-ball preference disabled, IP direct and multiple monitors/DPI settings."
+      ],
+      "delivery": {
+        "directory": "release/LLRemote-Portable-x64-0.1.16",
+        "zip": "release/LLRemote-Portable-x64-0.1.16.zip",
+        "checksum": "release/LLRemote-Portable-x64-0.1.16.zip.sha256.txt",
+        "executableSha256": "DD1767211BA8D60D6FAB0AEE0FB4F981249B37FEE949AD3E653B67B943476E5D"
+      }
+    }
+  }
+}

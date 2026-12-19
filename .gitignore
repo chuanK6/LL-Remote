@@ -60,24 +60,6 @@ credentials/
 # Local inventories and full preservation snapshots are reproducible
 /docs/workspace-*.json
 
-# Keep cleanup notes, original helper scripts and concise summaries;
-# exclude raw evidence and copied third-party resource trees.
-/docs/cleanup-history/**
-!/docs/cleanup-history/**/
-!/docs/cleanup-history/**/*.md
-!/docs/cleanup-history/**/*.py
-!/docs/cleanup-history/**/*.ps1
-!/docs/cleanup-history/**/*.mjs
-!/docs/cleanup-history/**/validation.json
-!/docs/cleanup-history/**/retained-verification.json
-!/docs/cleanup-history/**/workspace-cleanup-preservation.json
-
-/docs/cleanup-evidence/**
-!/docs/cleanup-evidence/**/
-!/docs/cleanup-evidence/**/*.md
-!/docs/cleanup-evidence/**/*.py
-!/docs/cleanup-evidence/**/*.ps1
-!/docs/cleanup-evidence/**/*.mjs
-/docs/cleanup-evidence/**/engines/**
-/docs/cleanup-evidence/**/notices/**
-/docs/cleanup-evidence/**/component-tools/**
+# Local historical evidence is not maintained documentation.
+/docs/cleanup-history/
+/docs/cleanup-evidence/
