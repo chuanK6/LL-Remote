@@ -1,0 +1,63 @@
+{
+  "version": "0.1.25",
+  "tag": "v0.1.25",
+  "published": true,
+  "releaseId": 489228440,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.25",
+  "sourceCommit": "d9a912a0578f638587602845d85b322dc4eb2641",
+  "assets": [
+    {
+      "id": 906649015,
+      "name": "LLRemote-Portable-x64-0.1.25.zip",
+      "label": "",
+      "bytes": 181482131,
+      "sha256": "5f394fa1606419c7cd444e920278779001e98496e690aeb17e88ff67586d8580",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.25/LLRemote-Portable-x64-0.1.25.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true,
+      "anonymousRangeDownload": {
+        "anonymousDownloadHttpStatus": 206,
+        "verifiedRanges": 22,
+        "anonymousCompleteFileHashVerified": true
+      },
+      "initialDownloadCheck": "First check inconclusive. A repeat with identity encoding matched every byte and SHA-256. All ranges also matched."
+    },
+    {
+      "id": 906654715,
+      "name": "LLRemote-Portable-x64-0.1.25.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "51d426a787af90201118df85be885127c1c1afa030ded1168220cd845fa73c3a",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.25/LLRemote-Portable-x64-0.1.25.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    },
+    {
+      "id": 906657785,
+      "name": "LLRemote-0.1.25-release-notes.md",
+      "label": "",
+      "bytes": 2029,
+      "sha256": "4ebe47706d368c6460b2cde4f2988eab2efa37747cf2aa3ed5413c60cea7d3a9",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.25/LLRemote-0.1.25-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-19T16:06:35Z",
+  "archiveFilesVerified": 1729,
+  "archiveCrcAndHashesMatch": true,
+  "archiveDataFiles": 0,
+  "archiveRootConfig": false,
+  "localDirectory": "release/LLRemote-Portable-x64-0.1.25",
+  "archiveSha256": "5f394fa1606419c7cd444e920278779001e98496e690aeb17e88ff67586d8580",
+  "archiveBytes": 181482131,
+  "localDataAndConfigFilesPreserved": 425,
+  "latestReleaseVerified": true,
+  "releaseBodyVerified": true,
+  "taggedSourceCommit": "d9a912a0578f638587602845d85b322dc4eb2641",
+  "previous024AssetsUnchanged": true,
+  "temporaryPackageDirectoryCleaned": true
+}
