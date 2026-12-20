@@ -1,6 +1,6 @@
 # 文档索引
 
-当前正式版 **0.1.25**。使用与下载看 [README](../README.md)，开发规则看 [AGENTS](../AGENTS.md)，产品变化统一看 [CHANGELOG](../CHANGELOG.md)。
+当前正式版 **0.1.25（同版本修订）**。使用与下载看 [README](../README.md)，开发规则看 [AGENTS](../AGENTS.md)，产品变化统一看 [CHANGELOG](../CHANGELOG.md)。
 
 ## 常用资料
 
@@ -23,7 +23,7 @@
 
 | 版本 | 发布说明 | 正式验证 |
 | --- | --- | --- |
-| 0.1.25 | [说明](releases/0.1.25.md) | [验证](validation/0.1.25.json) |
+| 0.1.25 | [说明](releases/0.1.25.md) | [验证](validation/0.1.25.json) · [试用记录](validation/0.1.25-history.json) |
 | 0.1.24 | [说明](releases/0.1.24.md) | [验证](validation/0.1.24.json) |
 | 0.1.23 | [说明](releases/0.1.23.md) | [验证](validation/0.1.23.json) |
 | 0.1.22 | [说明](releases/0.1.22.md) | [验证](validation/0.1.22.json) |
