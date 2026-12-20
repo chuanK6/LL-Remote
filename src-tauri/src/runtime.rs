@@ -90,6 +90,7 @@ use zeroize::Zeroizing;
 mod direct;
 mod role_switch;
 mod shortcuts;
+mod stream_start;
 mod virtual_display;
 
 #[derive(Clone)]
@@ -1846,57 +1847,6 @@ impl Runtime {
                 AppError::new(ErrorCode::SunshineUnavailable, "对方 Sunshine 不可达。")
             }))
         }
-    }
-    async fn await_stream(&self, cancel: &CancellationToken) -> Result<()> {
-        for _ in 0..100 {
-            let (ready, failed, ipc, viewing) = {
-                let mut session = self.session.lock().await;
-                let failed = session
-                    .child
-                    .as_mut()
-                    .and_then(|child| child.try_wait().ok())
-                    .flatten()
-                    .is_some();
-                let ipc = session
-                    .child
-                    .as_ref()
-                    .and_then(Child::id)
-                    .map(|pid| (session.pipe_name.clone(), session.token.to_string(), pid));
-                (session.verified.load(Ordering::SeqCst), failed, ipc, session.snapshot.viewing)
-            };
-            if ready && !viewing {
-                return Ok(());
-            }
-            if failed {
-                return Err(AppError::new(
-                    ErrorCode::StreamFailed,
-                    "Moonlight 在建立视频会话前退出，请检查主机采集与配对。",
-                ));
-            }
-            if let Some((pipe, token, pid)) = ipc {
-                let status = self.moonlight.ipc(&pipe, &token, "status", json!({}), pid);
-                let response = tokio::select! {
-                    _ = cancel.cancelled() => return Err(AppError::new(ErrorCode::Canceled, "连接已取消。")),
-                    response = status => response,
-                };
-                if let Ok(response) = response {
-                    if viewing && response.get("viewingSupported") != Some(&json!(true)) {
-                        return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 不支持观看模式，请使用完整的新内核。"));
-                    }
-                    if response.get("connected") == Some(&serde_json::Value::Bool(true)) {
-                        if viewing && response.get("viewing") != Some(&json!(true)) {
-                            return Err(AppError::new(ErrorCode::ProtocolUnsupported, "Moonlight 未启用观看模式，已停止连接。"));
-                        }
-                        return Ok(());
-                    }
-                }
-            }
-            tokio::select! { _ = cancel.cancelled() => return Err(AppError::new(ErrorCode::Canceled, "连接已取消。")), _ = tokio::time::sleep(Duration::from_millis(200)) => {} }
-        }
-        Err(AppError::new(
-            ErrorCode::StreamFailed,
-            "未取得 Moonlight 的会话就绪信号。请使用包含 LL 会话扩展的完整内核。",
-        ))
     }
     fn record_failure(
         &self,
