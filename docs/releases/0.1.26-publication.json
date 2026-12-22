@@ -1,0 +1,56 @@
+{
+  "version": "0.1.26",
+  "tag": "v0.1.26",
+  "published": true,
+  "releaseId": 492307320,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.26",
+  "sourceCommit": "43f185c4d577654e57a3893f2f37ac7d4a4be9e7",
+  "assets": [
+    {
+      "id": 919867999,
+      "name": "LLRemote-Portable-x64-0.1.26.zip",
+      "label": "",
+      "bytes": 181501712,
+      "sha256": "ad6b2f73547c98e689495b6a35ed3403617a9ba545fcaca65882ac94336d244e",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.26/LLRemote-Portable-x64-0.1.26.zip",
+      "githubDigestVerified": true
+    },
+    {
+      "id": 919874573,
+      "name": "LLRemote-Portable-x64-0.1.26.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "e3c680ccd6b82fc4581d6977e1403ee874691c798cad525dbef7f19638f40385",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.26/LLRemote-Portable-x64-0.1.26.zip.sha256.txt",
+      "githubDigestVerified": true
+    },
+    {
+      "id": 919878751,
+      "name": "LLRemote-0.1.26-release-notes.md",
+      "label": "",
+      "bytes": 2047,
+      "sha256": "d339fa77799d4276ba1b21a0f61dd14198f9befebfe77bccd2b5858727f7d991",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.26/LLRemote-0.1.26-release-notes.md",
+      "githubDigestVerified": true
+    }
+  ],
+  "publishedAt": "2026-12-22T05:38:11Z",
+  "releaseBodyUpdated": true,
+  "releaseBodySha256": "6c5807a4f13ecab187968b9379b356eada5a7dbca279cf367e81d29e10ee0817",
+  "anonymousDownloadHttpStatus": 206,
+  "anonymousRangeDownload": {
+    "verifiedRanges": 22,
+    "rangeBytes": 8388608
+  },
+  "anonymousCompleteFileHashVerified": true,
+  "archiveCrcAndHashesMatch": true,
+  "archiveFilesVerified": 1736,
+  "archiveDataFiles": 0,
+  "archiveRootConfig": false,
+  "archiveBytes": 181501712,
+  "archiveSha256": "ad6b2f73547c98e689495b6a35ed3403617a9ba545fcaca65882ac94336d244e",
+  "releaseNotesAnonymousDownloadHttpStatus": 200,
+  "releaseNotesAnonymousCompleteFileHashVerified": true,
+  "sha256AssetAnonymousDownloadHttpStatus": 200,
+  "sha256AssetAnonymousCompleteFileHashVerified": true
+}

@@ -25,11 +25,9 @@
   "sha256": {
     "LLRemote.exe": "28b25e58321114e182ef790f0b7fac0b4ff0c17b658c797334d15db9452e32b9",
     "engines/Moonlight/Moonlight.exe": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f",
-    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
-    "LLRemote-Portable-x64-0.1.26.zip": "5ab12cf62695e8f94884b07380fc97829d683ef436040edebd7d32969fcb270f"
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc"
   },
   "archive": "LLRemote-Portable-x64-0.1.26.zip",
-  "archiveBytes": 181498671,
   "checkedNativeBinaries": 142,
   "resourceFilesCompared": 1604,
   "bundledWebView2Binaries": 0,
