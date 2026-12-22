@@ -56,6 +56,8 @@ mod display_observer;
 pub(crate) use display_observer::{display_powered, request_display_wake};
 mod display_capture;
 pub(crate) use display_capture::display_capture_available;
+mod sunshine_devices;
+pub(crate) use sunshine_devices::sunshine_device_options;
 
 pub struct PowerManager {
     initialized: bool,

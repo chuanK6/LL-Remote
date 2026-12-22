@@ -1,6 +1,6 @@
 # Git 范围与开发环境恢复
 
-仓库：https://github.com/chuanK6/LL-Remote.git，主分支 `main`。当前版本 0.1.25。文件规则以 [.gitignore](../.gitignore) 为准；忽略表示留在本机，不等于删除。
+仓库：https://github.com/chuanK6/LL-Remote.git，主分支 `main`。当前版本 0.1.26。文件规则以 [.gitignore](../.gitignore) 为准；忽略表示留在本机，不等于删除。
 
 ## 文件范围
 

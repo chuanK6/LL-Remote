@@ -31,6 +31,40 @@ pub fn config_value(path: &Path, key: &str) -> Option<String> {
             (name.trim() == key).then(|| value.trim().trim_matches('"').to_owned())
         })
 }
+fn with_gamepad_defaults(config: &str) -> String {
+    let with_driver = with_config_default(config, "gamepad_driver", "all");
+    with_config_default(&with_driver, "gamepad", "x360")
+}
+fn with_config_default(config: &str, key: &str, default: &str) -> String {
+    let mut updated = String::with_capacity(config.len() + key.len() + default.len() + 4);
+    let mut found = false;
+    for line in config.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let ending = &line[body.len()..];
+        let configured = !body.trim_start().starts_with('#')
+            && body
+                .split_once('=')
+                .is_some_and(|(name, _)| name.trim() == key);
+        if configured {
+            found = true;
+            let value = body.split_once('=').map(|(_, value)| value.trim()).unwrap_or_default();
+            if value.trim_matches('"').is_empty() {
+                updated.push_str(&format!("{key} = {default}{ending}"));
+            } else {
+                updated.push_str(line);
+            }
+        } else {
+            updated.push_str(line);
+        }
+    }
+    if !found {
+        if !updated.is_empty() && !updated.ends_with(['\r', '\n']) {
+            updated.push('\n');
+        }
+        updated.push_str(&format!("{key} = {default}\n"));
+    }
+    updated
+}
 fn rebase_managed_config(config: &Path, base: &Path) -> Result<()> {
     if !config.is_file() {
         return Ok(());
@@ -274,7 +308,15 @@ impl SunshineAdapter {
         })
     }
     fn ensure_managed_config(&self) -> Result<()> {
-        if self.external || self.config_path.exists() {
+        if self.external {
+            return Ok(());
+        }
+        if self.config_path.exists() {
+            let config = fs::read_to_string(&self.config_path)?;
+            let updated = with_gamepad_defaults(&config);
+            if updated != config {
+                atomic_write(&self.config_path, updated.as_bytes())?;
+            }
             return Ok(());
         }
         let base = self.config_path.parent().unwrap();
@@ -287,7 +329,7 @@ impl SunshineAdapter {
             )?,
         )?;
         let absolute = |path: PathBuf| path.to_string_lossy().replace('\\', "/");
-        let config = format!("locale = zh\nport = 47989\ncredentials_file = {}\nfile_state = {}\nfile_apps = {}\ncert = {}\npkey = {}\nlog_path = {}\n", absolute(self.state_path.clone()), absolute(self.state_path.clone()), absolute(apps), absolute(self.certificate_path.clone()), absolute(base.join("credentials/cakey.pem")), absolute(base.join("sunshine.log")));
+        let config = format!("locale = zh\nport = 47989\ncredentials_file = {}\nfile_state = {}\nfile_apps = {}\ncert = {}\npkey = {}\nlog_path = {}\ngamepad_driver = all\ngamepad = x360\n", absolute(self.state_path.clone()), absolute(self.state_path.clone()), absolute(apps), absolute(self.certificate_path.clone()), absolute(base.join("credentials/cakey.pem")), absolute(base.join("sunshine.log")));
         atomic_write(&self.config_path, config.as_bytes())
     }
     pub fn initialized(&self) -> bool {
@@ -908,6 +950,9 @@ impl SunshineAdapter {
             locale: config_value(&self.config_path, "locale").unwrap_or_else(|| "zh".into()),
             ..SunshineStatus::default()
         };
+        status.devices = tokio::task::spawn_blocking(crate::platform::sunshine_device_options)
+            .await
+            .unwrap_or_default();
         if !running {
             self.pending_pairings.lock().await.clear();
             return status;
@@ -952,6 +997,9 @@ impl SunshineAdapter {
             .and_then(Value::as_str)
             .unwrap_or(&status.locale)
             .into();
+        let gamepad_configured = self.external
+            || config_value(&self.config_path, "gamepad")
+                .is_some_and(|value| !value.trim().is_empty());
         status.config = SunshineSettings {
             output_name: config
                 .get("output_name")
@@ -967,6 +1015,19 @@ impl SunshineAdapter {
                 .get("adapter_name")
                 .and_then(Value::as_str)
                 .unwrap_or("")
+                .into(),
+            gamepad_driver: config
+                .get("gamepad_driver")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("all")
+                .into(),
+            gamepad: config
+                .get("gamepad")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .filter(|_| gamepad_configured)
+                .unwrap_or("x360")
                 .into(),
         };
         if let Ok(response) = self
@@ -1075,6 +1136,8 @@ impl SunshineAdapter {
             &settings.output_name,
             &settings.audio_sink,
             &settings.adapter_name,
+            &settings.gamepad_driver,
+            &settings.gamepad,
         ] {
             if value.len() > 1024 || value.contains(['\0', '\r', '\n']) {
                 return Err(AppError::new(
@@ -1082,6 +1145,11 @@ impl SunshineAdapter {
                     "采集设置包含无效字符或长度。",
                 ));
             }
+        }
+        if !["all", "virtualhid", "vigembus", "none"].contains(&settings.gamepad_driver.as_str())
+            || !["auto", "generic", "x360", "xone", "xseries", "ds4", "ds5", "switch"].contains(&settings.gamepad.as_str())
+        {
+            return Err(AppError::new(ErrorCode::InvalidInput, "手柄驱动或手柄类型无效。"));
         }
         let _guard = self.api_lock.lock().await;
         let secret = vault.get(&Vault::reference("local", "sunshine-admin"))?;
@@ -1098,6 +1166,8 @@ impl SunshineAdapter {
         object.insert("output_name".into(), json!(settings.output_name));
         object.insert("audio_sink".into(), json!(settings.audio_sink));
         object.insert("adapter_name".into(), json!(settings.adapter_name));
+        object.insert("gamepad_driver".into(), json!(settings.gamepad_driver));
+        object.insert("gamepad".into(), json!(settings.gamepad));
         object.insert("locale".into(), json!("zh"));
         for key in ["platform", "version", "status"] {
             object.remove(key);
@@ -1759,6 +1829,22 @@ pub async fn probe_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_gamepad_defaults_are_added_without_overriding_explicit_settings() {
+        assert_eq!(
+            with_gamepad_defaults("locale = zh\n"),
+            "locale = zh\ngamepad_driver = all\ngamepad = x360\n"
+        );
+        assert_eq!(
+            with_gamepad_defaults("gamepad_driver = vigembus\ngamepad = ds5\n"),
+            "gamepad_driver = vigembus\ngamepad = ds5\n"
+        );
+        assert_eq!(
+            with_gamepad_defaults("gamepad = \"\"\n"),
+            "gamepad = x360\ngamepad_driver = all\n"
+        );
+    }
 
     #[test]
     fn moved_package_firewall_records_require_matching_paths() {

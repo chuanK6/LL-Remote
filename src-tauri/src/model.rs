@@ -586,13 +586,41 @@ pub struct SunshineStatus {
     pub apps: Vec<PublishedApp>,
     pub pending_pairings: Vec<PendingPairing>,
     pub config: SunshineSettings,
+    #[serde(default)]
+    pub devices: SunshineDeviceOptions,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SunshineSettings {
     pub output_name: String,
     pub audio_sink: String,
     pub adapter_name: String,
+    pub gamepad_driver: String,
+    pub gamepad: String,
+}
+impl Default for SunshineSettings {
+    fn default() -> Self {
+        Self {
+            output_name: String::new(),
+            audio_sink: String::new(),
+            adapter_name: String::new(),
+            gamepad_driver: "all".into(),
+            gamepad: "x360".into(),
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SunshineDeviceOptions {
+    pub outputs: Vec<SunshineDeviceOption>,
+    pub audio_sinks: Vec<SunshineDeviceOption>,
+    pub adapters: Vec<SunshineDeviceOption>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SunshineDeviceOption {
+    pub value: String,
+    pub label: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,6 +1,6 @@
 # LL远程开发与接手指南
 
-当前正式版 0.1.25，发布与使用见 [README](../README.md)；有效工作区规则见 [AGENTS](../AGENTS.md)，主题资料见[文档索引](README.md)。本指南只维护代码入口、开发步骤和约束。
+当前正式版 0.1.26，发布与使用见 [README](../README.md)；有效工作区规则见 [AGENTS](../AGENTS.md)，主题资料见[文档索引](README.md)。本指南只维护代码入口、开发步骤和约束。
 
 ## 代码地图
 
@@ -74,7 +74,7 @@ Moonlight 管道限制用户、令牌和 PID；窗口和输入操作交给 SDL �
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.25 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.26 --reference . --require-clean-data
 ```
 
 目录版本由 package.json 读取。脚本不自动刷新 ZIP，另行压缩后需解压并校验 CRC／哈希及实际内容。含 Data 的本机目录不能作为干净打包目标。同步 release 时保留整份个人资料，上传包检查空 Data、无根目录 config、私钥和缓存。

@@ -144,7 +144,6 @@ impl Runtime {
         let mut wake_at: Option<tokio::time::Instant> = None;
         let mut retried_probe = false;
         let mut last_demand: Option<tokio::time::Instant> = None;
-        let mut next_return_check = tokio::time::Instant::now();
         loop {
             interval.tick().await;
             if self.exiting.load(Ordering::SeqCst){break;}
@@ -153,9 +152,7 @@ impl Runtime {
             let accepting=preferences.accept_control || self.direct_acceptance.lock().await.is_some();
             let (preflight, privacy_off) = self.display_preflight_state().await;
             if !preflight || privacy_off { retried_probe = false; }
-            if preferences.virtual_display && !self.sunshine.external && !privacy_off
-                && tokio::time::Instant::now() >= next_return_check {
-                next_return_check = tokio::time::Instant::now() + Duration::from_secs(2);
+            if preferences.virtual_display && !self.sunshine.external && !privacy_off {
                 let mut display = self.virtual_display.lock().await;
                 match display.try_return_to_physical(platform::display_powered() == Some(false)).await {
                     Ok(true) => {

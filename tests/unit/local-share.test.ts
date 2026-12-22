@@ -377,6 +377,28 @@ describe('本机协助信息分享', () => {
     expect(writeText).toHaveBeenCalledWith('10.9.0.1')
   })
 
+  it('Sunshine 设置读取设备选项并保存选择，手柄默认使用所有驱动和 Xbox 360', async () => {
+    const snapshot = previewSnapshot()
+    snapshot.sunshine.devices = {
+      outputs: [{ value: '\\\\.\\DISPLAY1', label: '\\\\.\\DISPLAY1' }],
+      audioSinks: [{ value: 'endpoint-id', label: '扬声器' }],
+      adapters: [{ value: 'NVIDIA GPU', label: 'NVIDIA GPU' }],
+    }
+    vi.mocked(bridge.sunshineSettings).mockResolvedValue(snapshot)
+    const { page } = await render('/app/sunshine', snapshot)
+
+    const output = page.get<HTMLSelectElement>('[aria-label="采集显示器"]')
+    expect(output.text()).toContain('DISPLAY1')
+    expect(page.get<HTMLSelectElement>('[aria-label="Sunshine 音频设备"]').text()).toContain('扬声器')
+    expect(page.get<HTMLSelectElement>('[aria-label="Sunshine 显卡适配器"]').text()).toContain('NVIDIA GPU')
+    expect(page.get<HTMLSelectElement>('[aria-label="Sunshine 手柄驱动"]').element.value).toBe('all')
+    expect(page.get<HTMLSelectElement>('[aria-label="Sunshine 手柄类型"]').element.value).toBe('x360')
+
+    await output.setValue('\\\\.\\DISPLAY1')
+    await flushPromises()
+    expect(bridge.sunshineSettings).toHaveBeenCalledWith(expect.objectContaining({ outputName: '\\\\.\\DISPLAY1' }), false)
+  })
+
   it('密码中的空格和符号原样保留，缺少任一分享字段时不生成完整分享文本', () => {
     expect(formatLocalShare({ accessCode: '12345678', connectionPassword: '  exact $()" password  ', vpnAddress: '10.9.0.1' })).toContain('连接密码：  exact $()" password  \n')
     expect(formatLocalShare({ accessCode: '12345678', connectionPassword: '', vpnAddress: '10.9.0.1' })).toBeNull()

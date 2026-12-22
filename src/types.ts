@@ -50,11 +50,18 @@ export interface HistoryEntry {
   method: string; result: string; errorCode: string | null
 }
 export interface ComponentStatus { name: string; available: boolean; running: boolean; ready: boolean; owned: boolean; version: string; detail: string }
-export interface SunshineSettings { outputName: string; audioSink: string; adapterName: string }
+export interface SunshineSettings {
+  outputName: string; audioSink: string; adapterName: string
+  gamepadDriver: string; gamepad: string
+}
+export interface SunshineDeviceOption { value: string; label: string }
+export interface SunshineDeviceOptions {
+  outputs: SunshineDeviceOption[]; audioSinks: SunshineDeviceOption[]; adapters: SunshineDeviceOption[]
+}
 export interface SunshineStatus {
   running: boolean; ready: boolean; accountInitialized: boolean; accountUsername: string | null; credentialValid: boolean
   external: boolean; port: number; locale: string; apps: PublishedApp[]
-  pendingPairings: { id: string; name: string }[]; config: SunshineSettings
+  pendingPairings: { id: string; name: string }[]; config: SunshineSettings; devices: SunshineDeviceOptions
 }
 export interface Metrics {
   fps: number | null; bitrateMbps: number | null; networkMs: number | null
@@ -123,4 +130,4 @@ export const defaultPreferences = (): Preferences => ({ preventSleep: true, keep
 export const emptyMetrics = (): Metrics => ({ fps: null, bitrateMbps: null, networkMs: null, decodeMs: null, renderMs: null, droppedPercent: null, updatedAt: null })
 export const defaultAnnotation = (): AnnotationState => ({ available: false, toolbarOpen: false, tool: 'pan', color: '#ff4d4f', width: 4, zoom: 1, strokes: 0, message: null })
 export const emptySession = (): SessionSnapshot => ({ id: null, deviceId: null, deviceName: null, stage: 'idle', attempt: 0, app: null, pin: null, error: null, preferences: null, startedAt: null, metrics: emptyMetrics(), extensionAvailable: false, localAcceptancePaused: false, viewing: false, annotation: defaultAnnotation(), hostIdentityPrompt: null })
-export const emptySnapshot = (): AppSnapshot => ({ version: pkg.version, portable: false, dataDirectory: '', preferences: defaultPreferences(), account: { username: null, authenticated: false, quotaMinutes: null, quotaState: 'unknown', updatedAt: null, localCode: null, localName: null, localVpnAddress: null, serverRunning: false, protocolSupported: false }, devices: [], history: [], sunshine: { running: false, ready: false, accountInitialized: false, accountUsername: null, credentialValid: false, external: false, port: 47990, locale: 'zh', apps: [], pendingPairings: [], config: { outputName: '', audioSink: '', adapterName: '' } }, session: emptySession(), components: [], powerStatus: '正在检查', storageWarning: null })
+export const emptySnapshot = (): AppSnapshot => ({ version: pkg.version, portable: false, dataDirectory: '', preferences: defaultPreferences(), account: { username: null, authenticated: false, quotaMinutes: null, quotaState: 'unknown', updatedAt: null, localCode: null, localName: null, localVpnAddress: null, serverRunning: false, protocolSupported: false }, devices: [], history: [], sunshine: { running: false, ready: false, accountInitialized: false, accountUsername: null, credentialValid: false, external: false, port: 47990, locale: 'zh', apps: [], pendingPairings: [], config: { outputName: '', audioSink: '', adapterName: '', gamepadDriver: 'all', gamepad: 'x360' }, devices: { outputs: [], audioSinks: [], adapters: [] } }, session: emptySession(), components: [], powerStatus: '正在检查', storageWarning: null })

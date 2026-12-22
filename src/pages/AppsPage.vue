@@ -13,6 +13,7 @@ import { ExternalLink, RefreshCw } from 'lucide-vue-next'
 import SaveStatus from '../components/SaveStatus.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
+import type { SunshineDeviceOption } from '../types'
 const app = useAppStore()
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +31,7 @@ const nextServiceAction = ref<'restart' | 'stop'>()
 const controlling = ref(false)
 const serviceAction = computed(() => nextServiceAction.value === 'restart' ? '重启' : '停止')
 const validation = ref('')
+const hasSunshineDevice = (options: SunshineDeviceOption[], value: string) => options.some(option => option.value === value)
 let streamSource = JSON.stringify(stream.value)
 let sunshineSource = JSON.stringify(sunshine.value)
 let streamTarget = app.selectedDeviceId
@@ -230,17 +232,52 @@ onBeforeUnmount(() => { pin.value = '' })
     </section>
     <section class="page-section capture-section">
       <div class="panel-header-row"><h2>采集与音频</h2><SaveStatus /></div>
-      <SettingRow label="采集显示器" detail="留空使用默认显示器，复杂配置请进入高级设置。">
-        <input v-model.lazy="sunshine.outputName" :disabled="!native" @change="saveSunshine" @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()"
-          class="text-input" aria-label="采集显示器" placeholder="默认显示器" />
+      <SettingRow label="采集显示器" detail="自动读取 Windows 可用显示器，留空由 Sunshine 自动选择。">
+        <select v-model="sunshine.outputName" :disabled="!native || app.loading" @change="saveSunshine" aria-label="采集显示器">
+          <option value="">自动选择</option>
+          <option v-if="sunshine.outputName && !hasSunshineDevice(app.snapshot.sunshine.devices.outputs, sunshine.outputName)" :value="sunshine.outputName">
+            {{ sunshine.outputName }}（当前配置）
+          </option>
+          <option v-for="device in app.snapshot.sunshine.devices.outputs" :key="device.value" :value="device.value">{{ device.label }}</option>
+        </select>
       </SettingRow>
-      <SettingRow label="音频设备">
-        <input v-model.lazy="sunshine.audioSink" :disabled="!native" @change="saveSunshine" @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()"
-          class="text-input" aria-label="Sunshine 音频设备" placeholder="系统默认设备" />
+      <SettingRow label="音频设备" detail="自动读取 Windows 活动的播放设备，留空由 Sunshine 自动选择。">
+        <select v-model="sunshine.audioSink" :disabled="!native || app.loading" @change="saveSunshine" aria-label="Sunshine 音频设备">
+          <option value="">自动选择</option>
+          <option v-if="sunshine.audioSink && !hasSunshineDevice(app.snapshot.sunshine.devices.audioSinks, sunshine.audioSink)" :value="sunshine.audioSink">
+            {{ sunshine.audioSink }}（当前配置）
+          </option>
+          <option v-for="device in app.snapshot.sunshine.devices.audioSinks" :key="device.value" :value="device.value">{{ device.label }}</option>
+        </select>
       </SettingRow>
-      <SettingRow label="显卡适配器">
-        <input v-model.lazy="sunshine.adapterName" :disabled="!native" @change="saveSunshine" @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()"
-          class="text-input" aria-label="显卡适配器" placeholder="自动选择" />
+      <SettingRow label="显卡适配器" detail="自动读取 Windows 显卡，留空由 Sunshine 自动选择。">
+        <select v-model="sunshine.adapterName" :disabled="!native || app.loading" @change="saveSunshine" aria-label="Sunshine 显卡适配器">
+          <option value="">自动选择</option>
+          <option v-if="sunshine.adapterName && !hasSunshineDevice(app.snapshot.sunshine.devices.adapters, sunshine.adapterName)" :value="sunshine.adapterName">
+            {{ sunshine.adapterName }}（当前配置）
+          </option>
+          <option v-for="device in app.snapshot.sunshine.devices.adapters" :key="device.value" :value="device.value">{{ device.label }}</option>
+        </select>
+      </SettingRow>
+      <SettingRow label="手柄驱动">
+        <select v-model="sunshine.gamepadDriver" :disabled="!native || app.loading" @change="saveSunshine" aria-label="Sunshine 手柄驱动">
+          <option value="all">所有可用驱动程序</option>
+          <option value="virtualhid">Virtual HID Driver</option>
+          <option value="vigembus">ViGEmBus</option>
+          <option value="none">禁用手柄</option>
+        </select>
+      </SettingRow>
+      <SettingRow label="手柄类型">
+        <select v-model="sunshine.gamepad" :disabled="!native || app.loading" @change="saveSunshine" aria-label="Sunshine 手柄类型">
+          <option value="auto">自动选择</option>
+          <option value="x360">Xbox 360</option>
+          <option value="xone">Xbox One</option>
+          <option value="xseries">Xbox Series</option>
+          <option value="generic">通用 HID</option>
+          <option value="ds4">PS4</option>
+          <option value="ds5">PS5</option>
+          <option value="switch">Nintendo Switch Pro</option>
+        </select>
       </SettingRow>
       <p class="setting-detail restart-note">采集配置修改后可能需要重启服务，重启会影响正在接受的控制。</p>
     </section>

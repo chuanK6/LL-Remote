@@ -1,0 +1,13 @@
+{
+  "version": "0.1.26",
+  "description": "Trial record for 0.1.26. Release facts are recorded in 0.1.26.json and the publication receipt.",
+  "records": {
+    "user-confirmed-independent-package-test": {
+      "date": "2026-12-22",
+      "package": "release/LLRemote-Portable-x64-0.1.25-v1.zip",
+      "result": "User confirmed the test succeeded.",
+      "scope": "Independent portable package containing physical/virtual display switching and Sunshine settings changes.",
+      "limits": "No per-device hardware matrix or two-machine log was supplied."
+    }
+  }
+}

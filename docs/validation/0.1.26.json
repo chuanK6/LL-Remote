@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-22",
+  "version": "0.1.26",
+  "tag": "v0.1.26",
+  "scope": "Automatic physical and virtual display switching. Sunshine device enumeration for display, audio, and GPU settings. Gamepad backend and type selectors.",
+  "releaseChecks": {
+    "candidateBuild": "0.1.26 locked Tauri release rebuilt from the tested source",
+    "productVersion": "0.1.26",
+    "rustPassed": 130,
+    "rustIgnored": 8,
+    "unitPassed": 72,
+    "typeCheck": "passed",
+    "frontendBuild": "passed",
+    "bundleVerifier": {
+      "checkedNativeBinaries": 142,
+      "resourceFilesCompared": 1604,
+      "bundledWebView2Binaries": 0,
+      "missingDependencies": 0,
+      "distributionDataEmpty": true,
+      "distributionRootConfig": false
+    },
+    "userAcceptance": "User confirmed that the independent test package worked."
+  },
+  "limits": "Administrator service, Windows 10, 4060 Ti, multi-monitor hot-plug, and long disconnect recovery were not separately verified. Eight ignored Rust tests were not run.",
+  "sha256": {
+    "LLRemote.exe": "28b25e58321114e182ef790f0b7fac0b4ff0c17b658c797334d15db9452e32b9",
+    "engines/Moonlight/Moonlight.exe": "d665564a000d480c07f94068ba2b93668d88e92876b0349daeb39cd178bcaf6f",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc",
+    "LLRemote-Portable-x64-0.1.26.zip": "5ab12cf62695e8f94884b07380fc97829d683ef436040edebd7d32969fcb270f"
+  },
+  "archive": "LLRemote-Portable-x64-0.1.26.zip",
+  "archiveBytes": 181498671,
+  "checkedNativeBinaries": 142,
+  "resourceFilesCompared": 1604,
+  "bundledWebView2Binaries": 0,
+  "webview2Delivery": "system-evergreen",
+  "nestedQtPluginsChecked": true,
+  "pinnedComponentHashesMatch": true,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false
+}
