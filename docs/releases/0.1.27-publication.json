@@ -1,0 +1,101 @@
+{
+  "version": "0.1.27",
+  "tag": "v0.1.27",
+  "published": true,
+  "releaseId": 496141319,
+  "releaseUrl": "https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.27",
+  "sourceCommit": "40663d34d1f4577c088b13d8cbc5952797ea5a2f",
+  "assets": [
+    {
+      "id": 934643789,
+      "name": "LLRemote-Portable-x64-0.1.27.zip",
+      "label": "",
+      "bytes": 122949623,
+      "sha256": "b1f8bc9c37b99d0760660666e9d648a4cc8ecf0e281ea7d1ae7bc5b13c8dfa32",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Portable-x64-0.1.27.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 206,
+      "anonymousCompleteFileHashVerified": true,
+      "anonymousRangeRequests": 5,
+      "archiveCrcVerified": true
+    },
+    {
+      "id": 934649330,
+      "name": "LLRemote-Portable-x64-0.1.27.zip.sha256.txt",
+      "label": "",
+      "bytes": 100,
+      "sha256": "39e893445d7c9e2042668409712cf26fec94cee69e5c6a594d0e6af4f52677fa",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Portable-x64-0.1.27.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true,
+      "anonymousRangeRequests": 0,
+      "archiveCrcVerified": false
+    },
+    {
+      "id": 934652629,
+      "name": "LLRemote-Sources-0.1.27.zip",
+      "label": "",
+      "bytes": 53970520,
+      "sha256": "5795a79763648820c1d6003f3bfe83148bcc70512e8cf67870fb2f3300235b52",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Sources-0.1.27.zip",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true,
+      "anonymousRangeRequests": 0,
+      "archiveCrcVerified": true
+    },
+    {
+      "id": 934656795,
+      "name": "LLRemote-Sources-0.1.27.zip.sha256.txt",
+      "label": "",
+      "bytes": 94,
+      "sha256": "7bc0825e22cc05eb50aa2e9da827e6e3aa843c186684bbee2b858ac2257851c8",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Sources-0.1.27.zip.sha256.txt",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true,
+      "anonymousRangeRequests": 0,
+      "archiveCrcVerified": false
+    },
+    {
+      "id": 934660204,
+      "name": "LLRemote-0.1.27-release-notes.md",
+      "label": "",
+      "bytes": 7916,
+      "sha256": "34b4ce9d51831d07e564c9c4da9fcfa8b33793c025ac9e0e6d176e78085199e8",
+      "url": "https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-0.1.27-release-notes.md",
+      "githubDigestVerified": true,
+      "anonymousDownloadHttpStatus": 200,
+      "anonymousCompleteFileHashVerified": true,
+      "anonymousRangeRequests": 0,
+      "archiveCrcVerified": false
+    }
+  ],
+  "publishedAt": "2026-12-24T13:24:03Z",
+  "latestStableRelease": true,
+  "releaseBodyUpdated": true,
+  "releaseBodySha256": "34b4ce9d51831d07e564c9c4da9fcfa8b33793c025ac9e0e6d176e78085199e8",
+  "anonymousDownloadsVerified": true,
+  "anonymousCompleteFileHashesVerified": true,
+  "oldPublicReleasesUnchanged": true,
+  "oldPublicReleaseCount": 15,
+  "archiveCrcAndHashesMatch": true,
+  "distributionDataEmpty": true,
+  "distributionRootConfig": false,
+  "packaging": {
+    "layoutVersion": 2,
+    "runtimeLicenses": "licenses",
+    "separateMatchingSources": true,
+    "repositoryDocsBundled": false
+  },
+  "temporaryPackagingDirectoryRemoved": true,
+  "dedicatedUploadMaterialsRemoved": true,
+  "subsequentUserLocalCleanup": {
+    "userConfirmedDeletion": true,
+    "userInstruction": "?????????",
+    "restorationPerformed": false,
+    "publicReleaseAssetsUnaffected": true,
+    "scope": "User removed the old local v16 directory and optional local source/checksum/notes attachments after the verified upgrade. Current 0.1.27 runtime directory and portable ZIP remain."
+  }
+}

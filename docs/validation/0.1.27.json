@@ -98,6 +98,13 @@
     "copiedProgramFiles": 1635,
     "preservedLocalFiles": 469,
     "preservedHashesUnchanged": true,
-    "temporaryPackagingDirectoryRemoved": true
+    "temporaryPackagingDirectoryRemoved": true,
+    "subsequentUserCleanup": {
+      "oldDirectoryVerifiedBeforeUserDeletion": true,
+      "userConfirmedDeletion": true,
+      "userRequestedNoRestoration": true,
+      "restorationPerformed": false,
+      "newDataPreservedAtUpgrade": true
+    }
   }
 }
