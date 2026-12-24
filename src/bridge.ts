@@ -24,6 +24,7 @@ export const bridge = {
   acceptControl: (enabled: boolean, password: string, webPassword = '') => call<AppSnapshot>('set_accept_control', { enabled, password, webPassword }),
   retryAnnotationHost: () => call<AppSnapshot>('retry_annotation_host'),
   setVirtualDisplay: (options: VirtualDisplayOptions) => call<AppSnapshot>('set_virtual_display', { options }),
+  restoreRetainedDisplay: () => call<AppSnapshot>('restore_retained_display'),
   localServerPasswords: () => call<{ connectionPassword: string; webPassword: string }>('get_local_server_passwords'),
   sunshinePair: (pin: string, name: string, pairingId: string) => call<AppSnapshot>('confirm_sunshine_pin', { pin, name, pairingId }),
   sunshineSettings: (settings: SunshineSettings, restart: boolean) => call<AppSnapshot>('save_sunshine_settings', { settings, restart }),

@@ -34,6 +34,7 @@ try {
     $taskIp = [Net.IPAddress]::Parse($LocalAddress).ToString()
     $taskInterfaces = @(Get-NetIPAddress -AddressState Preferred | Where-Object IPAddress -eq $taskIp)
     if ($taskInterfaces.Count -ne 1) { throw 'address-not-bound' }
+    $taskInterfaceGuid = Get-AnnotationInterfaceGuid $taskInterfaces[0]
     $taskProfiles = @(Get-NetConnectionProfile -InterfaceIndex $taskInterfaces[0].InterfaceIndex -ErrorAction SilentlyContinue | ForEach-Object { if ($_.NetworkCategory -eq 'DomainAuthenticated') { 'Domain' } else { [string]$_.NetworkCategory } })
     if (-not $taskProfiles.Count) { $taskProfiles = @('Public') }
     $taskPhase = 'policy'
@@ -64,27 +65,52 @@ try {
         if (-not (Test-AnnotationPromptBlock $taskBlock $taskApplication $taskFilter $taskAddress $taskInterface $taskService $taskProgram)) { throw 'explicit-port-block' }
         $taskChanges += [pscustomobject]@{name=$taskBlock.Name;originalPorts=@($taskFilter.LocalPort);changedPorts=@(Get-AnnotationOtherPorts $Port)}
     }
-    $taskExisting = Get-AnnotationRule $taskName
-    if ($taskExisting -and ($taskExisting.Group -ne $taskGroup -or ($taskExisting | Get-NetFirewallApplicationFilter).Program -ne $taskProgram)) { throw 'owned-rule-conflict' }
+    $taskAlias = $taskInterfaces[0].InterfaceAlias
+    $taskId = Get-AnnotationRuleId $taskName $taskProgram
+    $taskState = [ordered]@{schema=1;program=$taskProgram;ruleName=$taskId;port=$Port;address=$taskIp;interfaceAlias=$taskAlias;interfaceGuid=$taskInterfaceGuid;blocks=$taskChanges}
+    $taskPhase = 'migration'
+    $taskOrphans = @()
+    foreach ($taskCandidate in @($taskId,$taskName)) {
+        $taskExisting = Get-AnnotationRule $taskCandidate
+        if (-not $taskExisting) { continue }
+        $taskPrevious = ($taskExisting | Get-NetFirewallApplicationFilter).Program
+        if ($taskCandidate -eq $taskId -and $taskPrevious -ne $taskProgram) { Stop-AnnotationConflict 'owned-rule-conflict' $taskPrevious }
+        $taskOrphan = [ordered]@{schema=1;program=$taskPrevious;ruleName=$taskCandidate;port=$Port;address=$taskIp;interfaceAlias=$taskAlias;blocks=@();orphan=$true}
+        try {
+            Assert-AnnotationLease $taskExisting $taskOrphan $taskProgram $taskCandidate $taskGroup
+            $taskOrphans += $taskOrphan
+        } catch {
+            # A different executable's legacy entry cannot authorize this one.
+            # Leave it untouched when its scope, provenance or owner is uncertain.
+            # Applicable inbound blocks were checked independently above.
+            if ($taskCandidate -ne $taskName -or $taskPrevious -eq $taskProgram -or
+                $taskPrevious -notmatch '^[A-Za-z]:\\.+\.exe$' -or
+                $_.Exception.Message -notin @('owned-rule-conflict','owner-running','owner-unverified')) { throw }
+        }
+    }
     if ($Action -eq 'plan') {
-        @{ok=$true;dryRun=$true;annotationPort=$Port;profiles=$taskProfiles;promptBlockExceptions=$taskChanges.Count;otherPortsRemainBlocked=$true} | ConvertTo-Json -Compress
+        @{ok=$true;dryRun=$true;annotationPort=$Port;profiles=$taskProfiles;promptBlockExceptions=$taskChanges.Count;otherPortsRemainBlocked=$true;replaceRule=[bool]$taskOrphans.Count} | ConvertTo-Json -Compress
         exit 0
     }
-    $taskState = [ordered]@{schema=1;program=$taskProgram;ruleName=$taskName;port=$Port;address=$taskIp;blocks=$taskChanges}
+    foreach ($taskOrphan in $taskOrphans) {
+        Write-AnnotationState $taskJournalPath $taskOrphan
+        Restore-AnnotationState $taskStatePath $taskJournalPath $taskProgram $taskName $taskGroup | Out-Null
+    }
+    $taskPhase = 'create-rule'
     Write-AnnotationState $taskJournalPath $taskState
     try {
         $taskPhase = 'port-exception'
         foreach ($taskChange in $taskChanges) {
             $taskRule = Get-AnnotationRule $taskChange.name
-            if (-not $taskRule -or -not (Test-AnnotationSameSet ($taskRule | Get-NetFirewallPortFilter).LocalPort $taskChange.originalPorts)) { throw 'state-conflict' }
+            if (-not $taskRule -or -not (Test-AnnotationPromptBlock $taskRule ($taskRule | Get-NetFirewallApplicationFilter) ($taskRule | Get-NetFirewallPortFilter) ($taskRule | Get-NetFirewallAddressFilter) ($taskRule | Get-NetFirewallInterfaceFilter) ($taskRule | Get-NetFirewallServiceFilter) $taskProgram)) { throw 'state-conflict' }
             Set-NetFirewallRule -InputObject $taskRule -LocalPort @($taskChange.changedPorts) | Out-Null
         }
         $taskPhase = 'create-rule'
-        New-NetFirewallRule -PolicyStore PersistentStore -Name $taskName -DisplayName $taskName -Group $taskGroup -Program $taskProgram -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -LocalAddress $taskIp -InterfaceAlias $taskInterfaces[0].InterfaceAlias -RemoteAddress Any -Profile Any -Enabled True -EdgeTraversalPolicy Block | Out-Null
+        New-NetFirewallRule -PolicyStore PersistentStore -Name $taskId -DisplayName $taskId -Group $taskGroup -Program $taskProgram -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -LocalAddress $taskIp -InterfaceAlias $taskAlias -RemoteAddress Any -Profile Any -Enabled True -EdgeTraversalPolicy Block | Out-Null
         $taskPhase = 'verify-rule'
-        $taskActive = Get-AnnotationRule $taskName ActiveStore | Where-Object { $_.Group -eq $taskGroup -and $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' -and $_.Direction -eq 'Inbound' }
-        if (-not $taskActive -or ($taskActive | Get-NetFirewallApplicationFilter).Program -ne $taskProgram -or ($taskActive | Get-NetFirewallPortFilter).LocalPort -ne [string]$Port) { throw 'rules-ineffective' }
-        if (-not (Test-AnnotationSameSet ($taskActive | Get-NetFirewallAddressFilter).LocalAddress @($taskIp)) -or -not (Test-AnnotationSameSet ($taskActive | Get-NetFirewallInterfaceFilter).InterfaceAlias @($taskInterfaces[0].InterfaceAlias))) { throw 'rules-ineffective' }
+        $taskActive = Get-AnnotationRule $taskId ActiveStore
+        if (-not $taskActive) { throw 'rules-ineffective' }
+        Assert-AnnotationLease $taskActive $taskState $taskProgram $taskId $taskGroup
         Write-AnnotationState $taskStatePath $taskState
         Remove-Item -LiteralPath $taskJournalPath -Force
     } catch {
@@ -92,14 +118,14 @@ try {
         try { Restore-AnnotationState $taskStatePath $taskJournalPath $taskProgram $taskName $taskGroup | Out-Null } catch {}
         throw $taskFailure
     }
-    @{ok=$true;promptBlockExceptions=$taskChanges.Count} | ConvertTo-Json -Compress
+    @{ok=$true;promptBlockExceptions=$taskChanges.Count;replacedRule=[bool]$taskOrphans.Count} | ConvertTo-Json -Compress
 } catch {
     $taskCode = $_.Exception.Message
-    if ($taskCode -notin @('program-invalid','owned-rule-conflict','address-not-bound','rules-ineffective','policy-inbound-disabled','policy-local-rules-disabled','explicit-port-block','state-invalid','state-conflict')) { $taskCode='firewall-operation-failed' }
+    if ($taskCode -notin @('program-invalid','owned-rule-conflict','owner-running','owner-unverified','address-not-bound','rules-ineffective','policy-inbound-disabled','policy-local-rules-disabled','explicit-port-block','state-invalid','state-conflict')) { $taskCode='firewall-operation-failed' }
     $taskDetail = $_.Exception
     while ($taskDetail.InnerException) { $taskDetail = $taskDetail.InnerException }
     $taskNativeError = if ($taskDetail.PSObject.Properties['NativeErrorCode']) { [int]$taskDetail.NativeErrorCode } else { $null }
     if ($taskCode -eq 'firewall-operation-failed' -and ($_.CategoryInfo.Category -eq 'PermissionDenied' -or $taskDetail.HResult -eq -2147024891 -or $taskNativeError -eq 5)) { $taskCode='access-denied' }
-    @{ok=$false;code=$taskCode;phase=$taskPhase;hresult=[long]$taskDetail.HResult;nativeErrorCode=$taskNativeError} | ConvertTo-Json -Compress
+    @{ok=$false;code=$taskCode;phase=$taskPhase;hresult=[long]$taskDetail.HResult;nativeErrorCode=$taskNativeError;conflictProgram=$taskDetail.Data['conflictProgram'];interfaceUnresolved=[bool]$taskDetail.Data['interfaceUnresolved']} | ConvertTo-Json -Compress
     exit 1
 }

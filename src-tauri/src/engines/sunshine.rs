@@ -22,6 +22,8 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+mod encoder;
+
 pub fn config_value(path: &Path, key: &str) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     text.lines()
@@ -191,11 +193,18 @@ struct IncomingLog {
     pending: usize,
     pending_at: Option<std::time::Instant>,
     control: IncomingControl,
+    display_switch: encoder::DisplaySwitchLog,
 }
 
 impl IncomingLog {
+    fn display_encoder_failure(&self) -> Option<(u32, u32)> {
+        if self.control.count != 1 { return None; }
+        self.display_switch.failed_vendors()
+    }
+
     fn read_events(&mut self, bytes: &[u8]) {
         for line in String::from_utf8_lossy(bytes).lines() {
+            self.display_switch.observe(line);
             let Some((time, event)) = line.split_once("]: Info: ") else {
                 continue;
             };
@@ -255,6 +264,7 @@ pub struct SunshineAdapter {
     incoming_log: Mutex<IncomingLog>,
     stream_output: StdMutex<Option<String>>,
     adaptive_display: AtomicBool,
+    compatibility_encoder: AtomicBool,
 }
 impl SunshineAdapter {
     pub fn new(paths: EnginePaths, data_root: PathBuf, reuse_existing: bool) -> Result<Self> {
@@ -305,6 +315,7 @@ impl SunshineAdapter {
             incoming_log: Mutex::default(),
             stream_output: StdMutex::new(None),
             adaptive_display: AtomicBool::new(false),
+            compatibility_encoder: AtomicBool::new(false),
         })
     }
     fn ensure_managed_config(&self) -> Result<()> {
@@ -563,6 +574,15 @@ impl SunshineAdapter {
         }
         false
     }
+    pub(crate) async fn running_adaptive_capture(&self) -> Result<bool> {
+        if self.external { return Ok(false); }
+        #[cfg(windows)]
+        if let Some(service) = self.capture_service.lock().await.as_ref() {
+            return Ok(service.adaptive_display && service.running()?);
+        }
+        // Account setup can launch a temporary child without a capture service.
+        Ok(false)
+    }
     pub async fn start(&self) -> Result<bool> {
         self.start_for(true).await
     }
@@ -579,20 +599,39 @@ impl SunshineAdapter {
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         } else if started {
             self.ensure_managed_config()?;
+            self.compatibility_encoder.store(false, Ordering::SeqCst);
             #[cfg(windows)]
             if streaming {
-                let launch = crate::capture_service::Launch::new(
+                let mut launch = crate::capture_service::Launch::new(
                     self.paths.root.clone(),
                     self.config_path.clone(),
                     self.stream_output.lock().ok().and_then(|value| value.clone()),
                     self.adaptive_display.load(Ordering::SeqCst),
                 );
+                if launch.adaptive_display {
+                    let config = self.config_path.clone();
+                    let data_root = self.data_root.clone();
+                    launch.software_encoder = tokio::task::spawn_blocking(move || {
+                        encoder::prefer_software(&config, &data_root, platform::hardware_gpu_vendors)
+                    }).await.unwrap_or(false);
+                    tracing::info!(software = launch.software_encoder, "Virtual display encoder preference");
+                }
+                let software_encoder = launch.software_encoder;
+                // The default managed service can accept an in-place LL
+                // display toggle. Pin the default at launch, without opting
+                // into a software encoder or overriding custom display policy.
+                if !launch.adaptive_display && config_value(&self.config_path, "dd_configuration_option")
+                    .is_none_or(|value| value.is_empty() || value.eq_ignore_ascii_case("disabled"))
+                {
+                    launch.adaptive_display = true;
+                }
                 let mut service = self.capture_service.lock().await;
                 // Drop any stopped registration before replacing its controller.
                 *service = None;
                 *service = Some(tokio::task::spawn_blocking(move || {
                     crate::capture_service::CaptureService::start(launch)
                 }).await.map_err(|_| AppError::new(ErrorCode::SystemFailed, "安全桌面采集服务未能启动。"))??);
+                self.compatibility_encoder.store(software_encoder, Ordering::SeqCst);
             }
             #[cfg(windows)]
             let use_child = !streaming;
@@ -649,6 +688,11 @@ impl SunshineAdapter {
                 reachable(web_port).await
             };
             if ready {
+                if started && streaming && self.compatibility_encoder.load(Ordering::SeqCst) {
+                    // No persistent Sunshine setting. A further retry must
+                    // be earned by a new cross-vendor virtual switch.
+                    encoder::clear_retry(&self.data_root);
+                }
                 return Ok(started);
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -665,6 +709,39 @@ impl SunshineAdapter {
 
     pub async fn incoming_control(&self) -> IncomingControl {
         self.incoming_log.lock().await.control.clone()
+    }
+
+    pub(crate) async fn display_encoder_failure(&self) -> Option<(u32, u32)> {
+        self.incoming_log.lock().await.display_encoder_failure()
+    }
+
+    fn record_virtual_switch(&self, vendors: Option<(u32,u32)>, failed: Option<(u32,u32)>) {
+        if self.external || !self.adaptive_display.load(Ordering::SeqCst) { return; }
+        encoder::record_switch(&self.config_path, &self.data_root, vendors, failed,
+            self.compatibility_encoder.load(Ordering::SeqCst));
+    }
+
+    // Keep the handoff to the log poller atomic. An automatic switch can
+    // precede CLIENT CONNECTED and must not extend a retry on preflight alone.
+    pub(crate) async fn activate_virtual_output(&self, output: String, vendors: Option<(u32, u32)>) -> Result<Option<(u32, u32)>> {
+        let log = self.incoming_log.lock().await;
+        self.set_stream_output(Some(output))?;
+        if log.control.count != 1 { return Ok(None); }
+        let failed = log.display_encoder_failure();
+        self.record_virtual_switch(vendors, failed);
+        Ok(failed)
+    }
+
+    fn read_stream_events(&self, log: &mut IncomingLog, bytes: &[u8]) {
+        let before = log.display_encoder_failure();
+        log.read_events(bytes);
+        // Encoder initialization may fail after the switch acknowledgement.
+        // Record the transition once, only while LL owns the virtual output.
+        if let Some(failed) = log.display_encoder_failure() {
+            if before != Some(failed) && self.stream_output.lock().is_ok_and(|output| output.is_some()) {
+                self.record_virtual_switch(None, Some(failed));
+            }
+        }
     }
 
     pub async fn incoming_display_session(&self) -> bool {
@@ -699,7 +776,7 @@ impl SunshineAdapter {
         if file.take(READ_LIMIT).read_to_end(&mut bytes).await.is_ok() {
             if let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') {
                 let started_at = log.control.started_at.clone();
-                log.read_events(&bytes[..=end]);
+                self.read_stream_events(&mut log, &bytes[..=end]);
                 log.offset += (end + 1) as u64;
                 if log.control.count > 0 && log.control.started_at != started_at {
                     log.control.device_name = self.incoming_device_name(vault).await;
@@ -738,7 +815,13 @@ impl SunshineAdapter {
     }
 
     fn startup_error(&self) -> String {
-        let log = fs::read(self.log_path())
+        let log = fs::File::open(self.log_path())
+            .and_then(|file| {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                file.take(256 * 1024).read_to_end(&mut bytes)?;
+                Ok(bytes)
+            })
             .map(|bytes| String::from_utf8_lossy(&bytes).to_lowercase())
             .unwrap_or_default();
         if log.contains("couldn't bind") || log.contains("address already in use") {
@@ -944,6 +1027,7 @@ impl SunshineAdapter {
         let mut status = SunshineStatus {
             running,
             external: self.external,
+            compatibility_encoder: running && self.compatibility_encoder.load(Ordering::SeqCst),
             account_initialized: self.initialized(),
             account_username: self.account_username(),
             port: self.port().unwrap_or(47990),

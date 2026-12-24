@@ -20,6 +20,37 @@
 #include <QtGui/qscreen_platform.h>
 
 namespace {
+QString displayInstance(QString path) {
+    if (!path.startsWith(QStringLiteral("\\\\?\\"))) return {};
+    const auto suffix = path.lastIndexOf(QStringLiteral("#{"));
+    if (suffix <= 4) return {};
+    path = path.mid(4, suffix - 4).replace('#', '\\').toUpper();
+    if (!path.startsWith(QStringLiteral("DISPLAY\\")) || path.count('\\') != 2) return {};
+    return path;
+}
+// A cloned monitor can share a QScreen and a GDI name. Require one CCD
+// target and keep checking its device path throughout the privacy lease.
+QString singleDisplayTarget(const QString& output) {
+    if (output.isEmpty()) return {};
+    UINT32 paths = 0, modes = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes) != ERROR_SUCCESS ||
+        !paths || paths > 64 || !modes || modes > 256) return {};
+    std::vector<DISPLAYCONFIG_PATH_INFO> active(paths);
+    std::vector<DISPLAYCONFIG_MODE_INFO> details(modes);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, active.data(), &modes, details.data(), nullptr) != ERROR_SUCCESS ||
+        paths != 1 || !(active[0].flags & DISPLAYCONFIG_PATH_ACTIVE)) return {};
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+    source.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(source),
+                     active[0].sourceInfo.adapterId, active[0].sourceInfo.id};
+    DISPLAYCONFIG_TARGET_DEVICE_NAME target{};
+    target.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof(target),
+                     active[0].targetInfo.adapterId, active[0].targetInfo.id};
+    if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS ||
+        QString::fromWCharArray(source.viewGdiDeviceName).compare(output, Qt::CaseInsensitive) != 0 ||
+        DisplayConfigGetDeviceInfo(&target.header) != ERROR_SUCCESS) return {};
+    return displayInstance(QString::fromWCharArray(target.monitorDevicePath));
+}
+
 bool windowsVirtualDigitizer(POINTER_DEVICE_TYPE type, const QString& product, const QString& rawName) {
     // Both APIs must name the same instance in their respective namespaces.
     if (!product.startsWith(QStringLiteral("\\??\\")) || !rawName.startsWith(QStringLiteral("\\\\?\\")))
@@ -244,6 +275,8 @@ struct PrivacyScreen::State {
     std::vector<std::unique_ptr<Cover>> covers;
     QList<QPointer<QScreen>> screens;
     bool active = false;
+    bool switching = false;
+    QString virtualOutput, virtualTarget;
 #endif
 };
 
@@ -252,6 +285,13 @@ PrivacyScreen::~PrivacyScreen() { stop(); }
 
 QString PrivacyScreen::apply(const QString& mode, int wallpaper) {
 #ifdef Q_OS_WIN32
+    if (mode == "virtual" && state->active && !state->covers.empty()) {
+        // Keep existing wallpaper covers and the emergency shortcut alive
+        // while the new output is being prepared.
+        if (auto reason = check(); !reason.isEmpty()) return reason;
+        state->switching = true;
+        return {};
+    }
     if (!stop()) return QStringLiteral("restore");
     if (mode == "disabled") return {};
     const auto screens = QGuiApplication::screens();
@@ -267,7 +307,9 @@ QString PrivacyScreen::apply(const QString& mode, int wallpaper) {
             if (!cover->excluded(true)) { stop(); return QStringLiteral("capture"); }
             state->covers.push_back(std::move(cover));
         }
-    } else if (!state->power.prepare(screens)) {
+    } else if (mode == "virtual") {
+        state->switching = true;
+    } else if (mode != "off" || !state->power.prepare(screens)) {
         stop();
         return QStringLiteral("power");
     }
@@ -285,11 +327,32 @@ QString PrivacyScreen::apply(const QString& mode, int wallpaper) {
 #endif
 }
 
+bool PrivacyScreen::confirmVirtual(const QString& output, const QString& monitor) {
+#ifdef Q_OS_WIN32
+    if (!state->active || !state->switching || state->input.released()) return false;
+    const auto target = singleDisplayTarget(output);
+    if (target.isEmpty() || target.compare(monitor, Qt::CaseInsensitive) != 0) return false;
+    state->virtualOutput = output;
+    state->virtualTarget = target;
+    state->switching = false;
+    state->covers.clear();
+    state->screens.clear();
+    return true;
+#else
+    Q_UNUSED(output);
+    Q_UNUSED(monitor);
+    return false;
+#endif
+}
+
 QString PrivacyScreen::check() {
 #ifdef Q_OS_WIN32
     if (!state->active) return {};
     if (state->input.released()) return QStringLiteral("localRelease");
     if (const auto error = digitizerError(); !error.isEmpty()) return error;
+    if (state->switching) return {};
+    if (!state->virtualTarget.isEmpty())
+        return singleDisplayTarget(state->virtualOutput) == state->virtualTarget ? QString() : QStringLiteral("display");
     const auto current = QGuiApplication::screens();
     if (current.size() != state->screens.size()) return QStringLiteral("display");
     for (const auto& screen : state->screens)
@@ -304,6 +367,9 @@ QString PrivacyScreen::check() {
 bool PrivacyScreen::stop() {
 #ifdef Q_OS_WIN32
     state->active = false;
+    state->switching = false;
+    state->virtualOutput.clear();
+    state->virtualTarget.clear();
     state->input.stop();
     state->covers.clear();
     state->screens.clear();

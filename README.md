@@ -2,11 +2,13 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.26 增加实体屏恢复后自动关闭虚拟屏、实体屏无信号时自动启用虚拟屏，并将 Sunshine 的采集显示器、音频设备、显卡适配器和手柄选项改为自动读取与选择。** 虚拟显示器默认关闭，可在被控电脑的「设置 → 电源与屏幕」中开启。[查看发布说明与升级步骤](docs/releases/0.1.26.md)
+**0.1.27 汇总测试版 v1 至 v16 的全部改进：远控关屏与画面恢复、虚拟屏启动和退出恢复、辅助通道规则自动复核，以及下拉菜单和 13 张隐私屏壁纸更新。** 用户已确认测试版功能全部验证通过。虚拟显示器默认关闭，可在被控电脑的「设置 → 电源与屏幕」中开启。[查看发布说明、v1–v16 汇总与升级步骤](docs/releases/0.1.27.md)
+
+**采用新的分包规则。** 程序包移出开发文档和源码归档，许可证与版权声明保留在 `licenses`；匹配的对应源码作为同版本独立附件提供。升级请保留自己的整份 `Data` 和根目录 `config`。[切屏与启动排查](docs/虚拟显示器集成评估.md) · [辅助通道规则](docs/观看模式与标注方案.md) · [原始试用记录](docs/validation/0.1.26-history.json)
 
 **剪贴板与文件传输默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
 
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.26/LLRemote-Portable-x64-0.1.26.zip) · [SHA-256 校验文件](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.26/LLRemote-Portable-x64-0.1.26.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.26)
+[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Portable-x64-0.1.27.zip) · [程序包 SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Portable-x64-0.1.27.zip.sha256.txt) · [下载对应源码](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Sources-0.1.27.zip) · [源码包 SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Sources-0.1.27.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.27)
 
 ![开始协助页面（0.1.22 网页预览）](docs/releases/0.1.22-assist.png)
 
@@ -56,15 +58,15 @@ npm run desktop
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.26 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.27 --reference . --require-clean-data --sources .work/package-current/LLRemote-Sources-0.1.27.zip
 ```
 
-[发布校验](docs/validation/0.1.26.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [试用版验证](docs/validation/0.1.26-history.json)
+[发布校验](docs/validation/0.1.27.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [v1–v16 原始验证](docs/validation/0.1.26-history.json)
 
 ## 项目资料
 
 [文档索引](docs/README.md) · [项目概览](docs/项目总结.md) · [开发与接手指南](docs/AI接手指南.md) · [更新日志](CHANGELOG.md) · [第三方许可证与对应源码](notices/THIRD-PARTY-NOTICES.md)
 
-第三方源码归档及许可证随完整包提供。当前未提供代码签名或自动升级，旧版公开发布及标签保留。
+当前打包规则将第三方许可证保留在运行包的 licenses 目录，对应源码单独生成 LLRemote-Sources-<版本>[-vN].zip。公开分发时应在程序下载处同时提供匹配的源码附件。运行包不含仓库的 docs 和 notices 目录。当前未提供代码签名或自动升级，旧版公开发布及标签保留。
 
 感谢 LINUX DO 社区的技术支持。[访问 LINUX DO 社区](https://linux.do/)

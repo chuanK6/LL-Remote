@@ -60,7 +60,7 @@ while ((offset = executableBytes.indexOf(identifier, offset)) !== -1) {
 }
 if (identifiersReplaced === 0) throw new Error('Cannot isolate the test copy single-instance namespace')
 await writeFile(fixtureExecutable, executableBytes)
-for (const name of ['notices', 'component-tools']) await symlink(join(source, name), join(root, name), 'junction')
+for (const name of ['component-tools']) await symlink(join(source, name), join(root, name), 'junction')
 for (const name of ['Sunshine', 'Jiaoyuelian']) await cp(join(source, 'engines', name), join(root, 'engines', name), { recursive: true })
 // This native Moonlight copy uses its own portable settings, even if the PC has
 // existing registry hosts. The test never writes the user's native settings.

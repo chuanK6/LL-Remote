@@ -7,6 +7,7 @@ import { validateStream } from '../domain'
 import { useAppStore } from '../stores/app'
 import PageHeading from '../components/PageHeading.vue'
 import SettingRow from '../components/SettingRow.vue'
+import SelectValue from '../components/SelectValue'
 import StreamQuality from '../components/StreamQuality.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { ExternalLink, RefreshCw } from 'lucide-vue-next'
@@ -215,6 +216,7 @@ onBeforeUnmount(() => { pin.value = '' })
       <h2>配对确认</h2>
       <SettingRow label="待配对设备">
         <select v-if="app.snapshot.sunshine.pendingPairings.length" v-model="pairingId" aria-label="待配对设备">
+          <SelectValue />
           <option v-for="pairing in app.snapshot.sunshine.pendingPairings" :key="pairing.id" :value="pairing.id">{{ pairing.name || '新设备' }}</option>
         </select>
         <span v-else class="value-text">{{ app.snapshot.sunshine.credentialValid ? '暂无配对请求' : '验证管理账号后读取' }}</span>
@@ -234,6 +236,7 @@ onBeforeUnmount(() => { pin.value = '' })
       <div class="panel-header-row"><h2>采集与音频</h2><SaveStatus /></div>
       <SettingRow label="采集显示器" detail="自动读取 Windows 可用显示器，留空由 Sunshine 自动选择。">
         <select v-model="sunshine.outputName" :disabled="!native || app.loading" @change="saveSunshine" aria-label="采集显示器">
+          <SelectValue />
           <option value="">自动选择</option>
           <option v-if="sunshine.outputName && !hasSunshineDevice(app.snapshot.sunshine.devices.outputs, sunshine.outputName)" :value="sunshine.outputName">
             {{ sunshine.outputName }}（当前配置）
@@ -243,6 +246,7 @@ onBeforeUnmount(() => { pin.value = '' })
       </SettingRow>
       <SettingRow label="音频设备" detail="自动读取 Windows 活动的播放设备，留空由 Sunshine 自动选择。">
         <select v-model="sunshine.audioSink" :disabled="!native || app.loading" @change="saveSunshine" aria-label="Sunshine 音频设备">
+          <SelectValue />
           <option value="">自动选择</option>
           <option v-if="sunshine.audioSink && !hasSunshineDevice(app.snapshot.sunshine.devices.audioSinks, sunshine.audioSink)" :value="sunshine.audioSink">
             {{ sunshine.audioSink }}（当前配置）
@@ -252,6 +256,7 @@ onBeforeUnmount(() => { pin.value = '' })
       </SettingRow>
       <SettingRow label="显卡适配器" detail="自动读取 Windows 显卡，留空由 Sunshine 自动选择。">
         <select v-model="sunshine.adapterName" :disabled="!native || app.loading" @change="saveSunshine" aria-label="Sunshine 显卡适配器">
+          <SelectValue />
           <option value="">自动选择</option>
           <option v-if="sunshine.adapterName && !hasSunshineDevice(app.snapshot.sunshine.devices.adapters, sunshine.adapterName)" :value="sunshine.adapterName">
             {{ sunshine.adapterName }}（当前配置）

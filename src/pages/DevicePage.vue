@@ -9,6 +9,7 @@ import DeviceWallpaper from '../components/DeviceWallpaper.vue'
 import DeviceEditor from '../components/DeviceEditor.vue'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import PageHeading from '../components/PageHeading.vue'
+import SelectValue from '../components/SelectValue'
 const app = useAppStore()
 const route = useRoute()
 const router = useRouter()
@@ -177,7 +178,18 @@ function showHistory() { if (device.value) return router.push({ path: '/history'
       <button class="quick-card add" @click="router.push('/quick-apps/' + device.id)"><Plus :size="18" />添加</button>
     </section>
     <FeedbackMessage v-if="!session && !networkConnected && device.source === 'code' && device.status === 'unknown'" message="这是已保存的连接设备。连接时会检查对方状态。"/>
-    <section v-if="device.source === 'existing' && !device.natId" class="page-section association"><h2>关联皎月连主机</h2><p class="setting-detail">已有配对保留在 Moonlight 中，关联后可以自动准备组网。</p><div class="association-row"><select v-model="association" aria-label="关联主机"><option value="">选择同一台设备</option><option v-for="host in associationCandidates" :key="host.id" :value="host.natId || ''">{{ deviceName(host) }}</option></select><button class="small-button" :disabled="!association" @click="associate">保存关联</button></div></section>
+    <section v-if="device.source === 'existing' && !device.natId" class="page-section association">
+      <h2>关联皎月连主机</h2>
+      <p class="setting-detail">已有配对保留在 Moonlight 中，关联后可以自动准备组网。</p>
+      <div class="association-row">
+        <select v-model="association" aria-label="关联主机">
+          <SelectValue />
+          <option value="">选择同一台设备</option>
+          <option v-for="host in associationCandidates" :key="host.id" :value="host.natId || ''">{{ deviceName(host) }}</option>
+        </select>
+        <button class="small-button" :disabled="!association" @click="associate">保存关联</button>
+      </div>
+    </section>
     <div class="host-info"><Power :size="14" aria-hidden="true" />本机 · <span>{{ app.snapshot.preferences.preventSleep ? '防休眠已开启' : '防休眠已关闭' }} · {{ app.snapshot.preferences.autostart ? '开机自启动已开启' : '开机自启动已关闭' }}</span></div>
     <DeviceEditor v-if="editing" :device="device" @close="editing = false"/>
   </template><template v-else>

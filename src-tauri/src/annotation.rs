@@ -23,8 +23,33 @@ pub struct HostService {
     firewall_pending: bool,
     cleanup_blocked: bool,
     display_preflight: bool,
-    privacy_off: bool,
+    privacy_active: bool,
+    display_request: Option<PrivacyDisplayRequest>,
     pub status: AnnotationHostStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrivacyDisplayRequest {
+    pub id: uuid::Uuid,
+    pub turn_off: bool,
+    #[serde(default)]
+    pub refresh: bool,
+    pub after_wake: Option<uuid::Uuid>,
+}
+
+impl HostService {
+    fn update_display(&mut self, response: &serde_json::Value) {
+        self.display_preflight = response["displayPreflight"] == true;
+        self.privacy_active = response["privacyActive"] == true || response["privacyOff"] == true;
+        self.display_request = response.get("privacyDisplayRequest")
+            .and_then(|request| serde_json::from_value::<PrivacyDisplayRequest>(request.clone()).ok())
+            .filter(|request| self.privacy_active && !request.id.is_nil()
+                && match request.after_wake {
+                    Some(wake) => request.refresh && !request.turn_off && !wake.is_nil() && wake != request.id,
+                    None => !request.refresh || request.turn_off,
+                });
+    }
 }
 
 #[derive(Default)]
@@ -65,6 +90,17 @@ fn address_ready(address: &str) -> bool {
 }
 
 impl HostService {
+    fn begin_start_attempt(&mut self, configuration: &str, force: bool) -> bool {
+        if !self.attempts.enter(configuration, force) {
+            return false;
+        }
+        // Startup cleanup can run before Windows can resolve the VPN interface.
+        // A ready binding gets one fresh check, even on the very first attempt.
+        // The attempt gate still suppresses repeated polls after a conflict.
+        self.cleanup_blocked = false;
+        true
+    }
+
     fn begin_cleanup(&mut self, force: bool) -> bool {
         if self.cleanup_blocked && !force {
             return false;
@@ -72,6 +108,21 @@ impl HostService {
         self.cleanup_blocked = true;
         true
     }
+}
+
+fn conflict_program(response: &serde_json::Value) -> Option<&str> {
+    let path = response["conflictProgram"].as_str()?;
+    let bytes = path.as_bytes();
+    if !bytes.first()?.is_ascii_alphabetic()
+        || bytes.get(1..3)? != b":\\"
+        || path.len() > 1024
+        || !path.to_ascii_lowercase().ends_with(".exe")
+        || path[3..].contains([':', '*', '?', '"', '<', '>', '|', '/'])
+        || path.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    {
+        return None;
+    }
+    Some(path)
 }
 
 fn firewall_error(response: &serde_json::Value) -> AppError {
@@ -92,7 +143,19 @@ fn firewall_error(response: &serde_json::Value) -> AppError {
             ErrorCode::NetworkFailed,
             "标注使用的网卡地址尚未就绪，请在网卡就绪后重试标注。",
         ),
-        "state-conflict" | "state-invalid" | "owned-rule-conflict" => (
+        "owner-running" => (
+            ErrorCode::Busy,
+            "旧版 LL 组件仍在运行。请先退出旧版，再点击「重试服务」。",
+        ),
+        "owner-unverified" => (
+            ErrorCode::SystemFailed,
+            "无法确认旧版 LL 组件是否已退出，已保留原规则。请检查运行状态后重试服务。",
+        ),
+        "owned-rule-conflict" => (
+            ErrorCode::SystemFailed,
+            "同名规则的归属或设置与预期不符，已保留原规则。请核对程序路径、网卡、地址和端口后重试服务。",
+        ),
+        "state-conflict" | "state-invalid" => (
             ErrorCode::SystemFailed,
             "标注防火墙恢复记录或规则发生冲突，请检查现有规则后重试标注。",
         ),
@@ -109,6 +172,7 @@ fn firewall_error(response: &serde_json::Value) -> AppError {
         "validation" => "参数检查",
         "interfaces" => "网卡检查",
         "policy" => "策略检查",
+        "migration" => "旧规则迁移",
         "recovery" | "restore" => "规则恢复",
         "port-exception" => "端口例外",
         "create-rule" => "创建规则",
@@ -133,7 +197,21 @@ fn firewall_error(response: &serde_json::Value) -> AppError {
     } else {
         format!("{phase}，{}", diagnostics.join("，"))
     };
-    AppError::new(code, format!("{message}（{detail}）"))
+    let mut text = format!("{message}（{detail}）");
+    if matches!(response["code"].as_str(), Some("owned-rule-conflict" | "owner-running" | "owner-unverified")) {
+        text.push_str("\n入站规则 LLRemote-Annotation-TCP");
+        if let Some(path) = conflict_program(response) {
+            text.push_str(&format!("\n关联程序 {path}"));
+        }
+    }
+    let mut error = AppError::new(code, text);
+    if response["code"] == "owned-rule-conflict"
+        && matches!(response["phase"].as_str(), Some("restore" | "recovery"))
+        && response["interfaceUnresolved"] == true
+    {
+        error.retryable = true;
+    }
+    error
 }
 
 fn capture_start_error(line: &str) -> Option<AppError> {
@@ -188,10 +266,13 @@ impl Runtime {
         let response: serde_json::Value =
             serde_json::from_slice(&output.stdout).unwrap_or_default();
         if output.status.success() && response["ok"] == true {
+            if response["replacedRule"] == true {
+                tracing::info!("Privacy channel replaced a verified stale firewall rule");
+            }
             return Ok(());
         }
         let error = firewall_error(&response);
-        tracing::warn!(action, detail = %error.message, "Privacy channel access rule failure");
+        tracing::warn!(action, detail = %error.message.lines().next().unwrap_or_default(), "Privacy channel access rule failure");
         Err(error)
     }
 
@@ -215,7 +296,8 @@ impl Runtime {
         service.child = None;
         service.output.clear();
         service.display_preflight = false;
-        service.privacy_off = false;
+        service.privacy_active = false;
+        service.display_request = None;
         service.status.ready = false;
         if service.firewall_pending {
             if !service.begin_cleanup(force) {
@@ -276,13 +358,22 @@ impl Runtime {
             .paths
             .executable(&self.engines.paths.manifest.moonlight)
         {
-            if let Err(error) = self
-                .annotation_firewall("remove", &program, None, 48020)
-                .await
-            {
-                service.status.error = Some(error.message);
-                service.firewall_pending = true;
-                service.cleanup_blocked = true;
+            match self.annotation_firewall("remove", &program, None, 48020).await {
+                Ok(()) => {
+                    service.firewall_pending = false;
+                    service.cleanup_blocked = false;
+                }
+                Err(error) => {
+                    service.status.error = Some(if error.retryable
+                        && self.store().is_ok_and(|s| s.preferences.accept_control)
+                    {
+                        "上次的访问规则尚未恢复，网卡就绪后将自动重试。".into()
+                    } else {
+                        error.message
+                    });
+                    service.firewall_pending = true;
+                    service.cleanup_blocked = true;
+                }
             }
         }
     }
@@ -300,21 +391,58 @@ impl Runtime {
                     let (clipboard, files) = self.store().map(|s| {
                         (s.preferences.accept_clipboard, s.preferences.accept_file_transfer)
                     }).unwrap_or_default();
-                    json!({ "active": active_stream, "clipboard": clipboard, "files": files })
+                    // Renew the 5 s input lease even while the display lock is
+                    // held for driver startup or a slow monitor wake.
+                    let virtual_active = self.virtual_display.try_lock().ok().map(|d| d.status.active);
+                    json!({ "active": active_stream, "clipboard": clipboard, "files": files, "virtualActive": virtual_active })
                 }, pid,
             ).await;
             if let Ok(response) = response {
-                service.display_preflight = response["displayPreflight"] == true;
-                service.privacy_off = response["privacyActive"] == true || response["privacyOff"] == true;
+                service.update_display(&response);
             } else {
                 service.display_preflight = false;
+                service.display_request = None;
             }
         }
     }
 
     pub(super) async fn display_preflight_state(&self) -> (bool, bool) {
         let service = self.annotation_host.lock().await;
-        (service.display_preflight, service.privacy_off)
+        (service.display_preflight, service.privacy_active)
+    }
+
+    pub(crate) async fn privacy_display_request(&self) -> Option<PrivacyDisplayRequest> {
+        self.annotation_host.lock().await.display_request.clone()
+    }
+
+    pub(crate) async fn privacy_request_current(&self, request: &PrivacyDisplayRequest) -> bool {
+        if self.exiting.load(std::sync::atomic::Ordering::SeqCst)
+            || self.sunshine.incoming_control().await.count != 1 { return false; }
+        let mut service = self.annotation_host.lock().await;
+        if service.display_request.as_ref() != Some(request) { return false; }
+        let Some(pid) = service.child.as_ref().and_then(Child::id) else { return false };
+        let Ok(response) = self.moonlight.ipc(
+            &service.pipe, &service.token, "status", json!({}), pid,
+        ).await else { return false };
+        service.update_display(&response);
+        service.display_request.as_ref() == Some(request)
+    }
+
+    pub(crate) async fn finish_privacy_display(&self, request: &PrivacyDisplayRequest,
+        result: &Result<Option<(String, String)>>) {
+        let mut service = self.annotation_host.lock().await;
+        if service.display_request.as_ref() != Some(request) { return; }
+        let Some(pid) = service.child.as_ref().and_then(Child::id) else { return };
+        let (output, monitor) = result.as_ref().ok().and_then(Option::as_ref)
+            .map(|(name,id)| (name.as_str(), id.as_str())).unwrap_or_default();
+        let encoder_failed = result.as_ref().is_err_and(|error| error.code == ErrorCode::StreamFailed);
+        if let Ok(response) = self.moonlight.ipc(
+            &service.pipe, &service.token, "privacyDisplayResult",
+            json!({"id":request.id, "output":output, "monitor":monitor, "success":result.is_ok(),
+                "encoderFailed":encoder_failed}), pid,
+        ).await {
+            service.update_display(&response);
+        }
     }
 
     pub(super) async fn finish_display_preflight(&self) {
@@ -418,19 +546,18 @@ impl Runtime {
             }
         }
         let attempt_key = format!("{configuration}:{}", generation(&state));
-        let configuration_changed = service
-            .attempts
-            .failed_configuration
-            .as_deref()
-            .is_some_and(|previous| previous != attempt_key);
-        if !service.attempts.enter(&attempt_key, force) {
+        if !service.begin_start_attempt(&attempt_key, force) {
             return Ok(());
         }
-        if !self
-            .stop_annotation_inner(service, force || configuration_changed)
-            .await?
-        {
-            return Ok(());
+        match self.stop_annotation_inner(service, force).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(error) => {
+                if service.firewall_pending && error.retryable {
+                    service.attempts.retry_transient();
+                }
+                return Err(error);
+            }
         }
         service.status.address = Some(address.clone());
         service.status.port = Some(port);
@@ -534,6 +661,9 @@ impl Runtime {
         {
             if let Err(cleanup) = self.stop_annotation_inner(service, true).await {
                 tracing::warn!(code = ?cleanup.code, "Annotation firewall rollback pending");
+                if error.message == cleanup.message {
+                    return Err(error);
+                }
                 return Err(AppError::new(
                     error.code,
                     format!("{}；{}", error.message, cleanup.message),
@@ -572,6 +702,34 @@ impl Runtime {
 mod capture_tests {
     use super::*;
     #[test]
+    fn only_live_typed_privacy_requests_can_survive_a_lease_update() {
+        let mut service = HostService::default();
+        let id = uuid::Uuid::new_v4();
+        let request = json!({"id":id, "turnOff":true});
+        service.update_display(&json!({"privacyActive":true,"privacyDisplayRequest":request}));
+        assert_eq!(service.display_request, Some(PrivacyDisplayRequest { id, turn_off:true, refresh:false, after_wake:None }));
+        service.update_display(&json!({"privacyActive":true,"privacyDisplayRequest":{"id":id,"turnOff":true,"refresh":true}}));
+        assert_eq!(service.display_request, Some(PrivacyDisplayRequest { id, turn_off:true, refresh:true, after_wake:None }));
+        service.update_display(&json!({"privacyActive":true,"privacyDisplayRequest":{"id":id,"turnOff":false}}));
+        assert_eq!(service.display_request, Some(PrivacyDisplayRequest { id, turn_off:false, refresh:false, after_wake:None }));
+        let wake = uuid::Uuid::new_v4();
+        service.update_display(&json!({"privacyActive":true,"privacyDisplayRequest":{"id":id,"turnOff":false,"refresh":true,"afterWake":wake}}));
+        assert_eq!(service.display_request, Some(PrivacyDisplayRequest { id, turn_off:false, refresh:true, after_wake:Some(wake) }));
+        service.update_display(&json!({"privacyActive":false,"privacyDisplayRequest":request}));
+        assert!(!service.privacy_active && service.display_request.is_none());
+        for invalid in [json!({"id":"unknown","turnOff":true}), json!({"id":id,"turnOff":"yes"}),
+            json!({"id":id,"turnOff":false,"refresh":true,"afterWake":id}),
+            json!({"id":id,"turnOff":true,"refresh":true,"afterWake":wake}),
+            json!({"id":id,"turnOff":false,"afterWake":wake}),
+            json!({"id":id,"turnOff":false,"refresh":true}), json!({"id":id,"turnOff":true,"refresh":1}),
+            json!({"id":uuid::Uuid::nil(),"turnOff":false}), json!({})] {
+            service.update_display(&json!({"privacyActive":true,"privacyDisplayRequest":invalid}));
+            assert!(service.privacy_active && service.display_request.is_none());
+        }
+        service.update_display(&json!({"displayPreflight":true}));
+        assert!(service.display_preflight && !service.privacy_active && service.display_request.is_none());
+    }
+    #[test]
     fn only_transient_failures_retry_and_backoff_is_bounded() {
         let mut gate = AttemptGate::default();
         assert!(gate.enter("a", false));
@@ -590,6 +748,59 @@ mod capture_tests {
         assert!(!address_ready("0.0.0.0"));
         assert!(!address_ready("invalid"));
     }
+    #[test]
+    fn first_ready_binding_rechecks_startup_cleanup_without_polling_a_conflict() {
+        let mut service = HostService {
+            firewall_pending: true,
+            cleanup_blocked: true,
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            service.attempts.reset();
+            assert!(!service.begin_cleanup(false));
+        }
+        assert!(service.begin_start_attempt("address:port:cert", false));
+        assert!(service.begin_cleanup(false));
+        for _ in 0..12 {
+            assert!(!service.begin_start_attempt("address:port:cert", false));
+            assert!(!service.begin_cleanup(false));
+        }
+        assert!(service.firewall_pending);
+        assert!(service.begin_start_attempt("another-address:port:cert", false));
+        assert!(service.begin_cleanup(false));
+        assert!(service.begin_start_attempt("another-address:port:cert", true));
+        assert!(service.begin_cleanup(true));
+    }
+
+    #[test]
+    fn unresolved_interface_can_retry_cleanup_after_binding_with_a_limit() {
+        let mut response = json!({"code":"owned-rule-conflict","phase":"restore"});
+        assert!(!firewall_error(&response).retryable);
+        response["interfaceUnresolved"] = json!(true);
+        assert!(firewall_error(&response).retryable);
+        response["phase"] = json!("verify-rule");
+        assert!(!firewall_error(&response).retryable);
+        response["phase"] = json!("recovery");
+        assert!(firewall_error(&response).retryable);
+        response["code"] = json!("owner-running");
+        assert!(!firewall_error(&response).retryable);
+
+        let mut service = HostService::default();
+        for _ in 0..3 {
+            assert!(service.begin_start_attempt("host", false));
+            assert!(service.begin_cleanup(false));
+            service.attempts.retry_transient();
+            assert!(!service.begin_start_attempt("host", false));
+            assert!(service.attempts.retry_after.is_some());
+            service.attempts.retry_after = Some(std::time::Instant::now());
+        }
+        assert!(service.begin_start_attempt("host", false));
+        assert!(service.begin_cleanup(false));
+        service.attempts.retry_transient();
+        assert!(!service.begin_start_attempt("host", false));
+        assert!(!service.begin_cleanup(false));
+    }
+
     #[test]
     fn failed_cleanup_waits_for_explicit_retry_and_keeps_the_error() {
         let mut service = HostService::default();
@@ -615,6 +826,26 @@ mod capture_tests {
         assert!(gate.enter("new-address:port:cert", false));
         gate.reset(); // success or acceptance stopped
         assert!(gate.enter("new-address:port:cert", false));
+    }
+
+    #[test]
+    fn firewall_conflict_shows_only_checked_executable_paths() {
+        let path = r"D:\旧版 LL\engines\Moonlight\Moonlight.exe";
+        let mut response = json!({"code":"owner-running","phase":"migration","conflictProgram":path});
+        let error = firewall_error(&response);
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert!(error.message.contains(path));
+        assert!(error.message.contains("旧规则迁移"));
+        assert!(error.message.contains("LLRemote-Annotation-TCP"));
+        assert!(!error.message.lines().next().unwrap().contains(path));
+        response["code"] = json!("owned-rule-conflict");
+        assert!(firewall_error(&response).message.contains(path));
+        response["code"] = json!("owner-unverified");
+        assert!(firewall_error(&response).message.contains("无法确认"));
+        for bad in ["", "private-secret", "C:\\test\nprivate.exe", "C:\\file.exe:private.exe"] {
+            response["conflictProgram"] = json!(bad);
+            assert!(!firewall_error(&response).message.contains("关联程序"));
+        }
     }
 
     #[test]

@@ -243,6 +243,7 @@ async fn check_stream_controls(
         address, None, "Desktop", &preferences, &pipe, &token,
         &crate::shortcuts::Shortcuts::default(),
         false,
+        false,
     )?;
     let pid = stream.child.id().unwrap();
     tokio::time::timeout(Duration::from_secs(30), async {

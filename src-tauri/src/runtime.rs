@@ -90,6 +90,7 @@ use zeroize::Zeroizing;
 mod direct;
 mod role_switch;
 mod shortcuts;
+mod stream_recovery;
 mod stream_start;
 mod virtual_display;
 
@@ -110,6 +111,9 @@ pub struct SessionData {
     pub child: Option<Child>,
     pub verified: Arc<AtomicBool>,
     pub address: Option<String>,
+    // Keep the identity actually used by this stream across internal restarts.
+    bound_host: Option<(String, String)>,
+    reopen_after_wake: bool,
     pub pipe_name: String,
     pub token: Zeroizing<String>,
     pub changing: bool,
@@ -308,6 +312,8 @@ impl Runtime {
                 child: None,
                 verified: Arc::new(AtomicBool::new(false)),
                 address: None,
+                bound_host: None,
+                reopen_after_wake: false,
                 pipe_name: String::new(),
                 token: Zeroizing::new(String::new()),
                 changing: false,
@@ -560,6 +566,9 @@ impl Runtime {
         self.stop_direct_acceptance().await?;
         let account = self.nat.cached_account().await;
         let accepting = self.store()?.preferences.accept_control;
+        // Wintun can disappear as soon as set_server(false) returns. Restore
+        // the helper's rule while Windows still resolves the interface name.
+        let annotation = self.stop_annotation_host().await;
         if account.server_running {
             self.nat.set_server(false, "", "").await?;
         }
@@ -567,7 +576,7 @@ impl Runtime {
             self.sunshine.stop().await?;
         }
         self.store()?.preferences.accept_control = false;
-        self.stop_annotation_host().await?;
+        annotation?;
         self.restore_host_virtual_display(false).await?;
         let warning = self.sunshine.restore_vpn_firewall().await.err().map(|error| {
             tracing::warn!(code = ?error.code, "Local acceptance stopped but VPN firewall restoration did not complete");
@@ -1148,21 +1157,17 @@ impl Runtime {
                     "正在延迟检查并恢复本机接受控制，请稍候；也可从托盘停止本机接受控制。",
                 ));
             }
-            let id = uuid::Uuid::new_v4().to_string();
+            let id = session.fresh_channel();
             session.cancel = CancellationToken::new();
             session.address = None;
+            session.bound_host = None;
+            session.reopen_after_wake = false;
             session.child = None;
             session.changing = false;
             session.direct = direct;
             session.role_conflict_address = None;
             session.role_switch_prompt = None;
             session.host_identity_prompt = None;
-            session.pipe_name = format!("LLRemote-{id}");
-            session.token = Zeroizing::new(format!(
-                "{}{}",
-                uuid::Uuid::new_v4().simple(),
-                uuid::Uuid::new_v4().simple()
-            ));
             session.snapshot = SessionSnapshot {
                 viewing: request.viewing,
                 requested_device_id: request.device_id.clone(),
@@ -1188,21 +1193,45 @@ impl Runtime {
         let runtime = self.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            let started = SystemTime::now();
-            let result = if direct {
-                runtime.connect_direct_attempt(&request, device.as_ref()).await
-            } else {
-                runtime.connect_inner(&request).await
+            let mut request = request;
+            let mut device = device;
+            let (started, result) = loop {
+                let started = SystemTime::now();
+                let result = if direct {
+                    runtime.connect_direct_attempt(&request, device.as_ref()).await
+                } else {
+                    runtime.connect_inner(&request).await
+                };
+                if result.is_err() || !runtime.session.lock().await.reopen_after_wake {
+                    break (started, result);
+                }
+                // This worker owns the connection permit. Calling disconnect()
+                // here would wait for our own permit and time out.
+                match runtime.reopen_after_wake(&mut request).await {
+                    Ok(target) => device = Some(target),
+                    Err(error) if matches!(error.code, ErrorCode::Canceled | ErrorCode::PermissionDenied | ErrorCode::Offline) => {
+                        break (started, Err(error));
+                    }
+                    Err(error) => {
+                        if !runtime.session.lock().await.cancel.is_cancelled() {
+                            runtime.stage("disconnectFailed", Some(error)).await;
+                        }
+                        return;
+                    }
+                }
             };
             if let Err(error) = result {
-                let (canceled, device_id) = {
+                let (canceled, device_id, binding) = {
                     let session = runtime.session.lock().await;
                     (
                         session.cancel.is_cancelled(),
                         session.snapshot.device_id.clone(),
+                        session.bound_host.clone(),
                     )
                 };
-                if canceled {
+                let same_account = binding.as_ref().is_none_or(|(_, scope)|
+                    runtime.store().is_ok_and(|store| store.account_scope == *scope));
+                if canceled && same_account {
                     runtime.record_failure(
                         &request,
                         &AppError::new(ErrorCode::Canceled, "连接已取消。"),
@@ -1211,6 +1240,7 @@ impl Runtime {
                     );
                     return;
                 }
+                if canceled { return; }
                 let network_stage =
                     runtime.session.lock().await.snapshot.stage == "preparingNetwork";
                 let error = if network_stage {
@@ -1219,8 +1249,8 @@ impl Runtime {
                     error
                 };
                 let canceled = error.code == ErrorCode::Canceled;
-                runtime.record_failure(&request, &error, device_id.as_deref(), direct);
-                if !direct && (canceled || error.code == ErrorCode::PermissionDenied) {
+                if same_account { runtime.record_failure(&request, &error, device_id.as_deref(), direct); }
+                if !direct && same_account && (binding.is_some() || canceled || error.code == ErrorCode::PermissionDenied) {
                     runtime.nat.cancel_owned_connection().await;
                 }
                 runtime
@@ -1279,12 +1309,16 @@ impl Runtime {
             return Err(AppError::new(ErrorCode::LoginRequired, "请先登录皎月连。"));
         }
         self.store()?.switch_account(account.username.as_deref())?;
+        let scope = self.store()?.account_scope.clone();
         let device = request
             .device_id
             .as_deref()
             .map(|id| self.store()?.device(id))
             .transpose()?;
-        let scope = self.store()?.account_scope.clone();
+        if let Some((expected, expected_scope)) = &self.session.lock().await.bound_host {
+            stream_recovery::check_scope(expected_scope, &scope, &cancel)?;
+            stream_recovery::check_host(expected, device.as_ref().and_then(|d| d.uuid.as_deref()).unwrap_or_default())?;
+        }
         let code = request
             .peer_code
             .as_deref()
@@ -1421,6 +1455,11 @@ impl Runtime {
     ) -> Result<()> {
         let direct = connected.source == "direct";
         let code = connected.peer_code.clone();
+        let binding = self.session.lock().await.bound_host.clone();
+        if let Some((expected, account)) = &binding {
+            stream_recovery::check_scope(account, scope, cancel)?;
+            stream_recovery::check_host(expected, &info.uuid)?;
+        }
         let resolution = self.check_host_identity(selected, &info, live_peer, cancel).await?;
         if resolution.scope != scope {
             return Err(AppError::new(ErrorCode::Busy, "当前设备资料已切换，请重新连接。"));
@@ -1431,6 +1470,10 @@ impl Runtime {
             connected.id = profile.id.clone();
         }
         preferences.window_mode = "windowed".into();
+        if binding.is_some() {
+            preferences = self.session.lock().await.snapshot.preferences.clone()
+                .ok_or_else(|| AppError::new(ErrorCode::SessionEnded, "重连画质信息已失效。"))?;
+        }
         connected.sunshine_host_name = host_name_key(&info.name).map(|_| info.name.trim().to_owned());
         connected.host_name = connected.sunshine_host_name.clone()
             .or_else(|| resolution.profile.as_ref().map(|d| d.host_name.clone()))
@@ -1448,6 +1491,9 @@ impl Runtime {
         self.stage("checkingPairing", None).await;
         let apps = match self.moonlight.list_apps(&info.address, Some(&info.uuid), cancel).await? {
             AppList::Paired(apps) => apps,
+            AppList::NeedsPairing if binding.is_some() => {
+                return Err(AppError::new(ErrorCode::PermissionDenied, "配对状态已变化，请手动重新连接。"));
+            }
             AppList::NeedsPairing => {
                 let random = uuid::Uuid::new_v4();
                 let number =
@@ -1478,28 +1524,46 @@ impl Runtime {
             return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
         }
         self.stage("startingStream", None).await;
-        {
-            let mut session = self.session.lock().await;
-            if cancel.is_cancelled() {
-                return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
+        let launch = || async {
+            if binding.is_some() {
+                probe_host(&info.address, Some(&info.uuid), cancel).await?;
             }
-            let process = self.moonlight.spawn_stream(
-                &info.address,
-                Some(&info.uuid),
-                application,
-                &preferences,
-                &session.pipe_name,
-                &session.token,
-                &self.store()?.preferences.shortcuts,
-                session.snapshot.viewing,
-            )?;
-            self.watch_stream_shortcuts(&session, &process.child, process.shortcut_events);
-            session.child = Some(process.child);
-            session.verified = process.verified;
-            session.address = Some(info.address.clone());
-            session.snapshot.preferences = Some(preferences.clone());
+            {
+                let mut session = self.session.lock().await;
+                stream_recovery::check_scope(scope, &self.store()?.account_scope, cancel)?;
+                if session.child.is_some() {
+                    return Err(AppError::new(ErrorCode::Busy, "上一次远控尚未退出。"));
+                }
+                let process = self.moonlight.spawn_stream(
+                    &info.address,
+                    Some(&info.uuid),
+                    application,
+                    &preferences,
+                    &session.pipe_name,
+                    &session.token,
+                    &self.store()?.preferences.shortcuts,
+                    session.snapshot.viewing,
+                    binding.is_some(),
+                )?;
+                self.watch_stream_shortcuts(&session, &process.child, process.shortcut_events);
+                session.child = Some(process.child);
+                session.verified = process.verified;
+                session.address = Some(info.address.clone());
+                session.bound_host = Some((info.uuid.clone(), scope.to_owned()));
+                session.snapshot.preferences = Some(preferences.clone());
+            }
+            let result = self.await_stream(cancel).await;
+            if binding.is_some() && result.is_err() && !cancel.is_cancelled() {
+                self.kill_stream().await;
+            }
+            result
+        };
+        if binding.is_some() {
+            stream_recovery::retry_launch(cancel, launch).await?;
+            tracing::info!("Physical display new session rendered");
+        } else {
+            launch().await?;
         }
-        self.await_stream(cancel).await?;
         // Commit only after pairing and the stream have succeeded. A failed
         // replacement must leave the previous working profile untouched.
         let id = {
@@ -1561,6 +1625,8 @@ impl Runtime {
             let _ = self.app.emit_to("main", "ll:snapshot", snapshot);
         }
         let mut last_privacy_stage = "";
+        let mut last_display_video = "";
+        let mut recovery = stream_recovery::WakeRecovery::default();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => return Ok(()),
@@ -1568,6 +1634,7 @@ impl Runtime {
             }
             let (exit, changing, ipc) = {
                 let mut session = self.session.lock().await;
+                if session.reopen_after_wake { return Ok(()); }
                 let exit = session
                     .child
                     .as_mut()
@@ -1639,6 +1706,17 @@ impl Runtime {
                             tracing::info!(stage, previous = %last_privacy_stage, "Privacy channel client");
                             last_privacy_stage = stage;
                         }
+                        let video = response.pointer("/privacyScreen/videoState").and_then(|v| v.as_str());
+                        let video = ["checking", "resetting", "refreshing", "rendering", "stalled"].into_iter()
+                            .find(|name| Some(*name) == video).unwrap_or("");
+                        if video != last_display_video {
+                            if !video.is_empty() {
+                                let physical = response["privacyScreen"]["wakeId"].as_u64().is_some_and(|id| id > 0);
+                                let no_frames = response["privacyScreen"]["noFramesAfterWake"] == true;
+                                tracing::info!(video, physical, no_frames, "Privacy display video");
+                            }
+                            last_display_video = video;
+                        }
                         if let Some(privacy) = response.get("privacyScreen")
                             .and_then(|value| serde_json::from_value(value.clone()).ok())
                         {
@@ -1646,6 +1724,18 @@ impl Runtime {
                         }
                         session.snapshot.sharing = serde_json::from_value(response["sharing"].clone()).unwrap_or_default();
                         self.emit_session(&session.snapshot);
+                        let wake = recovery.observe(pid, &session.snapshot);
+                        let id = session.snapshot.id.clone();
+                        drop(session);
+                        if let (Some(wake_id), Some(id)) = (wake, id) {
+                            if !stream_recovery::still_safe(&response, wake_id, true)
+                                || !controls::foreground_stream(pid, &self.app) { continue; }
+                            let Ok(_update) = self.session_update.try_lock() else { continue };
+                            let patch = SessionPatch::ReconnectVideo { wake_id };
+                            if let Err(error) = self.apply_session_patch(&id, patch, Some(pid)).await {
+                                tracing::warn!(code = ?error.code, "Physical display stream reconnect skipped or failed");
+                            }
+                        }
                     }
                 }
             }
@@ -2089,7 +2179,7 @@ impl Runtime {
     }
     pub async fn update_session(self: &Arc<Self>, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
         let _session_update = self.session_update.lock().await;
-        self.apply_session_patch(id, patch).await
+        self.apply_session_patch(id, patch, None).await
     }
 
     pub async fn set_annotation_toolbar(self: &Arc<Self>, id: &str, open: bool) -> Result<SessionSnapshot> {
@@ -2097,15 +2187,19 @@ impl Runtime {
         if open {
             controls::prepare_annotation_toolbar(self, id).await?;
         }
-        self.apply_session_patch(id, SessionPatch::AnnotationToolbar { open }).await
+        self.apply_session_patch(id, SessionPatch::AnnotationToolbar { open }, None).await
     }
 
-    async fn apply_session_patch(self: &Arc<Self>, id: &str, patch: SessionPatch) -> Result<SessionSnapshot> {
+    async fn apply_session_patch(self: &Arc<Self>, id: &str, patch: SessionPatch, auto_pid: Option<u32>) -> Result<SessionSnapshot> {
         let annotation_action = matches!(&patch, SessionPatch::Annotation { .. } | SessionPatch::View { .. });
         let toolbar_toggle = matches!(&patch, SessionPatch::AnnotationToolbar { .. });
         let privacy_change = matches!(&patch, SessionPatch::PrivacyScreen { .. });
         let sharing_change = matches!(&patch, SessionPatch::Sharing { .. });
-        let (preferences, address, app, pipe, token, pid, device_id, cancel) =
+        let recovery = match &patch {
+            SessionPatch::ReconnectVideo { wake_id } => Some(*wake_id),
+            _ => None,
+        };
+        let (preferences, address, app, pipe, token, pid, device_id, cancel, bound_host) =
             {
                 let mut session = self.session.lock().await;
                 if session.snapshot.id.as_deref() != Some(id)
@@ -2141,6 +2235,12 @@ impl Runtime {
                     session.child.as_ref().and_then(Child::id).ok_or_else(|| {
                         AppError::new(ErrorCode::SessionEnded, "Moonlight 已退出。")
                     })?;
+                if let Some(wake) = recovery {
+                    if auto_pid.is_some_and(|expected| expected != pid) {
+                        return Err(AppError::new(ErrorCode::SessionEnded, "串流已切换。"));
+                    }
+                    stream_recovery::check_session(&session.snapshot, wake, auto_pid.is_some())?;
+                }
                 session.changing = true;
                 (
                     next,
@@ -2151,10 +2251,12 @@ impl Runtime {
                     pid,
                     session.snapshot.device_id.clone(),
                     session.cancel.clone(),
+                    session.bound_host.clone(),
                 )
             };
         let mut restart = match &patch {
-            SessionPatch::Quality { .. }
+            SessionPatch::ReconnectVideo { .. }
+            | SessionPatch::Quality { .. }
             | SessionPatch::Resolution { .. }
             | SessionPatch::Bitrate { .. }
             | SessionPatch::Fps { .. } => true,
@@ -2172,6 +2274,7 @@ impl Runtime {
             }
             _ => false,
         };
+        let mut restarting = false;
         let result: Result<()> = async {
             if !restart {
                 let applied = self
@@ -2221,6 +2324,29 @@ impl Runtime {
                 }
             }
             if restart {
+                let (expected, scope) = bound_host.as_ref().ok_or_else(||
+                    AppError::new(ErrorCode::PermissionDenied, "当前主机身份不可用，请重新连接。"))?;
+                let check_scope = || -> Result<()> {
+                    if cancel.is_cancelled() || self.exiting.load(Ordering::SeqCst) || self.store()?.account_scope != *scope {
+                        return Err(AppError::new(ErrorCode::Canceled, "连接已取消或账号已切换。"));
+                    }
+                    Ok(())
+                };
+                check_scope()?;
+                if let Some(wake) = recovery {
+                    // Leave the existing stream intact if the host is unreachable,
+                    // changed, or producing new frames again during the probe.
+                    probe_host(&address, Some(expected), &cancel).await?;
+                    let status = self.moonlight.ipc(&pipe, &token, "status", json!({}), pid).await?;
+                    let automatic = auto_pid.is_some();
+                    if !stream_recovery::still_safe(&status, wake, automatic)
+                        || (automatic && !controls::foreground_stream(pid, &self.app)) {
+                        return Err(AppError::new(ErrorCode::Busy, "画面、传输或标注状态已变化，已保留当前串流。"));
+                    }
+                    check_scope()?;
+                    tracing::info!(automatic, "Physical display stream reconnect");
+                }
+                restarting = true;
                 self.stage("reconnecting", None).await;
                 self.kill_stream().await;
                 if self.session.lock().await.child.is_some() {
@@ -2229,33 +2355,39 @@ impl Runtime {
                         "上一次 Moonlight 串流尚未退出，已停止重连。",
                     ));
                 }
-                let expected = device_id
-                    .as_deref()
-                    .and_then(|id| self.store().ok().and_then(|store| store.device(id).ok()))
-                    .and_then(|d| d.uuid);
-                let host = probe_host(&address, expected.as_deref(), &cancel).await?;
-                {
-                    let mut session = self.session.lock().await;
-                    if cancel.is_cancelled() {
-                        return Err(AppError::new(ErrorCode::Canceled, "连接已取消。"));
-                    }
-                    let process = self.moonlight.spawn_stream(
-                        &address,
-                        Some(&host.uuid),
-                        &app,
-                        &preferences,
-                        &pipe,
-                        &token,
-                        &self.store()?.preferences.shortcuts,
-                        session.snapshot.viewing,
-                    )?;
-                    self.watch_stream_shortcuts(&session, &process.child, process.shortcut_events);
-                    session.child = Some(process.child);
-                    session.verified = process.verified;
+                if recovery.is_some() {
+                    controls::close(&self.app);
+                    return Ok(());
                 }
-                self.await_stream(&cancel).await?;
+                {
+                    check_scope()?;
+                    let host = probe_host(&address, Some(expected), &cancel).await?;
+                    {
+                        let mut session = self.session.lock().await;
+                        check_scope()?;
+                        if session.snapshot.id.as_deref() != Some(id) || session.child.is_some() {
+                            return Err(AppError::new(ErrorCode::Busy, "串流已变化，已停止重连。"));
+                        }
+                        let process = self.moonlight.spawn_stream(
+                            &address,
+                            Some(&host.uuid),
+                            &app,
+                            &preferences,
+                            &pipe,
+                            &token,
+                            &self.store()?.preferences.shortcuts,
+                            session.snapshot.viewing,
+                            false,
+                        )?;
+                        self.watch_stream_shortcuts(&session, &process.child, process.shortcut_events);
+                        session.child = Some(process.child);
+                        session.verified = process.verified;
+                    }
+                    self.await_stream(&cancel).await?;
+                }
+                check_scope()?;
             }
-            if let Some(device_id) = device_id.filter(|_| !sharing_change && !privacy_change && !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
+            if let Some(device_id) = device_id.filter(|_| recovery.is_none() && !sharing_change && !privacy_change && !annotation_action && !toolbar_toggle && !matches!(&patch, SessionPatch::Viewing { .. })) {
                 let mut store = self.store()?;
                 if let Some(device) = store
                     .account_data
@@ -2281,9 +2413,13 @@ impl Runtime {
             if session.cancel.is_cancelled() {
                 return Err(AppError::new(ErrorCode::SessionEnded, "此会话已经结束。"));
             }
+            if recovery.is_some() && result.is_ok() {
+                session.reopen_after_wake = true;
+                return Ok(session.snapshot.clone());
+            }
         }
         if let Err(error) = result {
-            if restart {
+            if restarting {
                 self.stage("failed", Some(error.clone())).await;
                 self.kill_stream().await;
                 controls::close(&self.app);
@@ -2524,14 +2660,22 @@ impl Runtime {
     }
 
     pub async fn prepare_background(self: &Arc<Self>) {
-        tauri::async_runtime::spawn(self.clone().monitor_host_display());
         {
             let _guard = self.administrative_lock.lock().await;
-            let result = self.virtual_display.lock().await.initialize().await;
-            if let Err(error) = result {
+            let mut display = self.virtual_display.lock().await;
+            if let Err(error) = display.initialize().await {
                 tracing::warn!(code = ?error.code, "Virtual display startup recovery requires attention");
             }
+            // A new portable directory has neither the old preference nor a
+            // journal. Reconcile the machine record before starting Sunshine.
+            if display.needs_physical_return() && !display.status.active && !self.sunshine.running().await {
+                match display.wake_retained().await {
+                    Ok(restored) => tracing::info!(restored, "Virtual display startup return"),
+                    Err(error) => tracing::warn!(code = ?error.code, "Virtual display startup return deferred"),
+                }
+            }
         }
+        tauri::async_runtime::spawn(self.clone().monitor_host_display());
         self.recover_annotation_firewall().await;
         {
             let _guard = self.administrative_lock.lock().await;
@@ -2557,7 +2701,11 @@ impl Runtime {
                 continue;
             }
             let account = self.nat.cached_account().await;
-            self.sync_annotation_host().await;
+            // A stop/role change can be between stopping the helper and
+            // disabling acceptance. Do not restart it during that interval.
+            if let Ok(_guard) = self.administrative_lock.try_lock() {
+                self.sync_annotation_host().await;
+            }
             if account.authenticated {
                 manual_login_required = false;
             }
@@ -2623,11 +2771,7 @@ impl Runtime {
         }
         let (host, network) = tokio::join!(
             async {
-                let (result, annotation) = tokio::join!(
-                    self.sunshine.stop_on_exit(stop_accepting || accept_control),
-                    self.stop_annotation_host()
-                );
-                log_exit_result("annotation", annotation);
+                let result = self.sunshine.stop_on_exit(stop_accepting || accept_control).await;
                 let stopped = result.is_ok();
                 log_exit_result("sunshine", result);
                 let (_, display) = tokio::join!(
@@ -2642,6 +2786,7 @@ impl Runtime {
                 display
             },
             async {
+                log_exit_result("annotation", self.stop_annotation_host().await);
                 if self.engines.owns_nat().await {
                     self.engines.release_owned_nat().await?;
                 } else {

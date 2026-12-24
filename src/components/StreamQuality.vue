@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import type { StreamPreferences } from '../types'
+import SelectValue from './SelectValue'
 
 defineProps<{ compact?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ commit: [] }>()
@@ -60,6 +61,7 @@ async function commitQuality() {
     <div class="quality-row">
       <label for="quality-resolution">分辨率</label>
       <select id="quality-resolution" v-model="resolution" :disabled="disabled" @change="commitQuality">
+        <SelectValue />
         <option v-for="preset in resolutions" :key="preset" :value="preset">{{ preset.replace('x', ' × ') }}</option>
         <option v-if="!resolutions.includes(resolution)" :value="resolution" disabled>{{ stream.width }} × {{ stream.height }}（已保存）</option>
       </select>
@@ -67,6 +69,7 @@ async function commitQuality() {
     <div class="quality-row">
       <label for="quality-fps">帧率</label>
       <select id="quality-fps" v-model.number="fps" :disabled="disabled" @change="commitQuality">
+        <SelectValue />
         <option v-for="preset in frameRates" :key="preset" :value="preset">{{ preset }} FPS</option>
         <option v-if="!frameRates.includes(fps)" :value="fps" disabled>{{ fps }} FPS（已保存）</option>
       </select>

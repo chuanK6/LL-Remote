@@ -15,7 +15,27 @@
 #define SDL_MAIN_HANDLED
 // Exercise the production TLS server without a desktop window or Sunshine.
 #include "app/llremote/llsharing.cpp"
+// Only the in-process test server uses this substitute. Never install input
+// hooks or change an output on the developer desktop.
+#include "app/llremote/llprivacyscreen.h"
+namespace LLAnnotation {
+struct FixturePrivacyScreen {
+    bool guarding = false;
+    QString reason;
+    QString apply(const QString& mode, int) {
+        guarding = mode == "virtual";
+        return guarding || mode == "disabled" ? QString() : QStringLiteral("wallpaper");
+    }
+    bool confirmVirtual(const QString& name, const QString& monitor) {
+        return guarding && name == QStringLiteral("\\\\.\\DISPLAY7") && monitor == QStringLiteral("DISPLAY\\LL_TEST\\1");
+    }
+    QString check() { return guarding ? reason : QString(); }
+    bool stop() { guarding = false; reason.clear(); return true; }
+};
+}
+#define PrivacyScreen FixturePrivacyScreen
 #include "app/llremote/llannotationhost.cpp"
+#undef PrivacyScreen
 #include "app/llremote/llprivacyscreen.cpp"
 // Also exercise the production client thread; identity/rendering boundaries use
 // isolated fixtures and never load personal Moonlight settings or a desktop.
@@ -127,6 +147,8 @@ int main(int argc, char** argv) {
                             QStringLiteral("\\\\?\\Microsoft HID RID\\000D_0004\\3");
         }) == "touchHid");
         assert(privacyMessage("touchHid") != privacyMessage("digitizerRead"));
+        assert(displayInstance(QStringLiteral("\\\\?\\DISPLAY#ll_test#1#{fixture}")) == QStringLiteral("DISPLAY\\LL_TEST\\1"));
+        assert(displayInstance(QStringLiteral("\\\\?\\ROOT#OTHER#1#{fixture}")).isEmpty());
         const auto result = digitizerError();
         fprintf(stdout, "Digitizer checks passed, local flags=%d, result=%s\n",
             GetSystemMetrics(SM_DIGITIZER), result.isEmpty() ? "allowed" : qPrintable(result));
@@ -266,6 +288,9 @@ int main(int argc, char** argv) {
     std::atomic<int> fixturePort{0};
     std::atomic<int> fixtureStrokes{0};
     std::atomic<int> fixtureDisplayRequests{0};
+    std::atomic<int> releaseTicks{0};
+    std::atomic<int> privacyAction{0}, privacyRequests{0};
+    std::atomic<int> refreshRequests{0}, physicalRefreshes{0};
     std::atomic<int> fixtureAnnotationOutput{0};
     std::atomic<bool> fixtureStop{false};
     auto serverThread = QThread::create([&] {
@@ -277,6 +302,46 @@ int main(int argc, char** argv) {
         QEventLoop loop; QTimer timer;
         QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
             fixtureStrokes.store(isolated.document.strokeCount());
+            if (privacyAction.load() > 0) isolated.renewPrivacy(true);
+            if (privacyAction.load() == 4) isolated.privacy.reason = "localRelease";
+            if (privacyAction.load() == 5) isolated.renewPrivacy(false);
+            if (privacyAction.load() == 8) {
+                isolated.renewPrivacy(true);
+                if (!isolated.displayPeer.expired()) {
+                    assert(!isolated.displayPending());
+                    if (++releaseTicks == 20) {
+                        privacyAction.store(0);
+                        isolated.renewPrivacy(false);
+                    }
+                }
+            }
+            const auto request = isolated.privacyDisplayRequest();
+            if (!request.isEmpty() && privacyAction.load() >= 2) {
+                const bool off = request["turnOff"].toBool();
+                const bool refresh = request["refresh"].toBool();
+                if (refresh && !off) {
+                    ++physicalRefreshes;
+                    assert(!isolated.virtualActive && !request["afterWake"].toString().isEmpty());
+                    assert(request["afterWake"] != request["id"]);
+                }
+                else if (refresh) { ++refreshRequests; assert(isolated.virtualActive); }
+                else ++privacyRequests;
+                assert(isolated.privacy.guarding == off);
+                assert(isolated.privacyMode == (refresh && off ? "off" : "disabled"));
+                QJsonObject result{{"id", "stale"}, {"success", privacyAction.load() == 2}, {"monitor", "DISPLAY\\LL_TEST\\1"},
+                                   {"output", off ? QStringLiteral("\\\\.\\DISPLAY7") : QString()}};
+                isolated.finishPrivacyDisplay(result);
+                assert(isolated.privacyDisplayRequest() == request);
+                result["id"] = request["id"];
+                if (privacyAction.load() == 6) {
+                    result["monitor"] = "DISPLAY\\OTHER\\1";
+                    result["success"] = true;
+                }
+                if (privacyAction.load() == 7) result["encoderFailed"] = true;
+                isolated.finishPrivacyDisplay(result);
+                assert(isolated.privacyDisplayRequest().isEmpty());
+                if (refresh && off) assert(isolated.privacyMode == "off" && isolated.privacy.guarding);
+            }
             if (isolated.displayPending()) {
                 ++fixtureDisplayRequests;
                 isolated.displayPrepared();
@@ -421,6 +486,7 @@ int main(int argc, char** argv) {
         env.insert("LLREMOTE_ANNOTATION_BIND", "127.0.0.1");
         env.insert("LLREMOTE_ANNOTATION_PORT", QString::number(port));
         env.insert("LLREMOTE_ANNOTATION_OUTPUT", "no-such-display");
+        env.insert("LLREMOTE_DISPLAY_PREFLIGHT", "1");
         // Stop after device validation, before creating any cover or input hooks.
         env.insert("LLREMOTE_PRIVACY_WALLPAPERS", temporary.filePath("missing-wallpapers"));
         env.insert("LLREMOTE_ANNOTATION_PARENT", QString::number(app.applicationPid()));
@@ -448,6 +514,7 @@ int main(int argc, char** argv) {
             assert(privacyStatus()["available"].toBool());
             assert(privacyStatus()["error"] == QJsonValue(privacyMessage("inactive")));
             if (i == 1) {
+                QJsonObject controlReply;
                 const auto controlRequest = [&](const QString& action, const QJsonObject& payload) {
                     QLocalSocket local;
                     local.connectToServer(pipeName);
@@ -456,7 +523,8 @@ int main(int argc, char** argv) {
                         {"payload",payload},{"token",QString::fromUtf8(fixtureToken)}}).toJson(QJsonDocument::Compact)+'\n');
                     local.flush();
                     if (!local.canReadLine() && !local.waitForReadyRead(3000)) return false;
-                    return QJsonDocument::fromJson(local.readLine()).object().value("ok").toBool();
+                    controlReply = QJsonDocument::fromJson(local.readLine()).object();
+                    return controlReply.value("ok").toBool();
                 };
                 for (int tick = 0; tick < 30; ++tick) {
                     if (!controlRequest("privacyLease", {{"active", tick > 1 && tick < 28}})) {
@@ -468,6 +536,19 @@ int main(int argc, char** argv) {
                         return 2;
                     }
                     if (tick == 5) assert(controlRequest("annotationOutput", {{"output","absent-display-2"}}));
+                    if (tick == 6) {
+                        assert(privacyStatus()["virtualPrivacy"].toBool());
+                        assert(applyPrivacy({{"mode", "wake"}, {"wallpaper", 1}}));
+                        assert(waitFor([&] {
+                            return controlRequest("status", {}) && !controlReply["privacyDisplayRequest"].toObject().isEmpty();
+                        }));
+                        const auto change = controlReply["privacyDisplayRequest"].toObject();
+                        assert(!change["turnOff"].toBool() && controlReply["privacyActive"].toBool());
+                        assert(controlRequest("privacyDisplayResult", {{"id", change["id"]}, {"success", false}, {"output", ""}}));
+                        assert(!controlReply["privacyActive"].toBool());
+                        assert(waitFor([] { return !privacyStatus()["pending"].toBool(); }));
+                        assert(privacyStatus()["physicalPending"].toBool());
+                    }
                     if (tick == 7) {
                         const auto reason = digitizerError();
                         assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
@@ -498,8 +579,97 @@ int main(int argc, char** argv) {
         endpoint(fixturePort.load());
     }
     assert(fixtureDisplayRequests.load() == 0);
+    assert(!LLRemoteBridge::reportLaunchFailure(503));
+    qputenv("LLREMOTE_DISPLAY_RECOVERY", "1");
+    assert(!LLRemoteBridge::reportLaunchFailure(401) && !LLRemoteBridge::reportLaunchFailure(403));
+    assert(LLRemoteBridge::reportLaunchFailure(503) && LLRemoteBridge::launchFailure == 75);
+    assert(LLRemoteBridge::reportLaunchFailure(408) && LLRemoteBridge::launchFailure == 76);
+    LLRemoteBridge::launchFailure = 0;
+    privacyAction.store(8);
     prepareHostDisplay(&computer);
-    assert(fixtureDisplayRequests.load() == 1);
+    qunsetenv("LLREMOTE_DISPLAY_RECOVERY");
+    assert(fixtureDisplayRequests.load() == 1 && releaseTicks.load() == 20);
+    fprintf(stdout, "Display recovery preflight waited for previous stream release before acknowledgement\n");
+    {
+        VideoWatch watch;
+        frameCaptured();
+        watch.start(0, false);
+        for (int i = 1; i <= 8; ++i) {
+            frameRendered();
+            assert(!watch.tick(750*i, true, true)); // static desktop
+        }
+        assert(watch.state == "rendering");
+        for (int i = 9; i <= 12; ++i) {
+            mouseMoved();
+            frameRendered();
+            assert(watch.tick(750*i, true, true) == (i == 12));
+        }
+        assert(!watch.tick(10000, true, true) && watch.state == "refreshing");
+        watch.start(11000, true);
+        for (int i = 1; i <= 8; ++i) assert(!watch.tick(11000 + 750*i, true, true));
+        assert(watch.state == "stalled");
+        for (int i = 1; i <= 2; ++i) {
+            frameCaptured(); frameRendered(); mouseMoved();
+            assert(!watch.tick(18000 + 750*i, true, true));
+        }
+        assert(watch.state == "rendering");
+        watch.start(20000, false);
+        for (int i = 1; i <= 4; ++i) assert(!watch.tick(20000 + 750*i, true, false));
+        assert(watch.action == VideoAction::Reset && watch.retried);
+        assert(!watch.noFramesAfterWake(23000));
+        watch.start(0, false, 1);
+        for (int i = 1; i <= 2; ++i) {
+            frameRendered();
+            assert(!watch.tick(750*i, false, true));
+        }
+        assert(watch.state.isEmpty() && watch.wakeId == 1);
+        for (int i = 3; i <= 6; ++i) assert(!watch.tick(750*i, false, true));
+        assert(watch.state == "resetting" && watch.action == VideoAction::Reset);
+        assert(!watch.noFramesAfterWake(4500) && watch.wakeId == 1);
+        for (int i = 7; i <= 10; ++i) assert(!watch.tick(750*i, false, true));
+        assert(!watch.noFramesAfterWake(7500));
+        for (int i = 11; i <= 14; ++i) assert(!watch.tick(750*i, false, true));
+        assert(watch.noFramesAfterWake(10500));
+        // IPC may run before the worker's first timer callback after resume.
+        const auto paused = watch;
+        assert(paused.noFramesAfterWake(15000) && !paused.noFramesAfterWake(15001));
+        frameRendered();
+        assert(!watch.noFramesAfterWake(10600)); // veto before the next 750 ms sample
+        assert(!watch.tick(11250, false, true));
+        frameRendered();
+        assert(!watch.tick(12000, false, true) && watch.state.isEmpty());
+        for (int i = 21; i <= 32; ++i) assert(!watch.tick(750*i, false, true));
+        assert(!watch.noFramesAfterWake(24000) && watch.state.isEmpty());
+        watch.start(0, false, 2);
+        for (int i = 1; i <= 8; ++i) {
+            mouseMoved(); frameRendered();
+            assert(!watch.tick(750*i, false, true));
+        }
+        assert(watch.state == "stalled" && !watch.noFramesAfterWake(6000));
+        watch.start(0, false, 3);
+        for (int i = 1; i <= 20; ++i) {
+            frameRendered();
+            assert(!watch.tick(750*i, false, true));
+        }
+        assert(!watch.retried && watch.state.isEmpty());
+        watch.start(0, false, 4);
+        for (int i = 1; i <= 3; ++i) assert(!watch.tick(750*i, false, true));
+        assert(!watch.tick(16000, false, true));
+        assert(!watch.retried && watch.state == "stalled" && !watch.noFramesAfterWake(16000));
+        watch.start(0, false, 5);
+        watch.physicalRefresh = true;
+        for (int i = 1; i <= 8; ++i) assert(watch.tick(750*i, false, true) == (i == 8));
+        assert(watch.state == "refreshing" && !watch.noFramesAfterWake(6000));
+        watch.resumeAfterRefresh(7000);
+        for (int i = 1; i <= 12; ++i) {
+            if (i >= 7) frameRendered();
+            assert(!watch.tick(7000 + 750*i, false, true));
+            assert(!watch.noFramesAfterWake(7000 + 750*i));
+        }
+        assert(watch.state.isEmpty() && watch.wakeId == 5);
+        fprintf(stdout, "Physical return: late stall, decoder retry, live veto, repeated and idle frames passed\n");
+        fprintf(stdout, "Static desktop, repeated frame, render stall, legacy host and bounded recovery passed\n");
+    }
     fprintf(stdout, "Authenticated display preflight completes before GameStream launch\n"); fflush(stdout);
     LLRemoteInput::watching.store(false);
     startSession(&computer, window, 1920, 1080);
@@ -510,6 +680,72 @@ int main(int argc, char** argv) {
     assert(privacyStatus()["mode"] == QJsonValue("disabled"));
     assert(privacyStatus()["error"] == QJsonValue(privacyMessage("inactive")));
     assert(!status()["available"].toBool());
+    assert(privacyStatus()["virtualPrivacy"].toBool());
+    assert(privacyStatus()["refreshAvailable"].toBool());
+    assert(!applyPrivacy({{"mode", "refresh"}, {"wallpaper", 3}}));
+    privacyAction.store(1);
+    QThread::msleep(80);
+    const auto switchDisplay = [&](const QString& mode, int outcome, const QString& expected, const QString& error) {
+        privacyAction.store(outcome);
+        assert(applyPrivacy({{"mode", mode}, {"wallpaper", 3}}));
+        assert(waitFor([] { return !privacyStatus()["pending"].toBool(); }));
+        const auto reply = privacyStatus();
+        assert(reply["mode"].toString() == expected);
+        assert(reply["error"].toString() == privacyMessage(error));
+    };
+    switchDisplay("off", 2, "off", {});
+    const auto videoWindow = SDL_GetWindowID(window);
+    assert(takeVideoAction(videoWindow + 1) == VideoAction::None);
+    assert(takeVideoAction(videoWindow) == VideoAction::Keyframe);
+    assert(takeVideoAction(videoWindow) == VideoAction::None);
+    // With no rendered frames the real client timer must request exactly
+    // one refresh over TLS. It must not release privacy or loop on failure.
+    assert(waitFor([&] { return refreshRequests.load() == 1 && !privacyStatus()["pending"].toBool(); }));
+    assert(privacyStatus()["mode"] == QJsonValue("off"));
+    assert(takeVideoAction(videoWindow) == VideoAction::Reset);
+    assert(waitFor([] { return privacyStatus()["videoState"] == QJsonValue("stalled"); }));
+    assert(privacyStatus()["wakeId"].toInt() == 0 && !privacyStatus()["noFramesAfterWake"].toBool());
+    assert(refreshRequests.load() == 1);
+    switchDisplay("refresh", 3, "off", "refreshFailed");
+    assert(refreshRequests.load() == 2);
+    assert(privacyStatus()["virtualActive"].toBool());
+    assert(takeVideoAction(videoWindow) == VideoAction::Reset);
+    switchDisplay("disabled", 3, "disabled", "physicalPending");
+    assert(privacyStatus()["physicalPending"].toBool());
+    assert(privacyStatus()["wakeId"].toInt() == 0);
+    switchDisplay("wake", 2, "disabled", {});
+    assert(!privacyStatus()["physicalPending"].toBool());
+    assert(!privacyStatus()["virtualActive"].toBool());
+    assert(takeVideoAction(videoWindow) == VideoAction::Keyframe);
+    const int wake = privacyStatus()["wakeId"].toInt();
+    assert(wake > 0);
+    assert(waitFor([] { return privacyStatus()["videoState"] == QJsonValue("resetting"); }));
+    assert(takeVideoAction(videoWindow) == VideoAction::Reset);
+    assert(waitFor([&] { return physicalRefreshes.load() == 1 && !privacyStatus()["pending"].toBool(); }));
+    assert(takeVideoAction(videoWindow) == VideoAction::Keyframe);
+    assert(waitFor([] { return privacyStatus()["noFramesAfterWake"].toBool(); }, 8000));
+    assert(privacyStatus()["wakeId"].toInt() == wake && refreshRequests.load() == 2 && physicalRefreshes.load() == 1);
+    frameRendered();
+    assert(!privacyStatus()["noFramesAfterWake"].toBool());
+    switchDisplay("off", 6, "disabled", "virtualFailed");
+    assert(privacyStatus()["wakeId"].toInt() == 0);
+    switchDisplay("off", 3, "disabled", "virtualFailed");
+    switchDisplay("off", 7, "disabled", "encoderFailed");
+    QThread::msleep(3100); // allow the previous manual refresh cooldown to expire
+    switchDisplay("off", 2, "off", {});
+    switchDisplay("refresh", 7, "off", "encoderStalled");
+    assert(privacyStatus()["virtualActive"].toBool());
+    privacyAction.store(4);
+    assert(waitFor([] { return privacyStatus()["error"] == QJsonValue(privacyMessage("localRelease")); }));
+    assert(privacyStatus()["wakeId"].toInt() == 0);
+    assert(takeVideoAction(videoWindow) == VideoAction::None);
+    assert(!applyPrivacy({{"mode", "refresh"}, {"wallpaper", 3}}));
+    switchDisplay("off", 2, "disabled", "localRelease");
+    assert(privacyRequests.load() == 7);
+    privacyAction.store(5);
+    QThread::msleep(80);
+    privacyAction.store(0);
+    fprintf(stdout, "Virtual privacy: delayed approval, stale request, off, wake, failed capture, retry, emergency release passed\n");
     stopSession();
     fprintf(stdout, "Privacy toggle connects from normal mode and reports the host reply\n"); fflush(stdout);
     LLRemoteInput::watching.store(true);

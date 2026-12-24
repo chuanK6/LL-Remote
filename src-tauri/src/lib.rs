@@ -114,6 +114,7 @@ pub fn run() {
             commands::save_sunshine_settings,
             commands::save_preferences,
             commands::set_virtual_display,
+            commands::restore_retained_display,
             commands::save_shortcuts,
             commands::trigger_shortcut,
             commands::edit_device,

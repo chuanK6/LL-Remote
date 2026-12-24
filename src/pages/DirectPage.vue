@@ -10,6 +10,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import PageHeading from '../components/PageHeading.vue'
 import AnnotationHostNotice from '../components/AnnotationHostNotice.vue'
+import SelectValue from '../components/SelectValue'
 
 const app = useAppStore()
 const route = useRoute()
@@ -134,6 +135,7 @@ onMounted(readAddresses)
             <label class="form-label" for="direct-address">本机网卡地址</label>
             <div class="direct-row">
               <select id="direct-address" v-model="localAddress" :disabled="readingAddresses || updating || !native">
+                <SelectValue />
                 <option value="" disabled>{{ readingAddresses ? '正在读取…' : '请选择地址' }}</option>
                 <option v-for="address in addresses" :key="address" :value="address">{{ address }}</option>
               </select>

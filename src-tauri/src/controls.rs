@@ -268,6 +268,10 @@ fn stream_area(_: u32, _: Option<&AppHandle>) -> Option<Area> {
     None
 }
 
+pub(crate) fn foreground_stream(pid: u32, app: &AppHandle) -> bool {
+    stream_area(pid, Some(app)).is_some()
+}
+
 pub async fn show_remote_window(runtime: &Runtime, owner: &WebviewWindow) -> Result<()> {
     let pid = {
         let session = runtime.session.lock().await;

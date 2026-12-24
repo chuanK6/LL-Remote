@@ -7,6 +7,12 @@ namespace Overlay { class OverlayManager; }
 
 namespace LLAnnotation {
 constexpr int EventCode = 0x4c50;
+constexpr int VideoEvent = 0x4c52;
+enum class VideoAction { None, Keyframe, Reset };
+VideoAction takeVideoAction(Uint32 window);
+void frameRendered();
+void frameCaptured();
+void mouseMoved();
 void prepareHostDisplay(NvComputer* computer);
 void startSession(NvComputer* computer, SDL_Window* window, int width, int height);
 void stopSession();

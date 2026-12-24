@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Check, FolderSync, Image as ImageIcon, MonitorOff, RefreshCw } from 'lucide-vue-next'
+import { Check, FolderSync, Image as ImageIcon, Monitor, MonitorOff, RefreshCw } from 'lucide-vue-next'
 import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, Shield, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { normalizeError, stageLabel } from '../domain'
@@ -47,6 +47,25 @@ const privacyMode = ref<PrivacyMode>('wallpaper')
 const privacyWallpaper = ref(1)
 const privacy = computed(() => session.value.privacyScreen)
 const privacyEnabled = computed(() => privacy.value?.mode === 'wallpaper' || privacy.value?.mode === 'off')
+const virtualOff = computed(() => privacy.value?.virtualPrivacy && privacy.value.mode === 'off')
+const virtualStandby = computed(() => privacy.value?.virtualPrivacy && privacyMode.value === 'off')
+const canWake = computed(() => virtualOff.value || (!privacyEnabled.value && (privacy.value?.virtualActive || privacy.value?.physicalPending)))
+const physicalReturn = computed(() => privacy.value?.available && privacy.value.virtualPrivacy
+  && privacy.value.mode === 'disabled' && !canWake.value && !!privacy.value.wakeId)
+const reconnectBlock = computed(() => session.value.sharing?.open ? '请先完成传输并关闭文件传输窗口。'
+  : session.value.annotation.toolbarOpen || session.value.annotation.strokes ? '请先清空标注并关闭画笔。' : '')
+const privacyStatus = computed(() => {
+  if (session.value.stage === 'reconnecting') return '正在重连…'
+  if (privacy.value?.videoState === 'refreshing') return '正在刷新…'
+  if (privacy.value?.pending) return virtualStandby.value ? '正在切换…' : '正在应用…'
+  if (privacy.value?.videoState === 'resetting') return '正在恢复画面…'
+  if (privacy.value?.videoState === 'checking') return '正在确认画面…'
+  if (privacy.value?.videoState === 'stalled') return '画面未更新'
+  if (virtualOff.value) return '仅虚拟屏'
+  if (privacy.value?.mode === 'off') return '已待机'
+  if (privacy.value?.mode === 'wallpaper') return '壁纸保护中'
+  return '已关闭'
+})
 const privacyChanged = computed(() => privacy.value?.mode !== privacyMode.value
   || (privacyMode.value === 'wallpaper' && privacyWallpaper.value !== privacy.value?.wallpaper))
 const privacyImages = import.meta.glob<string>('../assets/privacy-previews/*.jpg', {
@@ -136,8 +155,8 @@ function openPage(next: Page['id']) {
     return
   }
   page.value = next
-  if (next === 'security' && privacyEnabled.value) {
-    privacyMode.value = privacy.value?.mode === 'off' ? 'off' : 'wallpaper'
+  if (next === 'security' && (privacyEnabled.value || canWake.value || physicalReturn.value)) {
+    privacyMode.value = privacy.value?.mode === 'wallpaper' ? 'wallpaper' : 'off'
     privacyWallpaper.value = privacy.value?.wallpaper || 1
   }
   if (next === 'security' && !privacy.value?.available && !privacy.value?.pending) {
@@ -153,6 +172,7 @@ function showMenu() {
 }
 function escape(event: KeyboardEvent) {
   if (!expanded.value || event.key !== 'Escape' || event.isComposing || event.repeat || event.defaultPrevented) return
+  if (event.target instanceof HTMLOptionElement) return
   event.preventDefault()
   if (page.value) showMenu()
   else void layout(false)
@@ -224,6 +244,10 @@ function apply(patch: SessionPatch) {
 }
 function setPrivacyEnabled(enabled: boolean) {
   return apply({ kind: 'privacyScreen', mode: enabled ? privacyMode.value : 'disabled', wallpaper: privacyWallpaper.value })
+}
+function reconnectVideo() {
+  const wakeId = privacy.value?.wakeId
+  if (wakeId && physicalReturn.value && !reconnectBlock.value) void apply({ kind: 'reconnectVideo', wakeId })
 }
 async function applyQuality() {
   if (!qualityChanged.value) return
@@ -362,15 +386,16 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
         <section v-else-if="page === 'security'" class="settings-page privacy-page" aria-label="隐私屏设置">
           <div class="privacy-heading">
             <strong>隐私屏</strong>
-            <span class="privacy-status" :class="{ live: privacyEnabled }" role="status">{{ privacy?.pending ? '正在应用…' : privacy?.mode === 'off' ? '已关屏' : privacy?.mode === 'wallpaper' ? '壁纸保护中' : '已关闭' }}</span>
+            <span class="privacy-status" :class="{ live: privacyEnabled && !privacy?.pending && privacy?.videoState !== 'stalled' }" role="status">{{ privacyStatus }}</span>
             <ToggleSwitch label="隐私屏" :model-value="privacyEnabled" :disabled="controlsDisabled || privacy?.pending"
               @update:model-value="setPrivacyEnabled" />
           </div>
           <div class="privacy-modes" role="group" aria-label="隐私屏模式">
-            <button type="button" :aria-pressed="privacyMode === 'wallpaper'" @click="privacyMode = 'wallpaper'">
+            <button type="button" :aria-pressed="privacyMode === 'wallpaper'" :disabled="privacy?.pending || virtualOff"
+              :title="virtualOff ? '先开启显示器，再切换壁纸' : undefined" @click="privacyMode = 'wallpaper'">
               <ImageIcon :size="16" />显示壁纸
             </button>
-            <button type="button" :aria-pressed="privacyMode === 'off'" @click="privacyMode = 'off'">
+            <button type="button" :aria-pressed="privacyMode === 'off'" :disabled="privacy?.pending" @click="privacyMode = 'off'">
               <MonitorOff :size="16" />关闭屏幕
             </button>
           </div>
@@ -388,20 +413,61 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
               <button type="button" aria-label="下一张壁纸" title="下一张壁纸" @click="stepWallpaper(1)"><ChevronRight :size="17" /></button>
             </div>
           </template>
+          <div v-else-if="session.stage === 'reconnecting'" class="privacy-standby" role="status">
+            <RefreshCw :size="32" />
+            <strong>正在重连画面</strong>
+            <span>正在退出本次远控并重新连接，请暂停键鼠操作。</span>
+          </div>
+          <div v-else-if="virtualStandby && physicalReturn" class="privacy-standby privacy-virtual">
+            <Monitor :size="32" :stroke-width="1.5" />
+            <strong>已切回实体屏</strong>
+            <span>{{ reconnectBlock || '画面卡住时可退出本次远控并重新连接。画面和声音会中断。' }}</span>
+            <button type="button" class="secondary privacy-reconnect"
+              :disabled="controlsDisabled || privacy?.pending || !!reconnectBlock" @click="reconnectVideo">
+              <RefreshCw :size="15" />重连画面
+            </button>
+            <button type="button" class="primary privacy-apply" :disabled="controlsDisabled || privacy?.pending"
+              @click="setPrivacyEnabled(true)">关闭显示器</button>
+          </div>
+          <div v-else-if="virtualStandby" class="privacy-standby privacy-virtual">
+            <MonitorOff :size="32" :stroke-width="1.5" />
+            <strong>{{ virtualOff ? '实体屏已停止输出' : privacy?.virtualActive ? '当前使用虚拟屏' : '切换到虚拟屏' }}</strong>
+            <span v-if="virtualOff && privacy?.refreshAvailable">画面或鼠标卡住时，可刷新画面。刷新不会主动点亮实体屏。</span>
+            <span v-else-if="virtualOff">正在使用虚拟屏。若画面卡住，请点「开启显示器」。</span>
+            <span v-else-if="privacy?.virtualActive">开启显示器后会尝试切回实体屏。若实体屏未就绪，继续使用虚拟屏。</span>
+            <span v-else>被控端已开启虚拟显示器。关屏后实体屏将失去视频信号，远控改用虚拟屏。</span>
+            <button v-if="virtualOff && privacy?.refreshAvailable" type="button" class="secondary privacy-refresh"
+              :disabled="controlsDisabled || privacy.pending"
+              @click="apply({ kind: 'privacyScreen', mode: 'refresh', wallpaper: privacyWallpaper })">
+              <RefreshCw :size="15" />刷新画面
+            </button>
+            <button v-if="canWake" type="button"
+              class="primary privacy-wake" :disabled="controlsDisabled || privacy?.pending"
+              @click="apply({ kind: 'privacyScreen', mode: 'wake', wallpaper: privacyWallpaper })">
+              <Monitor :size="15" />{{ privacy?.physicalPending ? '重试开启显示器' : '开启显示器' }}
+            </button>
+            <button v-if="!virtualOff" type="button" class="privacy-apply" :class="canWake ? 'secondary' : 'primary'"
+              :disabled="controlsDisabled || privacy?.pending"
+              @click="setPrivacyEnabled(true)">{{ canWake ? '保持关屏并保护键鼠' : '关闭显示器' }}</button>
+          </div>
           <div v-else class="privacy-standby">
             <MonitorOff :size="34" :stroke-width="1.5" />
-            <strong>显示器待机</strong>
-            <span>需要显示器支持 DDC/CI</span>
+            <strong>开关显示器需先启用虚拟屏</strong>
+            <span>请在被控电脑停止接受控制，前往「设置 → 电源与屏幕」开启「虚拟显示器」，再重新接受控制。</span>
+            <span v-if="privacy?.available">当前隐私屏开关仅尝试 DDC/CI 待机，部分显示器不支持。若已启用虚拟屏，请更新两端程序。</span>
           </div>
-          <div v-if="privacy?.error || (!privacy?.available && native)" class="privacy-message" role="status">
+          <div v-if="session.stage !== 'reconnecting' && (privacy?.error || (!privacy?.available && native))" class="privacy-message" role="status">
             <span>{{ privacy?.error || '正在连接隐私屏…' }}</span>
             <button v-if="!privacy?.available && privacy?.error" type="button" aria-label="重连隐私屏" title="重连隐私屏"
               :disabled="controlsDisabled || privacy.pending" @click="apply({ kind: 'privacyScreen', mode: 'retry', wallpaper: privacyWallpaper })">
               <RefreshCw :size="16" />
             </button>
           </div>
-          <button v-else-if="privacyEnabled && privacyChanged" type="button" class="primary privacy-apply"
+          <button v-else-if="privacyEnabled && privacyChanged && !virtualStandby" type="button" class="primary privacy-apply"
             :disabled="controlsDisabled || privacy?.pending" @click="setPrivacyEnabled(true)">应用更改</button>
+          <div v-else-if="virtualStandby" class="privacy-caption">
+            <span>本机紧急解除</span><span>Ctrl+Alt+Shift+F12</span>
+          </div>
           <div v-else class="privacy-caption">
             <span>{{ privacyMode === 'wallpaper' ? '内置壁纸' : '显示器电源' }}</span>
             <span v-if="privacyMode === 'wallpaper'" aria-live="polite">{{ privacyWallpaper }} / 13</span>
@@ -584,10 +650,14 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
 .wallpaper-grid img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
 .wallpaper-choice[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wallpaper-choice svg { position: absolute; right: 1px; bottom: 1px; color: white; background: var(--accent); border-radius: 50%; padding: 1px; }
-.wallpaper-grid button:hover, .privacy-modes button:hover { box-shadow: 0 0 0 2px var(--accent-border); }
+.wallpaper-grid button:hover, .privacy-modes button:enabled:hover { box-shadow: 0 0 0 2px var(--accent-border); }
+.privacy-modes button:disabled { color: var(--quiet); }
 .privacy-page button:focus-visible { outline: 2px solid var(--accent-pressed); outline-offset: 1px; }
 .privacy-standby { min-height: 242px; display: grid; justify-items: center; align-content: center; gap: 10px; color: var(--muted); }
-.privacy-standby span { font-size: var(--caption); }
+.privacy-standby span { max-width: 225px; font-size: var(--caption); line-height: 1.6; text-align: center; }
+.privacy-virtual { min-height: 214px; gap: 8px; padding: 10px; border-radius: 9px; background: var(--subtle); }
+.privacy-virtual strong { color: var(--text); }
+.privacy-virtual button { width: 100%; min-height: 32px; font-size: var(--small); }
 .privacy-message { color: var(--warning); line-height: 1.45; font-size: var(--caption); overflow-wrap: anywhere; }
 .privacy-message button { flex: none; width: 30px; height: 30px; background: var(--hover); color: var(--accent); }
 .privacy-apply { min-height: 32px; font-size: var(--small); padding: 4px; }

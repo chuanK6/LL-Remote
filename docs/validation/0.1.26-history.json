@@ -2,12 +2,502 @@
   "version": "0.1.26",
   "description": "Trial record for 0.1.26. Release facts are recorded in 0.1.26.json and the publication receipt.",
   "records": {
+    "packaging-v16": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v16.zip",
+      "sourcesPackage": "release/LLRemote-Sources-0.1.26-v16.zip",
+      "scope": "运行包移出 docs 和 notices，保留 licenses 中的许可证与版权声明，独立交付匹配源码。打包与同步脚本支持试用后缀；原正式目录和旧试用目录未替换。",
+      "wallpapers": {
+        "input": "用户桌面 tp 中的 1.webp 至 13.webp",
+        "count": 13,
+        "format": "PNG",
+        "bytes": 7307240,
+        "originalResolutionAndPixelsPreserved": true,
+        "qtDecodedImages": 13,
+        "qtRgbaPixelsMatchInput": true,
+        "frontendPreviewsMatch": true,
+        "frontendImage13": "Vite 内联 JPEG，其他 12 张以独立资源嵌入"
+      },
+      "frontend": "类型检查、Vite 生产构建及 81 项单元测试通过。",
+      "native": "Tauri Release 构建通过。独立测试副本隔离单实例标识并修改为 asInvoker；系统 WebView2 启动、中文和空格路径图片加载、PNG 预览、5 MB 上限与路径越界校验通过。未启动真实远控会话或修改系统显示。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1623,
+        "missingDependencies": 0,
+        "sourceArchiveVerified": true,
+        "zipCrcPassed": true,
+        "extractedFilesMatch": 1635,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "docsIncluded": false,
+        "noticesIncluded": false,
+        "licensesIncluded": true,
+        "zipBytes": 122966065,
+        "sourcesZipBytes": 53970525,
+        "previousV15ZipBytes": 181743634,
+        "zipSizeReductionPercent": 32.34,
+        "sha256": {
+          "LLRemote.exe": "0ad77a884f936aa6144522123b19732023da7e06864f3bee061da83f456e7b13",
+          "LLRemote-Portable-x64-0.1.26-v16.zip": "9140aa530327ed3b7804a6c3c67bca586b04214d31f12868dc9f7883f7915d26"
+        }
+      },
+      "limits": "未在管理员主程序或真实双机验证新壁纸保护、实体屏显示效果、多屏、Windows 10／4060 Ti。图片解码与程序启动不能证明实际远控桌面和输入保护可用。"
+    },
+    "annotation-firewall-v15": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v15.zip",
+      "scenario": "用户反馈 v14 首次启动时恢复旧规则报归属或设置冲突，手动刷新后可用。关联路径随安装目录变化。本机检查时已无故障时的规则和事务文件，无法确认当时具体不匹配的字段。",
+      "scope": "启动恢复失败会阻止后台重复清理。此前首次获得有效地址并未解除这一限制。现由启动尝试控制复核时机，等待 Sunshine 和本机绑定就绪后自动复核。缺少 GUID 记录且 Windows 仅返回 GUID 时，其他规则设置匹配才标记为接口待确认，最多额外重试三次。保留规则归属、进程和范围校验。",
+      "rust": "180 项通过，12 项忽略。覆盖启动清理失败、首次绑定后重新核验、持续冲突停止轮询、有限重试、地址变化及手动重试。",
+      "mockFirewall": "53 项通过。新增原目录、跨版本目录、自定义目录、未完成事务、用户修改端口和旧进程仍在运行。模拟先返回 GUID 再返回接口名，核对恢复与重新申请后的地址。",
+      "nativeReadOnly": "真实 PowerShell -File plan 普通路径和扩展路径两项通过，包含中文和空格。未修改本机防火墙。",
+      "frontend": "81 项单元测试通过，类型检查与生产构建通过。",
+      "bundle": {
+        "build": "Tauri Release 构建通过。",
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "c793822a207ae87f5c32bddf74cb0fd29fd10810e5fb1a7d9a19a5486c71a90b"
+        }
+      },
+      "limits": "未在管理员主程序中实测首次启动、真实防火墙恢复和双机辅助通道。虚拟屏升级建议仅记入更新日志。"
+    },
+    "display-v14": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v14.zip",
+      "scenario": "旧 Data 中虚拟显示器和接受控制已开启。启动日志反复出现 record-mismatch。诊断显示恢复记录不一致、LL 设备停用、问题码 22、其他屏幕正在输出。未取得故障机的机器恢复记录。",
+      "scope": "已停用的设备启动时可按当前桌面结束旧事务。手动关闭或重新开启时先检查非 LL 活动路径，必要时只停用 LL 设备，保留接受控制和旧会话文件。重新开启优先读取当前主屏或 Sunshine 指定的可用输出。防休眠开关独立。",
+      "replay": "用户提供的本地会话通过结构校验。模拟机器记录的应用布局文本差异，用提供的原屏快照模拟活动桌面。旧比较返回 record-mismatch，新流程通过启动、关闭及再开启，识别 2560×1440、240 Hz。模拟环境未进行布局应用或采集确认。",
+      "displayFixtures": {
+        "scope": "模拟 CCD、DDC、DXGI、PnP 和设备操作。覆盖旧记录失效、其他虚拟屏、扩展、复制、多屏、仅 LL 输出、空桌面、变更主屏后旧屏保留或拔出。重新开启从 1080p 60 Hz 125% 改为 1440p 144 Hz 150%，检查驱动配置。",
+        "returnRefreshAndAdapter": 326,
+        "boot": 14,
+        "offState": 19,
+        "win10": 25,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "profile": 14
+      },
+      "nativeReadOnly": "本机实体屏探测 5 项通过，1 块活动屏幕，125% 缩放，DDC 电源状态未知，LL 设备已停用。未改变驱动和显示状态。",
+      "frontend": "81 项单元测试通过。Playwright 设置页桌面与缩放模拟测试 12 项通过。类型检查和生产构建通过。",
+      "rust": "178 项通过，12 项忽略。含旧 Data 先识别当前桌面并保留会话文件，无其他输出时保留原记录与租约。",
+      "bundle": {
+        "build": "Tauri Release 构建通过。",
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "9ad2f357d123f38c8ae4ed16bc9ac30b000451a7bbc8b382c49bc4dd08832be1"
+        }
+      },
+      "limits": "未在故障机或管理员主程序实测开关、重启、真实多屏、远控中切换、Win10／4060 Ti 与双机采集。活动路径不证明显示器已点亮或串流画面可用。"
+    },
+    "annotation-firewall-v13": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v13.zip",
+      "scenario": "v12 在取消接受控制后提示规则恢复冲突。实际记录为 natpierce，Windows 在网卡消失后返回皎月连 SDK 接口 GUID。仅在内存替换网卡名即可通过原校验。",
+      "scope": "调整关闭、自动切换角色及正常退出顺序，避免后台同步在释放网卡前重新启动辅助服务。记录网卡 GUID，仅在恢复时识别同一接口。兼容 v12 保存的路径专属规则和 natpierce 固定 GUID。",
+      "mockFirewall": "47 项通过。覆盖网卡消失、GUID 大小写和花括号、未完成事务、v12 兼容、错误 GUID、不同网卡、用户改动、清理后重开。",
+      "native": "普通路径与扩展路径的 PowerShell -File plan 通过。使用真实 v12 记录与本机规则，v13 独立校验函数仅在恢复时接受该接口 GUID。另一次尝试模拟完整恢复时，模拟拦截未生效，Windows 拒绝了实际 Remove-NetFirewallRule 调用（错误 5）。复查本地及生效规则均仍在，原阻止范围和恢复文件未变。",
+      "rust": "176 项通过，12 项忽略。",
+      "frontend": "81 项单元测试通过，类型检查和生产构建通过。",
+      "bundle": {
+        "build": "Tauri Release 构建通过。",
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "7797ecd8a922359078107ba705dd1bbc930f29f54ef7ff9e7cb52e3fd6d89965"
+        }
+      },
+      "limits": "未用管理员主程序验证真实规则删除、开启和关闭接受控制、角色切换、退出或双机远控。"
+    },
+    "annotation-firewall-v12": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v12.zip",
+      "scenario": "被控端在辅助通道规则 apply 的策略检查阶段出现冲突，监听失败。不同目录占用旧版固定规则名可复现同一错误，未读取故障机实际规则。",
+      "scope": "按 Moonlight 规范化程序路径区分规则。兼容旧恢复记录，核对旧程序运行状态后清理匹配规则。其他目录规则无法确认归属时保留，独立创建并回读本次规则。",
+      "mockFirewall": "37 项通过，覆盖旧目录、切换网卡与地址、旧进程运行、无法读取进程、用户编辑、组织规则、异常中断、创建失败回退与再次开启。未修改实际防火墙。",
+      "nativeReadOnly": "两次真实 PowerShell -File plan 通过，覆盖含空格与中文的普通路径、扩展路径。",
+      "rust": "176 项通过，12 项忽略。",
+      "frontend": "81 项单元测试通过，类型检查、生产构建及 Tauri Release 构建通过。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "416536e35a878119c45e16aaac0ef409087d0dce3015fe9ef52fbcb4981409d3"
+        }
+      },
+      "limits": "未在故障机、管理员主程序或双机远控中实测。真实防火墙写入和辅助功能仍待验证。"
+    },
+    "display-v11": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v11.zip",
+      "scenario": "用户补充上次桌面为 UU 远程虚拟屏，重启后实体屏已亮。停止接受控制、关闭再开启 LL 虚拟显示器时仍提示布局变化。未取得故障机日志。",
+      "scope": "不按产品或屏幕名判断。非 LL 桌面已经输出时，核对当前布局并结束旧会话。重新开启优先读取实时模式。保留正常开机无屏恢复，新增本机明确关闭时仅移除 LL 路径的处理。",
+      "frontend": "81 项单元测试通过。未修改前端及 Moonlight，未重跑 Playwright 和 Qt 离屏测试。",
+      "rust": "175 项通过，12 项忽略。新增模拟重启后原桌面变化、采集延迟、释放旧记录、关闭和重新准备时保存新布局。",
+      "displayFixtures": {
+        "scope": "使用生产显示辅助代码，模拟 CCD、DDC、DXGI、PnP 与设备操作。覆盖不同屏幕身份、停用设备不重放旧布局、重新读取当前 DPI、混合输出手动关闭、保留第三方屏幕、采集失败回退、热插拔与最后可用输出保护。",
+        "boot": 14,
+        "offState": 19,
+        "win10": 25,
+        "returnRefreshAndAdapter": 265,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "profile": 14
+      },
+      "nativeReadOnly": "5 项本机实体屏探测通过，1 块实体屏、缩放 125%，DDC/CI 电源未知。只读检查显示 LL 设备已停用，问题码 22，重启禁用位已设置。未更改实际设备与桌面。",
+      "bundle": {
+        "build": "前端类型检查、生产构建及 Tauri Release 构建通过。",
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "5248cc59c41de2e91daa32d32f9bf3deb8c65610147e829ecb117efa2b3af882",
+          "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502"
+        }
+      },
+      "limits": "未在故障机、真实 UU 或其他第三方虚拟屏环境、管理员主程序、双机串流、真实重启、多屏热插拔或 Windows 10／4060 Ti 上验收。"
+    },
+    "display-v10": {
+      "date": "2026-12-24",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v10.zip",
+      "v9Feedback": "用户确认另一台被控电脑重启后不再黑屏。仍出现布局变化后无法关闭或切换虚拟屏，另有一次重启后提示先停止 Sunshine，接受控制失败。没有故障机日志，无法确定当时的显示路径或服务启动顺序。",
+      "scope": "核对机器与本地记录后，允许相同屏幕以当前模式完成交接。暂时失败时可重试，完整会话关闭功能复用两次采集检查。识别本次 LL 按虚拟屏模式启动的 Sunshine 采集服务并继续检查就绪。保留外部服务隔离和 v9 重启保护。",
+      "frontend": "81 项单元测试通过。未改前端及 Moonlight，未重跑 Playwright 和 Qt 离屏测试。",
+      "rust": "174 项通过，12 项忽略。覆盖授权重试时的服务选择、恢复记录交接重试与取消、仅机器记录及关闭功能时的采集检查。",
+      "displayFixtures": {
+        "scope": "模拟 CCD、DDC、DXGI、PnP 与设备操作。覆盖同一虚拟屏分辨率和刷新率变化、原屏接回时采用新模式、两次采集分别失败后回退、记录不符、提交前用户修改和旧会话交接。",
+        "boot": 14,
+        "offState": 19,
+        "win10": 25,
+        "returnRefreshAndAdapter": 198,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "profile": 14
+      },
+      "nativeReadOnly": "5 项实体屏探测通过。1 块实体屏、缩放 125%，DDC/CI 电源未知。LL 设备停用，问题码 22，重启禁用位已设置。脚本脱敏事件提取用模拟日志验证。驱动包与签名验证通过，未提权，只读安装计划报告已有设备和共享配置冲突。未操作真实设备或显示布局。",
+      "bundle": {
+        "build": "前端类型检查、生产构建及 Tauri Release 构建通过。",
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "26e557b058a0a181e7156a07d2dbf897fffe502575531c9fe48ac0432cb1dd82",
+          "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502"
+        }
+      },
+      "limits": "未在管理员主程序、故障机重启、实际 Sunshine 服务复用、双机桌面、多屏热插拔或 Windows 10／4060 Ti 上验收。模拟结果不代表故障机实测。"
+    },
+    "display-v9": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v9.zip",
+      "v8Feedback": "关机再开机正常，重启后远控黑屏，超过 90 秒重新连接仍黑屏。无法现场确认黑屏开始阶段，未取得被控机的启动或显示日志。",
+      "scope": "唯一 LL 设备已停用、当前没有输出时，按受保护的机器记录重新匹配原屏。已核对的旧会话可以交接。保护期内仅已配对连接唤醒后仍确认无活动路径时允许提前按需切换，启用和应用前复查。采集明确失败时尝试刷新唯一虚拟输出。新增启动类型与脱敏显示诊断。",
+      "frontend": "类型检查、生产构建与 81 项前端单元测试通过。未改前端或 Moonlight，本轮未重跑 Playwright 和 Qt 离屏测试。",
+      "rust": "Tauri Release 构建通过。170 项测试通过，12 项忽略。覆盖启动保护、设备延迟出现、旧会话交接后重新准备、实体屏接回取消启用。",
+      "displayFixtures": {
+        "scope": "模拟 CCD、DDC、DXGI、PnP 与驱动写操作。验证重启后原屏重新绑定、两次采集确认、保留原屏新模式、配置不符、未知显示器、查询失败、热插拔及刷新率回退。",
+        "boot": 14,
+        "offState": 19,
+        "win10": 25,
+        "returnRefreshAndAdapter": 147,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "profile": 14
+      },
+      "nativeReadOnly": "本机快速启动设置关闭，最近三次启动类型均为 0。当前用户登录任务不存在，无旧启动项。唯一 LL 设备问题码 22，禁用位已设置，1 条活动路径，LL 未输出。签名与驱动包校验通过。当前进程未提权，无法读取机器恢复记录，原生计划检查报告已有设备和共享配置冲突。未修改真实显示、设备或任务。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "b7a7a43dbb3bd885696552ca6ff714c2087b85ddc6ab4622ee1285f5d8d3e513",
+          "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502"
+        }
+      },
+      "limits": "未实测管理员主程序、故障机重启和关机再开机、双机画面、真实驱动启停、硬件热插拔、多屏和 Windows 10／4060 Ti。模拟恢复和采集接口就绪不能证明实际画面可用。"
+    },
+    "display-v8": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v8.zip",
+      "v7Feedback": "用户报告关闭 LL 登录自启动后重启，仍出现虚拟屏启用、实体屏不亮。v7 启用全局设备后，原屏未确认可用时会保留虚拟输出，LL 未启动时无法执行 90 秒保护。未取得故障机开机时的设备及布局读数。",
+      "scope": "v8 为唯一受管且绑定正确的设备设置重启禁用位。启动时检查旧版遗留，启用后与切屏前回读，未确认时不切到仅虚拟屏。新增设置提示和独立只读检查脚本。未创建新的登录任务或启动服务。",
+      "rust": "Tauri Release 构建通过。167 项测试通过，12 项忽略。覆盖旧设备保护顺序、用户资料缺失、设备冲突、缺失或错误回执不进入虚拟屏独占以及回滚。",
+      "frontend": "类型检查、生产构建、81 项单元测试和 58 项 Playwright 桌面及缩放测试通过。网页预览与模拟原生状态。",
+      "displayFixtures": {
+        "scope": "使用生产代码与模拟 SetupAPI、配置管理器、设备、显示和采集。包含保留其他配置位、部分启用失败、回读丢失、并发修改、未确认禁止切换与旧版设备迁移。",
+        "boot": 14,
+        "offState": 19,
+        "win10": 25,
+        "returnRefreshAndAdapter": 106,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "profile": 12
+      },
+      "nativeReadOnly": "本机当前用户 LL 登录任务不存在，未发现旧启动项。当前 LL 进程未运行，1 个兼容适配器，LL 实例已禁用，问题码 22，重启禁用位已设置，1 条活动显示路径且 LL 未输出。签名与驱动包只读校验通过。当前进程未提权，无法读取受保护的安装记录，原生计划检查提示已有设备和共享注册表配置冲突。未修改设备、任务或显示。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "1a0f564f0ab2a9303c2bcc19cae12a0cf53c30ae52625fbe229b13578dd01c3b",
+          "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502"
+        }
+      },
+      "limits": "未实测管理员写入、虚拟屏运行中重启、关闭自启动后冷启动、快速启动、卸载重装、真实双机、多屏或 Windows 10／4060 Ti。Windows 设备标志为内部实现。当前读数和模拟结果不能证明故障机重启后实体屏一定点亮。未重新验证 Qt 或网络协议。"
+    },
+    "display-v7": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v7.zip",
+      "v6Feedback": "用户报告重装并重启后虚拟屏仍启用，开屏后部分设备需退出远控再连。v6 控制端日志中一次开屏停帧，原地恢复未成功，重启串流后约 26.5 秒收到 503，退避后约 14.5 秒确认首帧。没有对应的被控端实测证据确认 503 的根因。",
+      "scope": "正常退出和启动时检查 LL 遗留输出，新 Data 默认关闭开关也会按本机记录尝试恢复。设备慢就绪时限时重查。开机保护期间不因 8 秒唤醒等待结束而自动启用新虚拟输出。开屏后确实持续停帧且安全检查通过时退出远控，清理自有组网，换用新会话和通道按原连接方式重新连接。",
+      "rust": "Tauri Release 构建通过。165 项测试通过，12 项忽略。覆盖设备清点失败及延迟枚举、唯一受管设备和空 Data、慢启动、正常渲染不退出、新会话状态隔离、取消、身份变更、退避与首帧确认。时序使用测试时钟。",
+      "frontend": "类型检查和生产构建通过，80 项单元测试、58 项 Playwright 桌面和缩放测试通过。界面使用网页预览和模拟原生状态。",
+      "displayFixtures": {
+        "scope": "使用模拟显示路径、DDC、DXGI 和设备操作，覆盖两次采集检查、驱动记录在清点后发生变化、布局冲突及回滚。未改动真实驱动和显示输出。",
+        "returnRefreshAndAdapter": 106,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "offState": 15,
+        "profile": 12,
+        "win10": 24
+      },
+      "qtOffscreen": "沿用 v6 Moonlight 和已有离屏测试程序，重新运行通过。覆盖开屏延迟停帧、重置解码、恢复渲染否决退出、重复帧、静止桌面和辅助进程 30 次续期等。真实 Moonlight 在本机回环模拟 launch 和 resume 的 HTTP 和 XML 503，4 项通过。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "0dd0c85b7868a416ffd7ae8c25c9aa346ecd5ebc63547b7b5f845621afdad6bb",
+          "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502"
+        }
+      },
+      "limits": "未实测管理员主程序、卸载重装后冷启动、真实双机与皎月连重建、开屏后连续桌面和键鼠、多屏、Windows 10 或 4060 Ti。便携程序未运行时无法主动恢复，最后可用输出不能强制关闭。"
+    },
+    "display-v6": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v6.zip",
+      "v5Feedback": "用户报告开屏后自动重连超时或 503，手动重连成功。本机控制端两次从开屏确认到自动重连约 6 秒，随后分别在 27920、28183 毫秒时未出首帧退出，手动连接分别在 14387、14201 毫秒确认首帧。本机日志未记录具体 503 响应或被控端对应的采集状态，无法认定唯一原因。",
+      "scope": "开屏后持续无新帧时，先在原串流中请求关键帧、重置解码，再尝试一次刷新唯一原实体屏的当前模式。未恢复才考虑重连。预检等待原串流释放，临时错误按 4、8 秒退避，最多追加两次启动，每次重新探测身份并等待渲染。",
+      "loopback": "scripts/test-display-recovery.py 使用临时目录、临时证书和回环服务，运行真实 Moonlight。launch、resume 各自收到 HTTP 503 和协议 XML 503 时，四种情况都无须关闭弹窗即以约定的退出码 75 返回。未建立真实 RTSP 视频流。",
+      "qtOffscreen": "Qt 离屏、TLS 回环与观看输入隔离通过。模拟旧串流延迟释放，确认预检等待释放。检查虚拟屏和实体屏刷新分离，延迟恢复、重复帧、静止桌面、刷新后恢复、无渲染、自动重连前新帧否决、503 与超时退出码。辅助进程通过 30 次续期和输出更新。",
+      "rust": "编译检查与 Release 构建通过。默认测试 161 项通过，12 项忽略。包含 503、超时再启动与成功、取消、身份变化、重试上限、开屏请求绑定及过期保护。时序使用测试时钟。",
+      "frontend": "类型检查与生产构建、80 项单元测试和 58 项 Playwright 桌面与缩放测试通过。界面测试使用网页预览或模拟原生状态。",
+      "displayFixtures": {
+        "scope": "模拟 Windows 显示、设备和采集，验证唯一原实体屏、强制应用相同模式、多屏、换屏、电源关闭和并发编辑。未切换本机屏幕。",
+        "returnRefreshAndAdapter": 94,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "offState": 15,
+        "profile": 12,
+        "win10": 24
+      },
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "b8a9a96511df6283ee674119012125e772489364698b1dcac37058e5f7e2ef58",
+          "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502"
+        }
+      },
+      "limits": "未实测管理员主程序、真实台式机双机开关屏、原连接连续渲染、自动重连后恢复桌面、鼠标跟随、多屏或 Windows 10／4060 Ti。模式提交成功、协议响应和渲染计数均不能单独证明远端桌面持续更新。"
+    },
+    "display-v5": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v5.zip",
+      "v4Feedback": "用户反馈笔记本正常，台式机开启显示器后偶发停帧，重连可恢复。尚未定位到唯一原因。",
+      "scope": "开屏后等待采集切换、检查渲染、尝试恢复解码，持续没有新渲染帧时有条件地重连一次。已切回实体屏时提供手动重连。显示兼容设备数量、归属和启用状态，支持从新目录恢复之前保留的 LL 输出。",
+      "frontend": "类型检查、生产构建、80 项单元测试和 58 项 Playwright 桌面与缩放测试通过。网页预览和模拟原生状态覆盖切回实体屏、重连、传输阻止重连和停帧提示。",
+      "rust": "编译检查和 Tauri Release 构建通过。默认测试 157 项通过，12 项忽略，其中 4 项只读测试另行执行通过。覆盖同一开屏只尝试一次、复核进程回执、传输和标注保护、过期及不完整状态、重复恢复、日志偏移与超时。",
+      "qtOffscreen": "重建 Moonlight 和对应源码包。离屏、TLS 回环和观看输入隔离通过。模拟延迟停帧、渲染恢复、重复画面、超过 15 秒时的过期采样、紧急解除及失败回执。实际辅助进程通过 30 次续期和输出更新。",
+      "displayFixtures": {
+        "scope": "模拟显示、采集、驱动及设备操作，含恢复中监视器身份消失、驱动绑定不可读、安装中断时保留唯一输出、双次采集确认和布局变更。",
+        "returnRefreshAndAdapter": 85,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "offState": 15,
+        "profile": 12,
+        "win10": 24
+      },
+      "nativeReadOnly": "本机实体屏探测 5 项通过，1 块实体屏，125% 缩放，电源读数未知。另验当前电源计划与空闲、显卡关联、主屏和缺失输出、恢复协议的两次 DXGI 检查。随包驱动与签名校验通过，环境计划报告已有虚拟显示设备及注册表配置冲突，未安装或修改驱动、未切换实际屏幕。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "751ab0bf52176260253c7235570cf3cf3212520005a8e74d14e3ff938c4c5572",
+          "engines/Moonlight/Moonlight.exe": "683f2b3ad51706268cb5e3f536480fb736a2fe9f1c1bf54765f099661df85290"
+        }
+      },
+      "limits": "尚未实测管理员主程序、真实双机切屏与串流重连、台式机开屏后画面和鼠标、重装后的实际驱动恢复、多屏及 Windows 10／4060 Ti。渲染计数或采集接口可用不能证明桌面内容已更新。"
+    },
+    "display-v4": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v4.zip",
+      "scope": "优先让虚拟屏使用实体屏的 DXGI 显卡。切换后确认跨厂商编码失败时，为下次接受控制安排临时 H.264 软件编码。稳定时降低完整显示探测频率。",
+      "rust": "编译检查和 Tauri Release 构建通过。默认测试 149 项通过，12 项忽略。其中 5 项另行执行通过，包含本机日志回放、显卡关联、空闲电源状态、主屏与缺失输出、恢复前后两次桌面复制检查。",
+      "timing": "模拟 650 毫秒检测耗时，60 秒内在第 0、8、16、24、32、40、48、56 秒执行 8 次。验证预检和检测中收到的变化。用模拟 Windows 消息验证显示变化、设备变化、显示电源亮暗及熄屏，排除重复状态、其他电源项及无效数据。真实 Windows 初始电源通知通过。未测游戏中的 CPU 占用。",
+      "encoder": {
+        "replay": "只读回放本机 v3 Sunshine 日志，识别 1 段 Intel 切到 NVIDIA 后 Quick Sync 无法编码的故障，切回和断开后状态清除。",
+        "fixtures": "测试第 8 次错误、手动与自动切屏共用的输出确认、回执之后的报错、预检、多连接、同厂商、显卡缺失、显式编码器、过期日志、未知记录和单次回退。",
+        "isolatedSunshine": "独立临时目录内仅绑定本机回环地址，关闭测试进程的显卡偏好设置接口。三次启动依次检测到 h264_qsv、libx264、h264_qsv，临时配置文件逐字节未变。未连接客户端或运行管理员采集服务。"
+      },
+      "frontend": "类型检查、生产构建、77 项单元测试和 54 项 Playwright 桌面与缩放测试通过，含软件编码提示与模拟原生状态。",
+      "qtOffscreen": "Qt 离屏、TLS 回环和观看模式输入隔离通过。用模拟回执验证初次编码失败解除保护和刷新时编码失败保留保护。实际辅助进程通过 30 次续期和输出更新。",
+      "displayFixtures": {
+        "scope": "模拟拓扑、驱动、显卡绑定和采集。核对 XML 适配器名称、原屏身份与输出、已有配置保护和恢复。",
+        "returnRefreshAndAdapter": 78,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "sleep": 11,
+        "offState": 10,
+        "profile": 12,
+        "win10": 20
+      },
+      "nativeReadOnly": "本机实体屏只读探测 5 项通过。1 块实体屏，125% 缩放，电源状态未知。DXGI 确认 Intel 输出和两个硬件显卡厂商。随包驱动签名通过，原生计划检查报告已有虚拟显示配置冲突，未安装驱动或改动现有配置。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "2d69ebdb5d1ddc36ac00cb63de3c6aaa25f70d0aa8f4bfb2673d567824067f1b",
+          "engines/Moonlight/Moonlight.exe": "46a42e24ada5a2cedccd3c902239c85ed10409faa77f0390b393bc5d930f1f0e"
+        }
+      },
+      "limits": "未实测管理员主程序、真实驱动显卡绑定、双机切屏后的画面与鼠标跟随、软件编码串流负载、多屏和 Windows 10／4060 Ti。启动时选中编码器不能证明实际视频可用。"
+    },
+    "display-v3": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v3.zip",
+      "v2Feedback": "用户实测被控端开启虚拟显示器后可关屏、开屏。关屏后画面和鼠标停住，键鼠输入仍能被识别，断开后恢复。本机只找到控制端同期会话记录，无法确认停帧发生在采集、传输或解码阶段。",
+      "scope": "安全面板和设置提示虚拟屏前提。切屏后请求关键帧，检查渲染进展及持续移鼠时的采集耗时标记。手动关屏期间可自动尝试一次恢复或手动刷新。不主动断开串流或点亮实体屏。",
+      "frontend": "类型检查、生产构建、76 项单元测试和 54 项 Playwright 桌面与缩放测试通过。用模拟原生状态检查 316×466 面板的提示、刷新、停帧警告、开屏和重试。",
+      "rust": "编译检查与 Tauri Release 构建通过。默认测试 139 项通过、10 项忽略。覆盖刷新请求类型、过期会话、缺失输出和恢复记录保留。",
+      "displayFixtures": {
+        "scope": "模拟 Windows 显示 API、设备操作和采集。含唯一 LL 输出、强制模式设置参数、刷新失败、身份和布局变化、恢复前后两次采集检查。",
+        "returnAndRefresh": 61,
+        "topology": 71,
+        "sleep": 11,
+        "offState": 10
+      },
+      "nativeReadOnly": "本机实体屏只读探测 5 项通过。1 块实体屏，125% 缩放，DDC/CI 电源状态未知。未更改驱动或显示输出。",
+      "qtOffscreen": "重建 Moonlight 和对应源码包。Qt 离屏及 TLS 回环通过。模拟帧计数、鼠标移动和显示操作，验证静止桌面、重复帧、无渲染、自动单次恢复、手动刷新失败仍保留保护、过期回执和紧急解除。实际辅助进程通过 30 次续期和输出更新。观看模式输入隔离测试通过。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "3a84096bd9ca8fa7570fdbeffecc23711c1b703097ef00c2822abcf324fd1bb6",
+          "engines/Moonlight/Moonlight.exe": "bcaef8d39288c292ad5e06868292135da4e138565350b342e608c5cf21a96d83"
+        }
+      },
+      "limits": "未实测管理员主程序、真实双机切屏、驱动重新应用显示模式、实际视频解码器重建、鼠标跟随、多屏和 Windows 10／4060 Ti。渲染统计与采集耗时仅作判断依据，不能证明画面内容已更新。"
+    },
+    "display-v2": {
+      "date": "2026-12-23",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v2.zip",
+      "scope": "包含 v1。开机和自动登录时优先唤醒实体屏，识别系统空闲熄屏。两端更新后可在安全面板关闭、开启显示器，恢复失败保留虚拟输出。",
+      "frontend": "类型检查和生产构建通过。75 项单元测试、54 项 Playwright 桌面和缩放测试通过。安全面板使用模拟原生状态，覆盖切换、重试及旧版兼容。",
+      "rust": "编译检查和 Tauri Release 构建通过。默认测试 139 项通过、10 项忽略，其中 3 项本机只读测试另行执行通过，剩余 7 项未执行。",
+      "displayFixtures": {
+        "scope": "模拟显示路径、显示器电源、采集和设备操作。恢复测试覆盖慢启动残留输出、身份不符、两次采集失败、唤醒失败、热插拔和用户改动。",
+        "return": 48,
+        "topology": 71,
+        "autoMode": 23,
+        "journal": 2,
+        "offState": 10,
+        "profile": 12,
+        "sleep": 11,
+        "win10": 20
+      },
+      "nativeReadOnly": "Windows 电源计划及当前会话空闲时间读取成功。检测到 1 块实体屏、125% 缩放，DDC/CI 电源状态未知。原生包检查、5 项探测、主屏与缺失输出检查、Rust 与 PowerShell 两次 DXGI 确认通过。未获取画面、切换实际输出或更改驱动。",
+      "qtOffscreen": "Qt 离屏和本机 TLS 回环通过。模拟关屏、过期回执、唤醒失败、重试和本地紧急解除。实际 Moonlight 辅助进程通过 30 次续期和输出更新。观看模式输入隔离测试通过。",
+      "bundle": {
+        "checkedNativeBinaries": 142,
+        "resourceFilesCompared": 1604,
+        "missingDependencies": 0,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sha256": {
+          "LLRemote.exe": "673af37591cf163588ab41ea436260311862c89a4c131ffdb0991d8b6ef4a352",
+          "engines/Moonlight/Moonlight.exe": "58abf27b4b6a25d7a684280e60e60e4ffd726bf08366d44a369016bea51b116d"
+        }
+      },
+      "limits": "未在管理员主程序、真实冷启动、双机串流、硬件关屏、多屏回接或 Windows 10／4060 Ti 环境实测。接口可创建不能证明远端画面可用。"
+    },
+    "dropdown-v1": {
+      "date": "2026-12-22",
+      "package": "release/LLRemote-Portable-x64-0.1.26-v1.zip",
+      "scope": "下拉菜单选中标记、悬停、键盘浏览、长名称和窄版画笔颜色。",
+      "frontend": "类型检查、前端构建、72 项单元测试及 52 项 Playwright 桌面和缩放测试通过。含模拟原生状态下的 620×380 手柄列表、会话菜单 Esc 和 440×50 色板。",
+      "webview2": "系统 WebView2 159.0.4402.72 独立宿主加载生产前端预览，临时启用预览手柄框检查悬停。帧率选择、回显和 Esc 取消通过。",
+      "qtOffscreen": "文件传输限速和本机目录列表用离屏控件检查已选、方向键导航与 Esc 取消，限速另验回车提交。高级设置用模拟选项及系统属性单独渲染 Moonlight 的 QML 下拉框。",
+      "limits": "未在管理员主程序、真实双机、Windows 10 或旧版 WebView2 中实测。"
+    },
     "user-confirmed-independent-package-test": {
       "date": "2026-12-22",
       "package": "release/LLRemote-Portable-x64-0.1.25-v1.zip",
       "result": "User confirmed the test succeeded.",
       "scope": "Independent portable package containing physical/virtual display switching and Sunshine settings changes.",
       "limits": "No per-device hardware matrix or two-machine log was supplied."
+    },
+    "user-confirmed-v1-through-v16-for-0.1.27": {
+      "date": "2026-12-24",
+      "targetVersion": "0.1.27",
+      "testedPackages": "0.1.26-v1 through 0.1.26-v16",
+      "result": "User confirmed all test-version features passed validation and requested publication as 0.1.27.",
+      "userStatement": "至此测试版的功能已全部验证通过，v1到v16",
+      "evidenceType": "user-reported acceptance",
+      "scope": "Final acceptance of the cumulative test-version features. Original per-version records and their limits remain unchanged.",
+      "limits": "No additional per-device hardware matrix or raw two-machine evidence was supplied with this confirmation."
     }
   }
 }

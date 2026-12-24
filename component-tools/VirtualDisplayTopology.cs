@@ -675,7 +675,7 @@ namespace LLRemote
                 if((identity==null || CanonicalInstance(current.Identities[i])!=identity) && ActiveSource(current,i) &&
                     outputs.ContainsKey(OutputName(current.Paths[i])) && String.Equals(OutputName(current.Paths[i]),selected,StringComparison.OrdinalIgnoreCase))
                 { selectedIdentity=current.Identities[i]; scale=ReadScale(current.Paths[i]); }
-            return Json(new {physicalAvailable=available,physicalCount=outputs.Count,powerKnownCount=known,powerOffCount=off,outputName=selected,
+            return Json(new {physicalAvailable=available,physicalCount=outputs.Count,activePaths=current.Paths.Length,powerKnownCount=known,powerOffCount=off,outputName=selected,
                 physicalLayout=Serialize(Without(current,identity)),preferredIdentity=selectedIdentity,scalePercent=scale});
         }
 
@@ -826,6 +826,10 @@ namespace LLRemote
 
         public static string Activate(string monitorInstance, int width, int height, double refreshRate)
         {
+            return Activate(monitorInstance, width, height, refreshRate, false);
+        }
+        public static string Activate(string monitorInstance, int width, int height, double refreshRate, bool onlyIfEmpty)
+        {
             NativeLayout original = null;
             bool changed = false;
             string layout = null;
@@ -860,7 +864,11 @@ namespace LLRemote
                     Position = new Point { X = 0, Y = 0 } };
                 NativeLayout desired = new NativeLayout { Paths = new DisplayPath[] { path }, Modes = new Mode[] { mode },
                     Identities = new string[] { identity } };
-                Apply(desired, delegate { changed = true; });
+                Apply(desired, delegate {
+                    if (onlyIfEmpty && Without(Query(QdcActivePaths), identity).Paths.Length != 0)
+                        throw new DisplayFailure("physical-returned", 0);
+                    changed = true;
+                });
                 NativeLayout applied = Query(QdcActivePaths);
                 layout = Serialize(applied);
                 if (applied.Paths.Length != 1 || applied.Identities[0] != identity)
@@ -938,13 +946,287 @@ namespace LLRemote
                 KnownPhysicalReturn(original, Parse(appliedSnapshot), current, CanonicalInstance(monitorInstance));
         }
 
+        // Attach the recorded physical desktop without dropping the capture
+        // source. The LL screen stays available to the right until DXGI has
+        // confirmed the intended physical output. Never persist this layout.
+        private static NativeLayout ExtendWithOwned(NativeLayout physical, NativeLayout current, string identity)
+        {
+            if (physical.Paths.Length == 0 || physical.Paths.Length >= MaxPaths ||
+                current.Paths.Length != 1 || !OwnActive(current, identity))
+                throw new DisplayFailure("display-layout-changed", 0);
+            DisplayPath own = current.Paths[0];
+            int right = Int32.MinValue, top = 0;
+            foreach (DisplayPath path in physical.Paths)
+            {
+                if (SourceKey(path.Source) == SourceKey(own.Source))
+                    throw new DisplayFailure("original-path-unavailable", 0);
+                SourceMode source = SourceFor(physical, path);
+                int edge = checked(source.Position.X + (int)source.Width);
+                if (edge > right) { right = edge; top = source.Position.Y; }
+            }
+            Mode mode = current.Modes[own.Source.ModeIndex];
+            mode.Info.Source.Position = new Point { X = right, Y = top };
+            own.Source.ModeIndex = (uint)physical.Modes.Length;
+            own.Target.ModeIndex = InvalidMode;
+            own.Flags = PathActive;
+            return new NativeLayout {
+                Paths = new List<DisplayPath>(physical.Paths) { own }.ToArray(),
+                Modes = new List<Mode>(physical.Modes) { mode }.ToArray(),
+                Identities = new List<string>(physical.Identities) { identity }.ToArray()
+            };
+        }
+
+        public static bool MatchesCurrent(string snapshot)
+        {
+            return Same(Semantics(Parse(snapshot, true)), Semantics(Query(QdcActivePaths)));
+        }
+
+        public static string SoleOwnedOutput(string monitorInstance)
+        {
+            string identity = CanonicalInstance(monitorInstance);
+            NativeLayout current = Query(QdcActivePaths);
+            return current.Paths.Length == 1 && OwnActive(current, identity) ? OutputName(current.Paths[0]) : null;
+        }
+
+        public static string RefreshOwnedOutput(string monitorInstance, string appliedLayout)
+        {
+            return RefreshSingleOutput(CanonicalInstance(monitorInstance), Parse(appliedLayout));
+        }
+
+        public static string RefreshReturnedOutput(string monitorInstance, string originalLayout)
+        {
+            NativeLayout original = Parse(originalLayout, true);
+            if (original.Paths.Length != 1) return null;
+            string identity = CanonicalInstance(original.Identities[0]);
+            if (identity == CanonicalInstance(monitorInstance)) return null;
+            string output = GetOutput(identity);
+            if (String.IsNullOrEmpty(output) || PhysicalPower(output) == false) return null;
+            return RefreshSingleOutput(identity, original);
+        }
+
+        private static string RefreshSingleOutput(string identity, NativeLayout expected)
+        {
+            // Reissue the live mode on the sole verified path even if the resolution
+            // is unchanged. This lets DXGI invalidate a stale duplication without
+            // cycling the driver, changing timing, or saving a new topology.
+            const uint SdcNoOptimization = 0x100;
+            NativeLayout current = Query(QdcActivePaths);
+            if (current.Paths.Length != 1 || !OwnActive(current, identity) ||
+                !Same(Semantics(current), Semantics(expected))) return null;
+            string output = OutputName(current.Paths[0]);
+            Func<bool> stillOwned = delegate {
+                NativeLayout live = Query(QdcActivePaths);
+                return live.Paths.Length == 1 && OwnActive(live, identity) &&
+                    SourceKey(live.Paths[0].Source) == SourceKey(current.Paths[0].Source) &&
+                    live.Paths[0].Target.Id == current.Paths[0].Target.Id &&
+                    AdapterKey(live.Paths[0].Target.Adapter) == AdapterKey(current.Paths[0].Target.Adapter) &&
+                    OutputName(live.Paths[0]) == output && Same(Semantics(current), Semantics(live));
+            };
+            if (SetDisplayConfig(1, current.Paths, (uint)current.Modes.Length, current.Modes,
+                SdcUseSupplied | SdcValidate) != 0 || !stillOwned()) return null;
+            if (SetDisplayConfig(1, current.Paths, (uint)current.Modes.Length, current.Modes,
+                SdcUseSupplied | SdcApply | SdcNoOptimization) != 0) return null;
+            return stillOwned() ? output : null;
+        }
+
+        private static bool OriginalBesideOwned(NativeLayout original, NativeLayout current, string identity)
+        {
+            if (original.Paths.Length == 0 || !OwnActive(current, identity)) return false;
+            NativeLayout physical = Without(current, identity);
+            if (physical.Paths.Length != original.Paths.Length) return false;
+            // A hot-plug can leave the virtual screen at (0,0) and put the
+            // entire original desktop next to it. Permit a single translation;
+            // retain checks for resolution, clone groups and relative positions.
+            int first = Array.IndexOf(physical.Identities, original.Identities[0]);
+            if (first < 0) return false;
+            Point from = SourceFor(physical, physical.Paths[first]).Position;
+            Point to = SourceFor(original, original.Paths[0]).Position;
+            if (from.X != to.X || from.Y != to.Y)
+            {
+                int own = Array.IndexOf(current.Identities, identity);
+                if (own < 0) return false;
+                Point primary = SourceFor(current, current.Paths[own]).Position;
+                if (primary.X != 0 || primary.Y != 0) return false;
+                for (int i = 0; i < physical.Modes.Length; ++i)
+                {
+                    physical.Modes[i].Info.Source.Position.X += to.X - from.X;
+                    physical.Modes[i].Info.Source.Position.Y += to.Y - from.Y;
+                }
+            }
+            return Same(Semantics(physical), Semantics(original));
+        }
+
+        public static bool NoActivePaths()
+        {
+            return Query(QdcActivePaths).Paths.Length == 0;
+        }
+
+        // Called only after the protected installation record and LL monitor
+        // have been verified. Read one live snapshot. Never apply it here.
+        public static string InspectSession(string originalSnapshot, string monitorInstance)
+        {
+            string identity = CanonicalInstance(monitorInstance);
+            NativeLayout original = Parse(originalSnapshot, true);
+            NativeLayout live = Query(QdcActivePaths);
+            string snapshot = Serialize(live);
+            if (live.Paths.Length == 0) return Json(new { kind = "empty" });
+            bool owned = OwnActive(live, identity);
+            if (owned && live.Paths.Length == 1)
+                return Json(new { kind = "virtual", layout = snapshot });
+            NativeLayout physical = Without(live, identity);
+            bool sameTargets = original.Paths.Length == physical.Paths.Length &&
+                new HashSet<string>(original.Identities, StringComparer.Ordinal).SetEquals(physical.Identities);
+            // A saved desktop is a fallback, not an inventory of screens that
+            // must stay connected. Without an LL path there is nothing to move.
+            if (!owned) return Json(new { kind = sameTargets ? "physical" : "current", layout = snapshot,
+                primary = live.Identities[PhysicalIndex(live, null)] });
+            // A single original monitor may have returned at another mode
+            // beside LL. Keep its live timings and make it primary on return.
+            // Do not infer a different multi-monitor arrangement or clone group.
+            if (sameTargets && physical.Paths.Length == 1 &&
+                SourceKey(live.Paths[0].Source) != SourceKey(live.Paths[1].Source))
+            {
+                physical.Modes[0].Info.Source.Position = new Point();
+                return Json(new { kind = "beside", layout = snapshot, physical = Serialize(physical) });
+            }
+            if (OriginalBesideOwned(original, live, identity))
+                return Json(new { kind = "beside", layout = snapshot, physical = originalSnapshot });
+            // Only an explicit local close may use this alternative. Preserve
+            // every other target, clone group, mode and relative position.
+            // When LL was primary, translate the remaining desktop as a unit.
+            int primary = PhysicalIndex(physical, null);
+            Point origin = SourceFor(physical, physical.Paths[primary]).Position;
+            for (int i = 0; i < physical.Modes.Length; ++i)
+            {
+                checked {
+                    physical.Modes[i].Info.Source.Position.X -= origin.X;
+                    physical.Modes[i].Info.Source.Position.Y -= origin.Y;
+                }
+            }
+            return Json(new { kind = "mixed", layout = snapshot, physical = Serialize(physical),
+                primary = physical.Identities[primary] });
+        }
+
+        public static string StagePhysicalReturn(string originalSnapshot, string appliedSnapshot, string monitorInstance,
+            bool allowInactive, bool bootDisabled)
+        {
+            string identity = CanonicalInstance(monitorInstance);
+            NativeLayout original = Parse(originalSnapshot, true);
+            NativeLayout applied = Parse(appliedSnapshot);
+            NativeLayout current = Query(QdcActivePaths);
+            if (!ValidAppliedForRestore(original, applied, identity))
+                throw new DisplayFailure("applied-layout-invalid", 0);
+            // An initially headless host has no target to attach by name.
+            // Only an already active desktop may replace the LL output.
+            if (original.Paths.Length == 0)
+            {
+                if (Without(current, identity).Paths.Length == 0) return Json(new { ready = false });
+                return Json(new { ready = true, staged = false, layout = Serialize(current) });
+            }
+            if (Same(Semantics(original), Semantics(current)))
+                return Json(new { ready = true, staged = false, layout = Serialize(current) });
+            if (bootDisabled && original.Paths.Length == current.Paths.Length &&
+                new HashSet<string>(original.Identities, StringComparer.Ordinal).SetEquals(current.Identities))
+            {
+                // Windows may choose a different refresh rate on restart.
+                // Observe the returned desktop without overwriting its mode.
+                return Json(new { ready = true, staged = false, keepCurrent = true, layout = Serialize(current) });
+            }
+            // The last stream used only LL. On a fresh PnP start that device
+            // can already be disabled, leaving no source to extend or roll back.
+            if (bootDisabled && applied.Paths.Length == 1 && current.Paths.Length == 0)
+            {
+                if (!allowInactive) return Json(new { ready = false, empty = true });
+                try
+                {
+                    NativeLayout rebound = Rebind(original, Query(QdcAllPaths), identity);
+                    Apply(rebound, delegate {
+                        if (!NoActivePaths()) throw new DisplayFailure("display-layout-changed", 0);
+                    });
+                }
+                catch (DisplayFailure failure)
+                {
+                    if (failure.Code == "original-monitor-unavailable" || failure.Code == "original-path-unavailable")
+                        return Json(new { ready = false, connected = false, empty = NoActivePaths() });
+                    if (failure.Code == "display-validation-failed" || failure.Code == "display-apply-failed")
+                        return Json(new { ready = false, applyFailed = true, empty = NoActivePaths() });
+                    throw;
+                }
+                if (!MatchesCurrent(originalSnapshot)) return Json(new { ready = false, conflict = true });
+                return Json(new { ready = true, staged = false, rebound = true, layout = originalSnapshot });
+            }
+            if (OriginalBesideOwned(original, current, identity))
+                return Json(new { ready = true, staged = false, beside = true, layout = Serialize(current) });
+            if (current.Paths.Length != 1 || !OwnActive(current, identity) ||
+                !Same(Semantics(current), Semantics(applied)))
+                return Json(new { ready = false, conflict = true });
+
+            // QDC_ONLY_ACTIVE_PATHS cannot see a monitor that LL itself
+            // detached. Look up every saved identity in ALL_PATHS instead.
+            NativeLayout desired;
+            try
+            {
+                NativeLayout candidates = MergeRestoreCandidates(Query(QdcAllPaths), current);
+                desired = ExtendWithOwned(Rebind(original, candidates, identity), current, identity);
+            }
+            catch (DisplayFailure failure)
+            {
+                if (CanDefer(original, current, identity, failure.Code))
+                    return Json(new { ready = false, connected = false });
+                throw;
+            }
+            if (!allowInactive) return Json(new { ready = false, connected = true });
+            string before = Serialize(current), expected = Serialize(desired);
+            Apply(desired, delegate {
+                if (!MatchesCurrent(before)) throw new DisplayFailure("display-layout-changed", 0);
+            });
+            NativeLayout actual = Query(QdcActivePaths);
+            if (!Same(Semantics(desired), Semantics(actual)))
+            {
+                // A driver can adjust a mode despite SDC_VALIDATE. Undo only
+                // our own addition, never a newly connected third display.
+                if (KnownPhysicalReturn(original, applied, actual, identity))
+                    RollbackPhysicalReturn(before, Serialize(actual), null, identity);
+                return Json(new { ready = false, connected = true });
+            }
+            return Json(new { ready = true, staged = true, layout = expected });
+        }
+
+        public static bool RollbackPhysicalReturn(string appliedSnapshot, string stagedSnapshot,
+            string originalSnapshot, string monitorInstance)
+        {
+            string identity = CanonicalInstance(monitorInstance);
+            NativeLayout applied = Parse(appliedSnapshot);
+            NativeLayout staged = Parse(stagedSnapshot);
+            if (!OwnActive(applied, identity) ||
+                (applied.Paths.Length != 1 && !Same(Semantics(applied), Semantics(staged)))) return false;
+            NativeLayout current = Query(QdcActivePaths);
+            if (Same(Semantics(current), Semantics(applied))) return true;
+            if (current.Paths.Length != 0 && !Same(Semantics(current), Semantics(staged)) &&
+                (String.IsNullOrEmpty(originalSnapshot) ||
+                !Same(Semantics(current), Semantics(Parse(originalSnapshot, true))))) return false;
+            NativeLayout rollback = Rebind(applied, MergeRestoreCandidates(Query(QdcAllPaths), current), null);
+            string before = Serialize(current);
+            Apply(rollback, delegate {
+                if (!MatchesCurrent(before)) throw new DisplayFailure("display-layout-changed", 0);
+            });
+            return MatchesCurrent(appliedSnapshot);
+        }
+
         public static string Restore(string originalSnapshot, string appliedSnapshot, string monitorInstance, bool explicitRestore,
             bool allowDeferred, bool allowPhysicalReturn)
+        {
+            return Restore(originalSnapshot, appliedSnapshot, monitorInstance, explicitRestore, allowDeferred, allowPhysicalReturn, null);
+        }
+        public static string Restore(string originalSnapshot, string appliedSnapshot, string monitorInstance, bool explicitRestore,
+            bool allowDeferred, bool allowPhysicalReturn, string expectedCurrent)
         {
             try
             {
                 NativeLayout original = Parse(originalSnapshot, allowDeferred);
                 NativeLayout current = Query(QdcActivePaths);
+                if (!String.IsNullOrEmpty(expectedCurrent) && !Same(Semantics(current), Semantics(Parse(expectedCurrent, true))))
+                    return Json(new { restored = false, deferred = false, conflict = true, error = "display-layout-changed" });
                 if (Same(Semantics(current), Semantics(original)))
                     return Json(new { restored = true, deferred = false, conflict = false });
                 string identity = String.IsNullOrEmpty(monitorInstance) ? null : CanonicalInstance(monitorInstance);
@@ -982,7 +1264,10 @@ namespace LLRemote
                 }
                 if (restoration == null)
                     restoration = Rebind(original, MergeRestoreCandidates(Query(QdcAllPaths), current), identity);
-                Apply(restoration);
+                Apply(restoration, delegate {
+                    if (!Same(Semantics(current), Semantics(Query(QdcActivePaths))))
+                        throw new DisplayFailure("display-layout-changed", 0);
+                });
                 bool restored = Same(Semantics(Query(QdcActivePaths)), Semantics(original));
                 return Json(new { restored = restored, deferred = false, conflict = false,
                     error = restored ? null : "original-layout-not-applied" });
@@ -1021,7 +1306,7 @@ namespace LLRemote
         public static bool ValidateAppliedForRestore(string originalSnapshot, string appliedSnapshot, string monitorInstance)
         {
             try {
-                return ValidAppliedForRestore(Parse(originalSnapshot), Parse(appliedSnapshot), CanonicalInstance(monitorInstance));
+                return ValidAppliedForRestore(Parse(originalSnapshot, true), Parse(appliedSnapshot), CanonicalInstance(monitorInstance));
             } catch (Exception) { return false; }
         }
         public static bool CanDeferRestore(string originalSnapshot, string currentSnapshot, string monitorInstance, string code)

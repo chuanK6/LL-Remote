@@ -184,8 +184,45 @@ index 574098a..1b1d850 100644
 +    }
      emit errorTimeout();
  }
+diff --git a/app/gui/AutoResizingComboBox.qml b/app/gui/AutoResizingComboBox.qml
+index 1aaab5a..eff8294 100644
+--- a/app/gui/AutoResizingComboBox.qml
++++ b/app/gui/AutoResizingComboBox.qml
+@@ -6,6 +6,32 @@ import SystemProperties 1.0
+ 
+ // https://stackoverflow.com/questions/45029968/how-do-i-set-the-combobox-width-to-fit-the-largest-item
+ ComboBox {
++    id: combo
++    delegate: ItemDelegate {
++        id: row
++        readonly property bool current: combo.currentIndex === index
++        width: ListView.view.width
++        leftPadding: 12
++        rightPadding: 32
++        text: model[combo.textRole]
++        font.bold: current
++        hoverEnabled: combo.hoverEnabled
++        highlighted: combo.highlightedIndex === index
++        background: Rectangle {
++            implicitHeight: 36
++            color: row.current ? "#2456a6" : row.highlighted ? "#595959" : "transparent"
++        }
++        Image {
++            anchors.right: parent.right
++            anchors.rightMargin: 10
++            anchors.verticalCenter: parent.verticalCenter
++            visible: row.current
++            width: 16
++            height: 16
++            source: "qrc:/qt-project.org/imports/QtQuick/Controls/Material/images/check.png"
++        }
++    }
++
+     property int textWidth
+     property int desiredWidth : leftPadding + textWidth + indicator.width + rightPadding
+     property int maximumWidth : parent.width
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d7..d678526 100644
+index 2b701d7..690de7e 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
 @@ -1,4 +1,6 @@
@@ -314,6 +351,14 @@ index 2b701d7..d678526 100644
  
      // Restore the default logger for all libraries before shutting down ours
  #if SDL_VERSION_ATLEAST(3, 0, 0)
+@@ -1072,5 +1113,6 @@ int main(int argc, char *argv[])
+     fflush(stdout);
+ #endif
+ 
+-    return err;
++    const int launchFailure = LLRemoteBridge::launchFailure.load();
++    return launchFailure ? launchFailure : err;
+ }
 diff --git a/app/path.cpp b/app/path.cpp
 index fd3ddd7..6ec1448 100644
 --- a/app/path.cpp
@@ -665,10 +710,12 @@ index 29e218d..b6d2469 100644
      if ((event->state == SDL_PRESSED) &&
              (event->keysym.mod & KMOD_CTRL) &&
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fd..1a38d88 100644
+index c5bd1fd..ff57f67 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
-@@ -2,10 +2,12 @@
+@@ -1,11 +1,14 @@
+ #include "input.h"
++#include "../../llremote/llannotation.h"
  
  #include <Limelight.h>
  #include "SDL_compat.h"
@@ -681,7 +728,7 @@ index c5bd1fd..1a38d88 100644
      if (m_NeedsManualCaptureOnLeave) {
          // SDL on Windows doesn't send the mouse button up until the mouse re-enters the window
          // after leaving it. This breaks some of the Aero snap gestures, so we'll capture it to
-@@ -28,6 +30,7 @@ void SdlInputHandler::notifyMouseLeave()
+@@ -28,6 +31,7 @@ void SdlInputHandler::notifyMouseLeave()
  
  void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
  {
@@ -689,7 +736,7 @@ index c5bd1fd..1a38d88 100644
      int button;
  
      if (event->which == SDL_TOUCH_MOUSEID) {
-@@ -92,6 +95,7 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
+@@ -92,6 +96,7 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
  
  void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
  {
@@ -697,7 +744,21 @@ index c5bd1fd..1a38d88 100644
      if (!isCaptureActive()) {
          // Not capturing
          return;
-@@ -180,6 +184,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+@@ -159,6 +164,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+         }
+         if (mouseInVideoRegion || m_MouseWasInVideoRegion || m_PendingMouseButtonsAllUpOnVideoRegionLeave) {
+             LiSendMousePositionEvent((short)x, (short)y, dst.w, dst.h);
++            LLAnnotation::mouseMoved();
+         }
+ 
+         // Adjust the cursor visibility if applicable
+@@ -175,11 +181,13 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+     }
+     else {
+         LiSendMouseMoveEvent(xrel, yrel);
++        LLAnnotation::mouseMoved();
+     }
+ }
  
  void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
  {
@@ -705,7 +766,7 @@ index c5bd1fd..1a38d88 100644
      if (!isCaptureActive()) {
          // Not capturing
          return;
-@@ -300,7 +305,9 @@ void SdlInputHandler::updatePointerRegionLock()
+@@ -300,7 +308,9 @@ void SdlInputHandler::updatePointerRegionLock()
      }
  
      // If region lock is enabled, grab the cursor so it can't accidentally leave our window.
@@ -729,7 +790,7 @@ index 0ddc778..9088789 100644
  #include <QtMath>
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..cdf733e 100644
+index 40c1e59..63949d1 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,4 +1,8 @@
@@ -844,7 +905,20 @@ index 40c1e59..cdf733e 100644
      try {
          NvHTTP http(m_Computer);
          http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
-@@ -1712,6 +1761,7 @@ bool Session::startConnectionAsync()
+@@ -1620,9 +1669,12 @@ bool Session::startConnectionAsync()
+                       !m_Preferences->multiController,
+                       rtspSessionUrl);
+     } catch (const GfeHttpResponseException& e) {
++        if (LLRemoteBridge::reportLaunchFailure(e.getStatusCode())) return false;
+         emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
+         return false;
+     } catch (const QtNetworkReplyException& e) {
++        if (e.getError() == QNetworkReply::TimeoutError && LLRemoteBridge::reportLaunchFailure(408)) return false;
++        if (e.getError() == QNetworkReply::ServiceUnavailableError && LLRemoteBridge::reportLaunchFailure(503)) return false;
+         emit displayLaunchError(e.toQString());
+         return false;
+     }
+@@ -1712,6 +1764,7 @@ bool Session::startConnectionAsync()
          return false;
      }
  
@@ -852,7 +926,7 @@ index 40c1e59..cdf733e 100644
      emit connectionStarted();
      return true;
  }
-@@ -1814,6 +1864,9 @@ void Session::exec()
+@@ -1814,6 +1867,9 @@ void Session::exec()
      SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
  
      // We always want a resizable window with High DPI enabled
@@ -862,7 +936,7 @@ index 40c1e59..cdf733e 100644
      Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
  
      // If we're starting in windowed mode and the Moonlight GUI is maximized or
-@@ -1877,6 +1930,7 @@ void Session::exec()
+@@ -1877,6 +1933,7 @@ void Session::exec()
      }
  
      m_InputHandler->setWindow(m_Window);
@@ -870,10 +944,20 @@ index 40c1e59..cdf733e 100644
  
      QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
      QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
-@@ -1995,6 +2049,11 @@ void Session::exec()
+@@ -1995,6 +2052,21 @@ void Session::exec()
              continue;
          }
  #endif
++        if (event.type == SDL_USEREVENT && event.user.code == LLAnnotation::VideoEvent) {
++            const auto action = LLAnnotation::takeVideoAction(event.user.windowID);
++            if (action == LLAnnotation::VideoAction::None || !m_VideoDecoder) continue;
++            if (action == LLAnnotation::VideoAction::Keyframe || (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_MINIMIZED)) {
++                LiRequestIdrFrame();
++                continue;
++            }
++            // Use the native session reset path, including the IDR and pointer lock update.
++            event.type = SDL_RENDER_DEVICE_RESET;
++        }
 +        if (event.type == SDL_USEREVENT && event.user.code == LLRemoteBridge::PerformanceEvent) {
 +            LLRemoteBridge::refreshPerformance(m_Window, m_OverlayManager);
 +            continue;
@@ -882,7 +966,7 @@ index 40c1e59..cdf733e 100644
          switch (event.type) {
          case SDL_QUIT:
              SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-@@ -2003,6 +2062,12 @@ void Session::exec()
+@@ -2003,6 +2075,12 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -895,7 +979,7 @@ index 40c1e59..cdf733e 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2313,6 +2378,8 @@ DispatchDeferredCleanup:
+@@ -2313,6 +2391,8 @@ DispatchDeferredCleanup:
  
      // Uncapture the mouse and hide the window immediately,
      // so we can return to the Qt GUI ASAP.
@@ -904,7 +988,7 @@ index 40c1e59..cdf733e 100644
      m_InputHandler->setCaptureActive(false);
      SDL_EnableScreenSaver();
      SDL_SetHint(SDL_HINT_TIMER_RESOLUTION, "0");
-@@ -2377,3 +2444,121 @@ DispatchDeferredCleanup:
+@@ -2377,3 +2457,121 @@ DispatchDeferredCleanup:
      // reference.
      QThreadPool::globalInstance()->start(new DeferredSessionCleanupTask(this));
  }
@@ -1177,6 +1261,24 @@ index e438615..bff1edf 100644
      sample.DstRect.left = dst.x;
      sample.DstRect.right = dst.x + dst.w;
      sample.DstRect.top = dst.y;
+diff --git a/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp b/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
+index 27fec65..a9acc7e 100644
+--- a/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
++++ b/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp
+@@ -1,4 +1,5 @@
+ #include "pacer.h"
++#include "llremote/llannotation.h"
+ #include "streaming/streamutils.h"
+ 
+ #ifdef Q_OS_WIN32
+@@ -341,6 +342,7 @@ void Pacer::renderFrame(AVFrame* frame)
+ 
+     m_VideoStats->totalRenderTimeUs += (afterRender - beforeRender);
+     m_VideoStats->renderedFrames++;
++    LLAnnotation::frameRendered();
+ 
+     // Wait until after next frame to free this one to ensure the GPU
+     // doesn't stall or read garbage if the backing buffer gets returned
 diff --git a/app/streaming/video/ffmpeg-renderers/sdlvid.cpp b/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
 index 1faf3c4..50fc555 100644
 --- a/app/streaming/video/ffmpeg-renderers/sdlvid.cpp
@@ -1225,17 +1327,19 @@ index 1faf3c4..50fc555 100644
      // Reset the viewport to the full window for overlay rendering
      SDL_RenderSetViewport(m_Renderer, nullptr);
 diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
-index c20d312..a95fbb3 100644
+index c20d312..42707cf 100644
 --- a/app/streaming/video/ffmpeg.cpp
 +++ b/app/streaming/video/ffmpeg.cpp
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,8 @@
  #include <Limelight.h>
  #include "ffmpeg.h"
 +#include "../../llremote/llremotebridge.h"
  #include "utils.h"
++#include "../../llremote/llannotation.h"
  #include "streaming/session.h"
  
-@@ -2121,11 +2122,12 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+ #include <h264_stream.h>
+@@ -2121,11 +2123,12 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
      // Flip stats windows roughly every second
      if (LiGetMicroseconds() > m_ActiveWndVideoStats.measurementStartUs + 1000000) {
          // Update overlay stats if it's enabled
@@ -1249,6 +1353,14 @@ index c20d312..a95fbb3 100644
              stringifyVideoStats(lastTwoWndStats,
                                  Session::get()->getOverlayManager().getOverlayText(Overlay::OverlayDebug),
                                  Session::get()->getOverlayManager().getOverlayMaxTextLength());
+@@ -2142,6 +2145,7 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+     }
+ 
+     if (du->frameHostProcessingLatency != 0) {
++        LLAnnotation::frameCaptured();
+         if (m_ActiveWndVideoStats.minHostProcessingLatency != 0) {
+             m_ActiveWndVideoStats.minHostProcessingLatency = qMin(m_ActiveWndVideoStats.minHostProcessingLatency, du->frameHostProcessingLatency);
+         }
 diff --git a/app/streaming/video/overlaymanager.cpp b/app/streaming/video/overlaymanager.cpp
 index ab1da16..e60f44f 100644
 --- a/app/streaming/video/overlaymanager.cpp

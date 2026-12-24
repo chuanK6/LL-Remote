@@ -21,6 +21,7 @@
 #include <QResizeEvent>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QStyledItemDelegate>
 #include <QPushButton>
 #include <QProgressBar>
 #include <QTreeWidget>
@@ -163,7 +164,42 @@ QIcon folderIcon(FolderAction action) {
     return QIcon(pixmap);
 }
 
+class DropdownItem final : public QStyledItemDelegate {
+    QComboBox* combo;
+public:
+    explicit DropdownItem(QComboBox* owner) : QStyledItemDelegate(owner), combo(owner) {}
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        return QStyledItemDelegate::sizeHint(option,index) + QSize(32,12);
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        // The popup selection follows the pointer or arrow keys before the user commits.
+        const bool checked = index.row() == combo->currentIndex();
+        const bool highlighted = option.state & QStyle::State_Selected;
+        const QRect row = option.rect.adjusted(3,1,-3,-1);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(checked ? "#eaf1ff" : highlighted ? "#eef2f7" : "#ffffff"));
+        painter->drawRoundedRect(row,5,5);
+        auto font = option.font;
+        if (checked) {
+            font.setWeight(QFont::DemiBold);
+            painter->setPen(QPen(QColor("#205dda"),2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            const int x = row.right()-14, y = row.center().y();
+            painter->drawPolyline(QPolygon({{x-5,y},{x-2,y+3},{x+5,y-4}}));
+        }
+        painter->setFont(font);
+        painter->setPen(QColor(checked ? "#174fc5" : "#162338"));
+        const QRect text = row.adjusted(8,0,-26,0);
+        painter->drawText(text,Qt::AlignVCenter | Qt::AlignLeft,
+                          painter->fontMetrics().elidedText(index.data().toString(),Qt::ElideMiddle,text.width()));
+        painter->restore();
+    }
+};
+
 class Dropdown final : public QComboBox {
+public:
+    Dropdown() { setItemDelegate(new DropdownItem(this)); }
 protected:
     void paintEvent(QPaintEvent* event) override {
         QComboBox::paintEvent(event);
@@ -298,6 +334,8 @@ public:
             QComboBox::drop-down { border: none; width: 26px; }
             QComboBox::down-arrow { image: none; }
             QComboBox:hover { border-color: #94a5bd; }
+            QComboBox:on { border-color: #356eed; }
+            QComboBox QAbstractItemView { background: white; border: 1px solid #94a5bd; padding: 3px 0; outline: none; }
             QProgressBar { border: none; background: #e9edf3; }
             QProgressBar::chunk { background: #205dda; }
             QCheckBox::indicator, QTreeWidget::indicator { width: 16px; height: 16px; }

@@ -100,7 +100,8 @@ impl StreamPreferences {
     pub fn patched(&self, patch: &SessionPatch) -> Result<Self> {
         let mut value = self.clone();
         match patch {
-            SessionPatch::Viewing { .. } | SessionPatch::AnnotationToolbar { .. } | SessionPatch::Sharing { .. } => {}
+            SessionPatch::Viewing { .. } | SessionPatch::AnnotationToolbar { .. } | SessionPatch::Sharing { .. }
+            | SessionPatch::ReconnectVideo { .. } => {}
             SessionPatch::Annotation {
                 action,
                 color,
@@ -123,7 +124,7 @@ impl StreamPreferences {
             }
             SessionPatch::PrivacyScreen { mode, wallpaper } => {
                 if !(1..=13).contains(wallpaper)
-                    || !["query", "retry", "disabled", "wallpaper", "off"].contains(&mode.as_str())
+                    || !["query", "retry", "disabled", "wallpaper", "off", "wake", "refresh"].contains(&mode.as_str())
                 {
                     return Err(AppError::new(ErrorCode::InvalidInput, "隐私屏设置无效。"));
                 }
@@ -182,6 +183,8 @@ impl StreamPreferences {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionPatch {
     Sharing { open: bool },
+    #[serde(rename_all = "camelCase")]
+    ReconnectVideo { wake_id: u32 },
     PrivacyScreen {
         mode: String,
         wallpaper: u8,
@@ -576,6 +579,8 @@ pub struct ComponentStatus {
 #[serde(rename_all = "camelCase")]
 pub struct SunshineStatus {
     pub running: bool,
+    #[serde(default)]
+    pub compatibility_encoder: bool,
     pub ready: bool,
     pub account_initialized: bool,
     pub account_username: Option<String>,
@@ -683,6 +688,13 @@ pub struct SharingState {
 pub struct PrivacyScreenState {
     pub available: bool,
     pub pending: bool,
+    pub virtual_privacy: bool,
+    pub virtual_active: bool,
+    pub physical_pending: bool,
+    pub refresh_available: bool,
+    pub video_state: Option<String>,
+    pub wake_id: u32,
+    pub no_frames_after_wake: bool,
     pub mode: Option<String>,
     pub wallpaper: Option<u8>,
     pub error: Option<String>,
@@ -802,6 +814,10 @@ impl VirtualDisplayOptions {
 pub struct VirtualDisplayStatus {
     pub driver_installed: bool,
     pub driver_managed: bool,
+    pub compatible_device_count: Option<u32>,
+    pub ll_device_present: bool,
+    pub device_enabled: bool,
+    pub boot_disabled: Option<bool>,
     pub active: bool,
     pub recovery_pending: bool,
     pub status: String,
@@ -816,6 +832,10 @@ impl Default for VirtualDisplayStatus {
         Self {
             driver_installed: false,
             driver_managed: false,
+            compatible_device_count: None,
+            ll_device_present: false,
+            device_enabled: false,
+            boot_disabled: None,
             active: false,
             recovery_pending: false,
             status: "尚未检查".into(),

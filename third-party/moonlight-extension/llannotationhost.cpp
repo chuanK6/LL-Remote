@@ -137,6 +137,7 @@ struct Peer {
     qint64 bucket = 0;
     bool ready = false;
     bool followsDisplay = false;
+    bool virtualPrivacy = false;
 };
 class Server : public QTcpServer {
 public:
@@ -149,6 +150,7 @@ public:
     bool privacyAllowed = false;
     bool annotationAvailable = true;
     bool displayPreflightEnabled = false;
+    bool virtualActive = false;
     std::function<void(QSslSocket*, bool)> share;
     bool allowClipboard = false, allowFiles = false;
     bool sharingActive() const {
@@ -172,12 +174,21 @@ public:
     }
     std::weak_ptr<Peer> displayPeer;
     qint64 displayDeadline = 0;
+    qint64 waitForDisconnectUntil = 0;
     PrivacyScreen privacy;
     std::weak_ptr<Peer> privacyOwner;
+    std::weak_ptr<Peer> wakePeer;
+    QString recentWake;
+    qint64 refreshUntil = 0;
     QString privacyMode = "disabled";
     int privacyWallpaper = 1;
     bool privacyLocallyReleased = false;
     qint64 privacyUntil = 0;
+    QString privacyDisplayId;
+    bool turningOff = false;
+    bool refreshing = false;
+    qint64 nextRefresh = 0;
+    qint64 privacyDisplayDeadline = 0;
     QElapsedTimer clock;
     QTimer heartbeat;
 
@@ -201,6 +212,11 @@ public:
         QObject::connect(timer, &QTimer::timeout, this, [this] {
             if (privacyUntil && clock.elapsed() >= privacyUntil) {
                 renewPrivacy(false);
+                return;
+            }
+            if (!privacyDisplayId.isEmpty() && clock.elapsed() >= privacyDisplayDeadline) {
+                if (refreshing) { finishRefresh(false); return; }
+                clearPrivacy(turningOff ? "virtualFailed" : "physicalPending");
                 return;
             }
             if (const auto reason = privacy.check(); !reason.isEmpty()) {
@@ -237,14 +253,98 @@ public:
     void privacyStatus(const std::shared_ptr<Peer>& peer, const QString& error = {}) {
         const bool own = privacyOwner.lock() == peer;
         write(peer, {{"op", "privacyStatus"}, {"mode", own ? privacyMode : QString("disabled")},
-            {"wallpaper", privacyWallpaper}, {"error", error}});
+            {"wallpaper", privacyWallpaper}, {"error", error},
+            {"refreshPhysical", error.isEmpty() && wakePeer.lock() == peer && clock.elapsed() < refreshUntil}});
     }
-    void clearPrivacy(QString error = {}) {
+    void clearPrivacy(QString error = {}, bool woke = false) {
         const auto owner = privacyOwner.lock();
+        wakePeer.reset();
+        recentWake.clear();
+        if (woke && owner) {
+            wakePeer = owner;
+            recentWake = privacyDisplayId;
+            refreshUntil = clock.elapsed() + 15000;
+        }
         privacyOwner.reset();
+        privacyDisplayId.clear();
+        refreshing = false;
         privacyMode = "disabled";
         if (!privacy.stop()) error = "restore";
         if (owner) privacyStatus(owner, error);
+    }
+    QJsonObject privacyDisplayRequest() const {
+        if (privacyDisplayId.isEmpty() || privacyOwner.expired() || privacyUntil <= clock.elapsed() ||
+            privacyDisplayDeadline <= clock.elapsed()) return {};
+        QJsonObject result{{"id", privacyDisplayId}, {"turnOff", turningOff}, {"refresh", refreshing}};
+        if (refreshing && !turningOff) result["afterWake"] = recentWake;
+        return result;
+    }
+    void finishRefresh(bool success, bool encoderFailed = false) {
+        if (!turningOff) {
+            clearPrivacy(success ? QString() : QStringLiteral("refreshFailed"));
+            return;
+        }
+        // A failed video refresh is not permission to reveal the desktop.
+        // The existing lease still enforces topology, release and timeout.
+        refreshing = false;
+        privacyDisplayId.clear();
+        if (const auto owner = privacyOwner.lock())
+            privacyStatus(owner, success ? QString() :
+                (encoderFailed ? QStringLiteral("encoderStalled") : QStringLiteral("refreshFailed")));
+    }
+    void requestPrivacyDisplay(const std::shared_ptr<Peer>& peer, bool off, int wallpaper) {
+        if (off && privacyMode == "off") { privacyStatus(peer); return; }
+        if (off) {
+            const auto reason = privacy.apply("virtual", wallpaper);
+            if (!reason.isEmpty()) {
+                if (reason == "localRelease") privacyLocallyReleased = true;
+                privacy.stop();
+                privacyOwner.reset();
+                privacyMode = "disabled";
+                privacyStatus(peer, reason);
+                return;
+            }
+        } else {
+            // Restoring a monitor must never keep the local input lock alive.
+            privacy.stop();
+        }
+        privacyMode = "disabled";
+        privacyOwner = peer;
+        privacyWallpaper = wallpaper;
+        turningOff = off;
+        privacyDisplayId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        privacyDisplayDeadline = clock.elapsed() + 40000;
+    }
+    void finishPrivacyDisplay(const QJsonObject& payload) {
+        const auto owner = privacyOwner.lock();
+        if (!owner || privacyDisplayRequest().isEmpty() || payload["id"].toString() != privacyDisplayId) return;
+        const bool success = payload["success"].toBool();
+        const bool encoderFailed = !success && payload["encoderFailed"].toBool();
+        if (refreshing) {
+            if (const auto reason = privacy.check(); !reason.isEmpty()) {
+                if (reason == "localRelease") privacyLocallyReleased = true;
+                clearPrivacy(reason);
+            } else finishRefresh(success, encoderFailed);
+            return;
+        }
+        if (!turningOff) {
+            if (success) virtualActive = false;
+            clearPrivacy(success ? QString() : QStringLiteral("physicalPending"), success);
+            return;
+        }
+        if (const auto reason = privacy.check(); !reason.isEmpty()) {
+            if (reason == "localRelease") privacyLocallyReleased = true;
+            clearPrivacy(reason);
+            return;
+        }
+        if (!success || !privacy.confirmVirtual(payload["output"].toString(), payload["monitor"].toString())) {
+            clearPrivacy(encoderFailed ? QStringLiteral("encoderFailed") : QStringLiteral("virtualFailed"));
+            return;
+        }
+        privacyDisplayId.clear();
+        virtualActive = true;
+        privacyMode = "off";
+        privacyStatus(owner);
     }
     void renewPrivacy(bool active) {
         if (active && privacyAllowed) {
@@ -266,6 +366,7 @@ public:
     void disconnectPeer(const std::shared_ptr<Peer>& peer) {
         stopSharing(peer);
         if (displayPeer.lock() == peer) displayPeer.reset();
+        if (wakePeer.lock() == peer) wakePeer.reset();
         if (privacyOwner.lock() == peer) clearPrivacy();
         peers.removeAll(peer);
         if (peer->ready) {
@@ -342,11 +443,14 @@ public:
             peer->session = QUuid::createUuid().toString(QUuid::WithoutBraces);
             peer->clientSession = session; peer->host = hostId(state); peer->ready = true;
             peer->followsDisplay = message["dynamicOutput"].toBool();
+            peer->virtualPrivacy = displayPreflightEnabled && peer->followsDisplay && message["virtualPrivacy"].toBool();
             if (!sharingActive()) for (const auto& other : peers) stopSharing(other);
             channelEvent("READY");
             write(peer, {{"op", "ready"}, {"host", hostId(state)}, {"session", session}, {"owner", peer->session},
                 {"renderMode", hostCaptured ? "captured" : "local"}, {"annotationAvailable", annotationAvailable},
-                {"sharingPolicy", capabilities()}, {"privacyScreen", privacyAllowed}, {"displayPreflight", displayPreflightEnabled}}, true);
+                {"sharingPolicy", capabilities()}, {"privacyScreen", privacyAllowed}, {"displayPreflight", displayPreflightEnabled},
+                {"virtualPrivacy", peer->virtualPrivacy}, {"virtualActive", peer->virtualPrivacy && virtualActive},
+                {"refreshAvailable", peer->virtualPrivacy}}, true);
             replay(peer); return;
         }
         if (!message["seq"].isDouble() || message["seq"].toDouble() != double(peer->nextInput++)) { peer->socket->abort(); return; }
@@ -354,14 +458,17 @@ public:
         if (peer->bucket != bucket) { peer->bucket = bucket; peer->messages = 0; }
         if (++peer->messages > 160) { peer->socket->abort(); return; }
         const auto op = message["op"].toString();
-        if (op == "ping") { write(peer, {{"op", "pong"}, {"sharingPolicy", capabilities()}}); return; }
+        if (op == "ping") { write(peer, {{"op", "pong"}, {"sharingPolicy", capabilities()},
+            {"virtualActive", peer->virtualPrivacy && virtualActive}}); return; }
         if (op == "endSharing") { stopSharing(peer); return; }
         if (op == "prepareDisplay" && displayPreflightEnabled) {
-            if (displayPending()) {
+            if (!displayPeer.expired() && displayDeadline > clock.elapsed()) {
                 write(peer, {{"op", "displayPrepared"}});
             } else {
                 displayPeer = peer;
                 displayDeadline = clock.elapsed() + 25000;
+                // A live serverinfo endpoint doesn't mean the old encoder is free.
+                waitForDisconnectUntil = message["recovering"].toBool() ? clock.elapsed() + 11000 : 0;
             }
             return;
         }
@@ -369,16 +476,58 @@ public:
             const auto mode = message["mode"].toString();
             const auto wallpaper = message["wallpaper"].toInt();
             if (!privacyAllowed) { privacyStatus(peer, "disabled"); return; }
-            if (!privacyUntil && mode != "disabled") { channelEvent("INACTIVE"); privacyStatus(peer, "inactive"); return; }
+            if (privacyUntil <= clock.elapsed() && mode != "disabled") { channelEvent("INACTIVE"); privacyStatus(peer, "inactive"); return; }
             if (const auto owner = privacyOwner.lock(); owner && owner != peer) {
                 privacyStatus(peer, "busy"); return;
             }
-            if ((mode != "wallpaper" && mode != "off" && mode != "disabled") ||
+            if ((mode != "wallpaper" && mode != "off" && mode != "disabled" &&
+                 !((mode == "wake" || mode == "refresh" || mode == "refreshPhysical") && peer->virtualPrivacy)) ||
                 wallpaper < 1 || wallpaper > 13 || message["wallpaper"].toDouble() != wallpaper) {
                 privacyStatus(peer, "invalid"); return;
             }
-            if (privacyLocallyReleased && mode != "disabled") {
+            if (privacyLocallyReleased && mode != "disabled" && mode != "wake") {
                 privacyStatus(peer, "localRelease"); return;
+            }
+            if (!privacyDisplayId.isEmpty()) {
+                if (mode == "disabled") clearPrivacy();
+                else privacyStatus(peer, "busy");
+                return;
+            }
+            if (mode == "refreshPhysical") {
+                if (wakePeer.lock() != peer || clock.elapsed() >= refreshUntil || virtualActive ||
+                    privacyMode != "disabled" || !privacyOwner.expired() || recentWake.isEmpty()) {
+                    privacyStatus(peer, "refreshFailed");
+                    return;
+                }
+                wakePeer.reset();
+                privacyOwner = peer;
+                refreshing = true;
+                turningOff = false;
+                privacyDisplayId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                privacyDisplayDeadline = clock.elapsed() + 10000;
+                return;
+            }
+            wakePeer.reset();
+            if (peer->virtualPrivacy) {
+                if (mode == "refresh") {
+                    if (privacyOwner.lock() != peer || privacyMode != "off" || !virtualActive ||
+                        clock.elapsed() < nextRefresh) {
+                        privacyStatus(peer, "refreshFailed");
+                        return;
+                    }
+                    refreshing = true;
+                    turningOff = true;
+                    privacyDisplayId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                    nextRefresh = clock.elapsed() + 3000;
+                    privacyDisplayDeadline = clock.elapsed() + 16000;
+                    return;
+                }
+                if (mode == "wallpaper" && privacyMode == "off") { privacyStatus(peer, "wakeFirst"); return; }
+                if (mode == "wake" && privacyMode == "wallpaper") { privacyStatus(peer, "busy"); return; }
+                if (mode == "off" || mode == "wake" || (mode == "disabled" && privacyMode == "off")) {
+                    requestPrivacyDisplay(peer, mode == "off", wallpaper);
+                    return;
+                }
             }
             const auto error = privacy.apply(mode, wallpaper);
             privacyOwner.reset();
@@ -398,7 +547,11 @@ public:
         QJsonObject accepted = message; accepted.remove("seq"); accepted["owner"] = peer->session;
         broadcast(accepted);
     }
-    bool displayPending() const { return !displayPeer.expired() && displayDeadline > clock.elapsed(); }
+    bool displayPending() const {
+        const auto now = clock.elapsed();
+        return !displayPeer.expired() && displayDeadline > now &&
+            (privacyUntil <= now || now >= waitForDisconnectUntil);
+    }
     void displayPrepared() {
         if (displayPending()) {
             if (const auto peer = displayPeer.lock()) write(peer, {{"op", "displayPrepared"}});
@@ -563,18 +716,24 @@ int runHost() {
                 const bool ok = request["version"] == QJsonValue(1) && tokenMatches(token, request["token"].toString().toUtf8()) &&
                     (action == "status" || action == "disconnect" || action == "displayPrepared" ||
                     (action == "privacyLease" && active.isBool()) ||
+                    (action == "privacyDisplayResult" && payload["id"].isString() && payload["success"].isBool() &&
+                     newOutput.isString() && newOutput.toString().size() <= 64) ||
                     (action == "annotationOutput" && newOutput.isString() && newOutput.toString().size() <= 256));
                 if (ok && action == "privacyLease") {
+                    if (payload["virtualActive"].isBool()) server.virtualActive = payload["virtualActive"].toBool();
                     server.setSharing(payload["clipboard"].toBool(), payload["files"].toBool());
                     server.renewPrivacy(active.toBool());
                 }
                 if (ok && action == "displayPrepared") server.displayPrepared();
+                if (ok && action == "privacyDisplayResult") server.finishPrivacyDisplay(payload);
                 if (ok && action == "annotationOutput") {
                     output = newOutput.toString();
                     updateScreen(hostScreen(output));
                 }
                 socket->write(QJsonDocument(QJsonObject{{"version", 1}, {"ok", ok}, {"connected", true},
-                    {"displayPreflight", ok && server.displayPending()}, {"privacyActive", ok && server.privacyMode != "disabled"}}).toJson(QJsonDocument::Compact) + '\n');
+                    {"displayPreflight", ok && server.displayPending()},
+                    {"privacyDisplayRequest", ok ? server.privacyDisplayRequest() : QJsonObject()},
+                    {"privacyActive", ok && (server.privacyMode != "disabled" || !server.privacyDisplayId.isEmpty())}}).toJson(QJsonDocument::Compact) + '\n');
                 socket->disconnectFromServer();
                 if (ok && action == "disconnect") QTimer::singleShot(30, QCoreApplication::instance(), &QCoreApplication::quit);
             });

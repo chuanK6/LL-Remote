@@ -175,6 +175,67 @@ select { cursor: pointer; max-width: 100%; padding-inline: 9px 4px; text-overflo
   border-color: var(--focus); outline: 2px solid transparent; box-shadow: 0 0 0 3px var(--accent-soft);
 }
 :is(.text-input, select, .bitrate-number):disabled { background: var(--disabled-bg); color: var(--muted); border-color: var(--line); }
+
+/* Keep the system picker on older WebView2 runtimes. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select, select::picker(select) { appearance: base-select; }
+  select { padding-inline: 10px 12px; align-items: center; gap: 8px; white-space: nowrap; }
+  select > button { min-width: 0; text-align: start; }
+  select selectedcontent { display: block; }
+  select::picker-icon {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 1.75px 1.75px 0;
+    color: var(--muted);
+    transform: translateY(-2px) rotate(45deg);
+  }
+  select:enabled:open { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+  select:open::picker-icon { color: var(--accent); transform: translateY(2px) rotate(225deg); }
+  select::picker(select) {
+    margin-block: 6px;
+    width: max-content;
+    max-width: min(max(anchor-size(width), 420px), 100vw - 16px);
+    /* Percentage is relative to the space above or below the control. */
+    max-height: min(340px, 100% - 12px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--control-hover);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-popup);
+  }
+  select option {
+    min-height: var(--control);
+    padding: 6px 10px;
+    gap: 10px;
+    border-radius: var(--radius-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  select option:enabled:not(:checked):hover { background: var(--hover); }
+  select option:checked {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    font-weight: var(--strong);
+  }
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    flex: none;
+    color: currentColor;
+    font-size: 16px;
+    line-height: 1;
+  }
+  select option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  select option:disabled { color: var(--muted); cursor: not-allowed; }
+}
+
 .text-input[aria-invalid=true], .text-input:user-invalid { border-color: var(--danger); }
 .form-label { display: block; font-size: var(--small); color: var(--text); font-weight: var(--medium); margin: 15px 0 6px; }
 .form-note { font-size: var(--small); color: var(--muted); margin-top: 10px; line-height: 1.65; }

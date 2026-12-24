@@ -18,6 +18,7 @@ namespace LLRemote
         public uint problemCode;
         public uint configurationResult;
         public uint? problemStatus;
+        public bool? bootDisabled;
     }
 
     public sealed class VirtualDisplayStageResult
@@ -111,6 +112,8 @@ namespace LLRemote
         [DllImport("cfgmgr32.dll")]
         static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint device, uint flags);
         [DllImport("cfgmgr32.dll")]
+        static extern uint CM_Disable_DevNode(uint device, uint flags);
+        [DllImport("cfgmgr32.dll")]
         static extern uint CM_Get_Parent(out uint parent, uint device, uint flags);
         [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
         static extern uint CM_Get_Device_IDW(uint device, StringBuilder value, uint capacity, uint flags);
@@ -185,6 +188,10 @@ namespace LLRemote
                     device.present=(code==0); device.enabled=(code==0 && problem==0 && (status&8)!=0);
                     device.statusCode=status; device.problemCode=problem; device.configurationResult=code;
                     device.problemStatus=ProblemStatus(devices,ref info);
+                    if(String.Equals(device.instanceId,ExpectedInstance,StringComparison.OrdinalIgnoreCase)) {
+                        uint? config = ReadConfig(devices, ref info);
+                        if(config.HasValue) device.bootDisabled = (config.Value & ConfigDisabled) != 0;
+                    }
                     result.Add(device);
                 }
                 return result.ToArray();
@@ -278,20 +285,79 @@ namespace LLRemote
             }
             finally { SetupDiDestroyDeviceInfoList(devices); }
         }
-        static void Change(uint change)
+        const uint ConfigFlags = 0x0a, ConfigDisabled = 1; // SPDRP_CONFIGFLAGS, CONFIGFLAG_DISABLED
+        static uint? ReadConfig(IntPtr devices, ref DeviceInfo info)
+        {
+            byte[] bytes = new byte[4];
+            uint type, required;
+            if (!SetupDiGetDeviceRegistryPropertyW(devices, ref info, ConfigFlags,
+                out type, bytes, 4, out required) || type != 4 || required != 4) return null;
+            return BitConverter.ToUInt32(bytes, 0);
+        }
+        // Change only the persisted disable bit. A live display may be the
+        // only usable output, so never stop/restart it to set the boot policy.
+        static void ProtectBoot(IntPtr devices, ref DeviceInfo info)
+        {
+            uint? old = ReadConfig(devices, ref info);
+            if (!old.HasValue) throw new InvalidOperationException("boot-policy-unconfirmed");
+            uint desired = old.Value | ConfigDisabled;
+            if (old.Value != desired) {
+                if (ReadConfig(devices, ref info) != old)
+                    throw new InvalidOperationException("boot-policy-changed");
+                Check(SetupDiSetDeviceRegistryPropertyW(devices, ref info, ConfigFlags,
+                    BitConverter.GetBytes(desired), 4));
+            }
+            if (ReadConfig(devices, ref info) != desired)
+                throw new InvalidOperationException("boot-policy-unconfirmed");
+        }
+        static void Change(IntPtr devices, ref DeviceInfo info, uint change)
+        {
+            ChangeParameters parameters=new ChangeParameters(); parameters.header.size=(uint)Marshal.SizeOf(typeof(ClassHeader));
+            parameters.header.function=0x12; parameters.change=change; parameters.scope=1;
+            Check(SetupDiSetClassInstallParamsW(devices,ref info,ref parameters,(uint)Marshal.SizeOf(typeof(ChangeParameters))));
+            Check(SetupDiCallClassInstaller(0x12,devices,ref info));
+        }
+        public static void PrepareBootPolicy(string publishedInf, bool enableNow)
         {
             DeviceInfo info; IntPtr devices=OpenOwned(out info);
             try
             {
-                ChangeParameters parameters=new ChangeParameters(); parameters.header.size=(uint)Marshal.SizeOf(typeof(ClassHeader));
-                parameters.header.function=0x12; parameters.change=change; parameters.scope=1;
-                Check(SetupDiSetClassInstallParamsW(devices,ref info,ref parameters,(uint)Marshal.SizeOf(typeof(ChangeParameters))));
-                Check(SetupDiCallClassInstaller(0x12,devices,ref info));
+                if (String.IsNullOrEmpty(publishedInf) ||
+                    !String.Equals(DriverInf(devices,ref info),publishedInf,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("device-driver-mismatch");
+                if (enableNow) {
+                    // DICS_ENABLE clears CONFIGFLAG_DISABLED. Restore it on the
+                    // same devnode immediately, even on a partial enable.
+                    if (!ReadConfig(devices, ref info).HasValue)
+                        throw new InvalidOperationException("boot-policy-unconfirmed");
+                    try { Change(devices, ref info, 1); }
+                    finally { ProtectBoot(devices, ref info); }
+                } else ProtectBoot(devices, ref info);
             }
             finally { SetupDiDestroyDeviceInfoList(devices); }
         }
-        public static void Enable() { Change(1); }
-        public static void Disable() { Change(2); }
+        public static void Disable()
+        {
+            DeviceInfo info; IntPtr devices=OpenOwned(out info);
+            try {
+                // The saved bit can already be set while the devnode is live.
+                // Request a real, persistent stop (Windows 10+) after the
+                // caller has verified the replacement physical output.
+                if (CM_Disable_DevNode(info.devInst, 0x08 | 0x04) != 0)
+                    Change(devices, ref info, 2);
+                ProtectBoot(devices, ref info);
+                // A property installer may defer its work until restart.
+                // Read the current state independently of the saved flags.
+                for (int attempt=0; attempt<20; ++attempt) {
+                    uint status, problem;
+                    if (CM_Get_DevNode_Status(out status,out problem,info.devInst,0)==0 &&
+                        (status & 8)==0 && problem==22) return;
+                    System.Threading.Thread.Sleep(100);
+                }
+                throw new InvalidOperationException("display-restore-pending");
+            }
+            finally { SetupDiDestroyDeviceInfoList(devices); }
+        }
         public static void Remove()
         {
             DeviceInfo info; IntPtr devices=OpenOwned(out info);

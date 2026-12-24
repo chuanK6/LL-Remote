@@ -300,6 +300,7 @@ impl MoonlightAdapter {
         token: &str,
         shortcuts: &Shortcuts,
         viewing: bool,
+        display_recovery: bool,
     ) -> Result<StreamProcess> {
         let executable = self.paths.executable(&self.paths.manifest.moonlight)?;
         let mut process = command(&executable, executable.parent().unwrap());
@@ -318,6 +319,7 @@ impl MoonlightAdapter {
             .env("LLREMOTE_PIPE_NAME", pipe_name)
             .env("LLREMOTE_SESSION_TOKEN", token)
             .env("LLREMOTE_VIEWING", if viewing { "1" } else { "0" })
+            .env("LLREMOTE_DISPLAY_RECOVERY", if display_recovery { "1" } else { "0" })
             .env("LLREMOTE_SHORTCUTS", serde_json::to_string(shortcuts)?)
             .env("LLREMOTE_WINDOW_ASPECT", &preferences.window_aspect)
             .env("LLREMOTE_AUDIO_DEVICE", &preferences.audio_device)
@@ -394,7 +396,7 @@ impl MoonlightAdapter {
                 "此 Moonlight 内核未提供 LL 会话扩展。",
             ));
         }
-        if !["status", "apply", "disconnect", "input", "privacyLease", "displayPrepared", "annotationOutput"].contains(&action) {
+        if !["status", "apply", "disconnect", "input", "privacyLease", "privacyDisplayResult", "displayPrepared", "annotationOutput"].contains(&action) {
             return Err(AppError::new(
                 ErrorCode::PermissionDenied,
                 "会话操作不在允许范围内。",

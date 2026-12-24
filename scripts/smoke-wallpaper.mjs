@@ -15,7 +15,7 @@ await mkdir(join(root, 'Data', 'wallpapers'), { recursive: true })
 for (const entry of await readdir(source, { withFileTypes: true })) {
   if (entry.isFile()) await cp(join(source, entry.name), join(root, entry.name))
 }
-for (const name of ['engines', 'notices', 'component-tools']) await symlink(join(source, name), join(root, name), 'junction')
+for (const name of ['engines', 'component-tools']) await symlink(join(source, name), join(root, name), 'junction')
 const executable = join(root, 'LLRemote.exe')
 const exe = await readFile(executable)
 const original = Buffer.from('cn.llremote.desktop')

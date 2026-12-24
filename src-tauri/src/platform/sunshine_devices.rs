@@ -1,5 +1,49 @@
 use crate::model::{SunshineDeviceOption, SunshineDeviceOptions};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CaptureAdapter {
+    pub name: String,
+    pub vendor: u32,
+}
+
+// Keep the output-to-adapter association before the settings lists are sorted
+// and de-duplicated. Adapter order, monitor numbers and GPU preference are not
+// interchangeable on hybrid laptops.
+#[derive(Default)]
+struct Displays {
+    outputs: Vec<SunshineDeviceOption>,
+    adapters: Vec<SunshineDeviceOption>,
+    attached: Vec<(String, CaptureAdapter)>,
+    vendors: Vec<u32>,
+}
+
+impl Displays {
+    fn capture_adapter(&self, output: &str) -> Option<CaptureAdapter> {
+        let mut matches = self.attached.iter().filter(|(name, _)| name.eq_ignore_ascii_case(output));
+        let (_, adapter) = matches.next()?;
+        if matches.next().is_some() || adapter.name.encode_utf16().count() > 127
+            || adapter.name.chars().any(char::is_control) || adapter.name.trim().is_empty()
+        {
+            return None;
+        }
+        Some(adapter.clone())
+    }
+}
+
+pub(crate) fn capture_adapter(output: &str) -> Option<CaptureAdapter> {
+    #[cfg(windows)]
+    { windows_devices::enumerate_displays().capture_adapter(output) }
+    #[cfg(not(windows))]
+    { let _ = output; None }
+}
+
+pub(crate) fn hardware_gpu_vendors() -> Vec<u32> {
+    #[cfg(windows)]
+    { windows_devices::enumerate_displays().vendors }
+    #[cfg(not(windows))]
+    { Vec::new() }
+}
+
 pub(crate) fn sunshine_device_options() -> SunshineDeviceOptions {
     #[cfg(windows)]
     {
@@ -8,6 +52,37 @@ pub(crate) fn sunshine_device_options() -> SunshineDeviceOptions {
     #[cfg(not(windows))]
     {
         SunshineDeviceOptions::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_identity_wins_over_gpu_order_and_duplicate_names_are_ambiguous() {
+        let intel = CaptureAdapter { name: "Intel(R) UHD Graphics 620".into(), vendor: 0x8086 };
+        let nvidia = CaptureAdapter { name: "NVIDIA GeForce MX150".into(), vendor: 0x10de };
+        let mut displays = Displays::default();
+        displays.attached.push((r"\\.\DISPLAY21".into(), nvidia.clone()));
+        displays.attached.push((r"\\.\DISPLAY1".into(), intel.clone()));
+        assert_eq!(displays.capture_adapter(r"\\.\display1"), Some(intel));
+        assert_eq!(displays.capture_adapter(r"\\.\DISPLAY21"), Some(nvidia.clone()));
+        assert_eq!(displays.capture_adapter(r"\\.\DISPLAY2"), None);
+        displays.attached.push((r"\\.\DISPLAY1".into(), nvidia));
+        assert_eq!(displays.capture_adapter(r"\\.\DISPLAY1"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "read-only active desktop and hardware DXGI adapter association"]
+    fn native_capture_adapter_matches_hardware_and_excludes_missing_outputs() {
+        let displays = windows_devices::enumerate_displays();
+        let (output, expected) = displays.attached.first().expect("one active hardware output");
+        assert_eq!(capture_adapter(output).as_ref(), Some(expected));
+        assert!(hardware_gpu_vendors().contains(&expected.vendor));
+        assert_eq!(capture_adapter(r"\\.\DISPLAY99999"), None);
+        println!("DXGI physical GPU vendor {:#06x}, {} GPU vendors", expected.vendor, displays.vendors.len());
     }
 }
 
@@ -29,7 +104,7 @@ mod windows_devices {
     };
 
     pub(super) fn enumerate() -> SunshineDeviceOptions {
-        let (outputs, adapters) = enumerate_displays();
+        let Displays { outputs, adapters, .. } = enumerate_displays();
         let audio_sinks = enumerate_audio_sinks();
         SunshineDeviceOptions {
             outputs,
@@ -38,11 +113,10 @@ mod windows_devices {
         }
     }
 
-    fn enumerate_displays() -> (Vec<SunshineDeviceOption>, Vec<SunshineDeviceOption>) {
-        let mut outputs = Vec::new();
-        let mut adapters = Vec::new();
+    pub(super) fn enumerate_displays() -> Displays {
+        let mut displays = Displays::default();
         let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
-            return (outputs, adapters);
+            return displays;
         };
 
         for adapter_index in 0..32 {
@@ -51,15 +125,20 @@ mod windows_devices {
                 Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => break,
                 Err(_) => continue,
             };
-            if let Ok(description) = unsafe { adapter.GetDesc1() } {
+            let gpu = unsafe { adapter.GetDesc1() }.ok().and_then(|description| {
                 let name = wide_string(&description.Description);
-                if !name.is_empty() {
-                    adapters.push(SunshineDeviceOption {
-                        value: name.clone(),
-                        label: name,
-                    });
+                if name.is_empty() { return None; }
+                displays.adapters.push(SunshineDeviceOption {
+                    value: name.clone(),
+                    label: name.clone(),
+                });
+                use windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_FLAG_SOFTWARE;
+                if description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 { return None; }
+                if !displays.vendors.contains(&description.VendorId) {
+                    displays.vendors.push(description.VendorId);
                 }
-            }
+                Some(CaptureAdapter { name, vendor: description.VendorId })
+            });
 
             for output_index in 0..64 {
                 let output = match unsafe { adapter.EnumOutputs(output_index) } {
@@ -72,7 +151,10 @@ mod windows_devices {
                 };
                 let name = wide_string(&description.DeviceName);
                 if !name.is_empty() {
-                    outputs.push(SunshineDeviceOption {
+                    if let Some(gpu) = gpu.as_ref().filter(|_| description.AttachedToDesktop.as_bool()) {
+                        displays.attached.push((name.clone(), gpu.clone()));
+                    }
+                    displays.outputs.push(SunshineDeviceOption {
                         value: name.clone(),
                         label: name,
                     });
@@ -80,9 +162,9 @@ mod windows_devices {
             }
         }
 
-        sort_options(&mut outputs);
-        sort_options(&mut adapters);
-        (outputs, adapters)
+        sort_options(&mut displays.outputs);
+        sort_options(&mut displays.adapters);
+        displays
     }
 
     fn enumerate_audio_sinks() -> Vec<SunshineDeviceOption> {

@@ -75,6 +75,11 @@ pub async fn set_virtual_display(window: WebviewWindow, runtime: Backend<'_>, op
     runtime.set_virtual_display(options).await
 }
 #[tauri::command]
+pub async fn restore_retained_display(window: WebviewWindow, runtime: Backend<'_>) -> Result<AppSnapshot> {
+    main_only(&window)?;
+    runtime.restore_retained_display().await
+}
+#[tauri::command]
 pub async fn login_jiaoyue(
     window: WebviewWindow,
     runtime: Backend<'_>,
@@ -181,7 +186,7 @@ pub async fn setup_sunshine(
         store.save_preferences()?;
     }
     if runtime.store()?.preferences.accept_control {
-        runtime.sunshine.start().await?;
+        runtime.start_configured_sunshine().await?;
     }
     runtime.snapshot().await
 }
@@ -196,7 +201,7 @@ pub async fn control_sunshine(
     let _guard = runtime.administrative_lock.lock().await;
     match action.as_str() {
         "start" => {
-            runtime.sunshine.start().await?;
+            runtime.start_configured_sunshine().await?;
         }
         "stop" => {
             runtime.stop_direct_acceptance().await?;
@@ -204,7 +209,7 @@ pub async fn control_sunshine(
         }
         "restart" => {
             runtime.sunshine.stop().await?;
-            runtime.sunshine.start().await?;
+            runtime.start_configured_sunshine().await?;
         }
         _ => return Err(AppError::new(ErrorCode::InvalidInput, "服务操作不受支持。")),
     }
@@ -351,7 +356,7 @@ pub async fn save_sunshine_settings(
         .await?;
     if restart {
         runtime.sunshine.stop().await?;
-        runtime.sunshine.start().await?;
+        runtime.start_configured_sunshine().await?;
     }
     runtime.refresh().await
 }
@@ -393,9 +398,6 @@ pub async fn save_preferences(
         let mut store = runtime.store()?;
         let mut desired = store.preferences.clone();
         preferences.apply(&mut desired);
-        if desired.virtual_display && !desired.prevent_sleep {
-            return Err(AppError::new(ErrorCode::InvalidInput, "请先关闭“虚拟显示器”，再关闭防止电脑自动休眠。"));
-        }
         let previous = &store.preferences;
         let power_changed = previous.prevent_sleep != desired.prevent_sleep
             || previous.keep_display_awake != desired.keep_display_awake;
@@ -975,7 +977,8 @@ pub async fn open_advanced(
             runtime.moonlight.open_settings()
         }
         "sunshine" => {
-            runtime.sunshine.start().await?;
+            let _guard = runtime.administrative_lock.lock().await;
+            runtime.start_configured_sunshine().await?;
             platform::open_url(&runtime.sunshine.config_url()?)?;
             Ok(None)
         }

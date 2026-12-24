@@ -51,6 +51,34 @@ replace('app/main.cpp', '    QGuiApplication app(argc, argv);', '''    if (qgete
     QGuiApplication app(argc, argv);''')
 replace('app/main.cpp', '    QGuiApplication app(argc, argv);', '    QGuiApplication app(argc, argv);\n    LLRemoteBridge::start();')
 replace('app/main.cpp', '        initialView = "qrc:/gui/PcView.qml";', '        initialView = llSettings ? "qrc:/gui/SettingsView.qml" : "qrc:/gui/PcView.qml";')
+replace('app/gui/AutoResizingComboBox.qml', 'ComboBox {\n    property int textWidth', '''ComboBox {
+    id: combo
+    delegate: ItemDelegate {
+        id: row
+        readonly property bool current: combo.currentIndex === index
+        width: ListView.view.width
+        leftPadding: 12
+        rightPadding: 32
+        text: model[combo.textRole]
+        font.bold: current
+        hoverEnabled: combo.hoverEnabled
+        highlighted: combo.highlightedIndex === index
+        background: Rectangle {
+            implicitHeight: 36
+            color: row.current ? "#2456a6" : row.highlighted ? "#595959" : "transparent"
+        }
+        Image {
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.current
+            width: 16
+            height: 16
+            source: "qrc:/qt-project.org/imports/QtQuick/Controls/Material/images/check.png"
+        }
+    }
+
+    property int textWidth''')
 replace('app/main.cpp', '    bool hasGUI = true;', '    bool hasGUI = true;\n    ComputerManager* llCliManager = nullptr;')
 pair_context = '''            auto launcher = new CliPair::Launcher(pairParser.getHost(), pairParser.getPredefinedPin(), &app);
             engine.rootContext()->setContextProperty("launcher", launcher);
@@ -345,6 +373,15 @@ replace('app/streaming/input/keyboard.cpp', '    // Check for our special key co
 
     // Check for our special key combos''')
 replace('app/streaming/video/ffmpeg.cpp', '#include "ffmpeg.h"', '#include "ffmpeg.h"\n#include "../../llremote/llremotebridge.h"')
+replace('app/streaming/video/ffmpeg.cpp', '#include "utils.h"', '#include "utils.h"\n#include "../../llremote/llannotation.h"')
+replace('app/streaming/video/ffmpeg.cpp', '    if (du->frameHostProcessingLatency != 0) {', '    if (du->frameHostProcessingLatency != 0) {\n        LLAnnotation::frameCaptured();')
+pacer = 'app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp'
+replace(pacer, '#include "pacer.h"', '#include "pacer.h"\n#include "llremote/llannotation.h"')
+replace(pacer, '    m_VideoStats->renderedFrames++;', '    m_VideoStats->renderedFrames++;\n    LLAnnotation::frameRendered();')
+mouse = 'app/streaming/input/mouse.cpp'
+replace(mouse, '#include "input.h"', '#include "input.h"\n#include "../../llremote/llannotation.h"')
+for call in ['            LiSendMousePositionEvent((short)x, (short)y, dst.w, dst.h);', '        LiSendMouseMoveEvent(xrel, yrel);']:
+    replace(mouse, call, call + '\n' + call[:len(call) - len(call.lstrip())] + 'LLAnnotation::mouseMoved();')
 replace('app/streaming/video/ffmpeg.cpp', '            LLRemoteBridge::publishMetrics(lastTwoWndStats);', '            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());')
 replace('app/streaming/video/ffmpeg.cpp', '        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug)) {', '        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) || !qgetenv("LLREMOTE_PIPE_NAME").isEmpty()) {')
 replace('app/streaming/video/ffmpeg.cpp', '            stringifyVideoStats(lastTwoWndStats,', '            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());\n            stringifyVideoStats(lastTwoWndStats,')
@@ -381,6 +418,18 @@ replace('app/main.cpp', '    LLRemoteBridge::start();', '    LLRemoteBridge::sta
 replace('app/streaming/session.cpp', '#include <memory>', '#include <memory>\n#include "../llremote/llannotation.h"')
 replace('app/streaming/session.cpp', '    m_InputHandler->setWindow(m_Window);', '    m_InputHandler->setWindow(m_Window);\n    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);')
 replace('app/streaming/session.cpp', '    QString rtspSessionUrl;\n\n    try {\n        NvHTTP http(m_Computer);', '    QString rtspSessionUrl;\n\n    LLAnnotation::prepareHostDisplay(m_Computer);\n    try {\n        NvHTTP http(m_Computer);')
+replace('app/main.cpp', '    return err;\n}', '''    const int launchFailure = LLRemoteBridge::launchFailure.load();
+    return launchFailure ? launchFailure : err;
+}''')
+replace('app/streaming/session.cpp', '''    } catch (const GfeHttpResponseException& e) {
+        emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));''', '''    } catch (const GfeHttpResponseException& e) {
+        if (LLRemoteBridge::reportLaunchFailure(e.getStatusCode())) return false;
+        emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));''')
+replace('app/streaming/session.cpp', '''    } catch (const QtNetworkReplyException& e) {
+        emit displayLaunchError(e.toQString());''', '''    } catch (const QtNetworkReplyException& e) {
+        if (e.getError() == QNetworkReply::TimeoutError && LLRemoteBridge::reportLaunchFailure(408)) return false;
+        if (e.getError() == QNetworkReply::ServiceUnavailableError && LLRemoteBridge::reportLaunchFailure(503)) return false;
+        emit displayLaunchError(e.toQString());''')
 replace('app/streaming/session.cpp', '    LLRemoteBridge::setConnected(false);', '    LLAnnotation::stopSession();\n    LLRemoteBridge::setConnected(false);')
 replace('app/streaming/session.cpp', '        switch (event.type) {', '        if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;\n        switch (event.type) {')
 replace('app/streaming/video/overlaymanager.h', '    OverlayStatusUpdate,', '    OverlayStatusUpdate,\n    OverlayAnnotation,')
@@ -390,6 +439,17 @@ replace('app/streaming/session.cpp', '        if (LLAnnotation::handleEvent(even
             continue;
         }
         if (LLAnnotation::handleEvent(event, m_Window, m_OverlayManager)) continue;''')
+replace('app/streaming/session.cpp', '        if (event.type == SDL_USEREVENT && event.user.code == LLRemoteBridge::PerformanceEvent) {', '''        if (event.type == SDL_USEREVENT && event.user.code == LLAnnotation::VideoEvent) {
+            const auto action = LLAnnotation::takeVideoAction(event.user.windowID);
+            if (action == LLAnnotation::VideoAction::None || !m_VideoDecoder) continue;
+            if (action == LLAnnotation::VideoAction::Keyframe || (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_MINIMIZED)) {
+                LiRequestIdrFrame();
+                continue;
+            }
+            // Use the native session reset path, including the IDR and pointer lock update.
+            event.type = SDL_RENDER_DEVICE_RESET;
+        }
+        if (event.type == SDL_USEREVENT && event.user.code == LLRemoteBridge::PerformanceEvent) {''')
 replace('app/streaming/video/overlaymanager.h', '    void setOverlayRenderer(IOverlayRenderer* renderer);', '    void setOverlayRenderer(IOverlayRenderer* renderer);\n    void setOverlayPixels(OverlayType type, SDL_Surface* surface);')
 replace('app/streaming/video/overlaymanager.cpp', '#include "overlaymanager.h"', '#include "overlaymanager.h"\n#include "../../llremote/llannotation.h"')
 replace('app/streaming/video/overlaymanager.cpp', '    m_Renderer = renderer;', '    m_Renderer = renderer;\n    if (renderer) LLAnnotation::redraw();')

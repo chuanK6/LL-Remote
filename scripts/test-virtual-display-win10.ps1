@@ -6,18 +6,19 @@ $testRoot=[IO.Path]::Combine($testWorkspace,'.work','virtual-display-evaluation'
 Add-Type -TypeDefinition @'
 using System;
 namespace LLRemote {
- public sealed class MockDevice { public string instanceId="ROOT\\LLREMOTE_VIRTUALDISPLAY\\0000"; public string driverInf; public bool enabled; public uint problemCode=0,configurationResult=0; }
+ public sealed class MockDevice { public string instanceId="ROOT\\LLREMOTE_VIRTUALDISPLAY\\0000"; public string driverInf; public bool enabled,bootDisabled; public uint problemCode=0,configurationResult=0; }
  public sealed class MockStage { public string publishedInf="oem8.inf"; public bool created; }
  public static class VirtualDisplayDevice {
   public static string Bound="oem7.inf", Selected;
   public static bool Enabled, StageCreated=true, FailInstall, Missing;
   public static int Installs,Disables,Registers;
-  public static MockDevice[] Enumerate(){return Missing?new MockDevice[0]:new[]{new MockDevice{driverInf=Bound,enabled=Enabled}};}
+  public static bool Protected;
+  public static MockDevice[] Enumerate(){return Missing?new MockDevice[0]:new[]{new MockDevice{driverInf=Bound,enabled=Enabled,bootDisabled=Protected}};}
   public static void Register(){Missing=false;Bound=null;Enabled=false;Registers++;}
   public static MockStage Stage(string path){return new MockStage{created=StageCreated};}
   public static bool Install(string inf){Installs++;Selected=inf;if(FailInstall)throw new InvalidOperationException("fixture-bind-failed");Bound=inf;return false;}
   public static string FindMonitor(){return Enabled?"DISPLAY\\OWN\\1":null;}
-  public static void Enable(){Enabled=true;}
+  public static void PrepareBootPolicy(string inf,bool enable){if(inf!=Bound)throw new Exception("wrong binding");if(enable)Enabled=true;Protected=true;}
   public static void Disable(){Enabled=false;Disables++;}
  }
  public static class VirtualDisplayTopology {
@@ -37,7 +38,7 @@ namespace LLRemote {
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile([IO.Path]::Combine($testWorkspace,'component-tools','ConfigureVirtualDisplay.ps1'),[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'production-script-parse-failed'}
-foreach($name in @('Phase','Fail','FailNativeResult','NoReparse','WriteState','SelectDisplayPackage','PackagePending','SaveDeferredLayout','ClearDeferredLayout','OwnedDevice','RequireInstalled','WaitOwnedMonitor','RestoreInstallLayout','RequireSafeDisable','CompleteInstallation','SwitchManagedPackage','InstallManaged','RecoverDisplay','CurrentStatus')) {
+foreach($name in @('Phase','Fail','FailNativeResult','NoReparse','WriteState','SelectDisplayPackage','PackagePending','SaveDeferredLayout','ClearDeferredLayout','OwnedDevice','RequireInstalled','WaitOwnedMonitor','RestoreInstallLayout','RequireSafeDisable','ProtectBoot','CompleteInstallation','SwitchManagedPackage','InstallManaged','RecoverDisplay','CurrentStatus')) {
  $node=$ast.Find({param($item) $item -is [Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq $name},$true)
  if($null -eq $node){throw "production-function-missing-$name"}
  . ([scriptblock]::Create($node.Extent.Text))
@@ -79,6 +80,11 @@ try {
  Assert-Win10 ([LLRemote.VirtualDisplayDevice]::Bound -eq 'oem7.inf' -and $script:state.bindingFromInf -eq 'oem7.inf') 'failure-retains-exact-old-bound-identity'
  Assert-Win10 ($script:state.originalInstallLayout -eq [LLRemote.VirtualDisplayTopology]::Empty) 'headless-original-saved-before-rebind'
  [LLRemote.VirtualDisplayDevice]::Enabled=$true
+ [LLRemote.VirtualDisplayTopology]::Count=1
+ $refused=$false
+ try {RecoverDisplay $true $true} catch {$refused=$_.Exception.GetBaseException().Message -eq 'display-restore-pending'}
+ Assert-Win10 ($refused -and [LLRemote.VirtualDisplayDevice]::Enabled -and $script:state.phase -eq 'switching-package') 'failed-binding-keeps-sole-output-and-retry'
+ [LLRemote.VirtualDisplayTopology]::Count=0
  RecoverDisplay $true $true
  Assert-Win10 (-not [LLRemote.VirtualDisplayDevice]::Enabled -and (PackagePending)) 'explicit-off-finishes-failed-transaction-without-losing-retry'
  [LLRemote.VirtualDisplayDevice]::FailInstall=$false
@@ -92,6 +98,19 @@ try {
  Assert-Win10 ($script:state.createdInf -and $script:state.retiredInf.Count -eq 1) 'repeated-stage-does-not-lose-original-ownership-or-duplicate-retired-input'
  $status=CurrentStatus
  Assert-Win10 ($status.driverManaged -and -not $status.recoveryPending -and $status.driverRelease -eq '24.12.24') 'completed-migration-is-ready-for-acceptance'
+ Assert-Win10 ($status.deviceEnabled -and $status.bootDisabled) 'active-with-persistent-boot-disable'
+ $installs=[LLRemote.VirtualDisplayDevice]::Installs
+ InstallManaged
+ InstallManaged
+ $status=CurrentStatus
+ Assert-Win10 ($status.compatibleDeviceCount -eq 1 -and $status.llDevicePresent -and $status.driverManaged) 'only-one-managed-instance-after-reopening'
+ Assert-Win10 ([LLRemote.VirtualDisplayDevice]::Registers -eq 0 -and [LLRemote.VirtualDisplayDevice]::Installs -eq $installs) 'reopens-do-not-stage-or-register-again'
+ [LLRemote.VirtualDisplayDevice]::Bound=$null
+ $status=CurrentStatus
+ $refused=$false
+ try {RequireInstalled | Out-Null} catch {$refused=$_.Exception.GetBaseException().Message -eq 'device-driver-mismatch'}
+ Assert-Win10 ($refused -and $status.llDevicePresent -and -not $status.driverManaged) 'installed-instance-with-unreadable-binding-is-not-managed'
+ [LLRemote.VirtualDisplayDevice]::Bound='oem8.inf'
  [LLRemote.VirtualDisplayDevice]::Missing=$true
  $script:state.version='26.12.3'
  InstallManaged

@@ -9,7 +9,7 @@ import VirtualDisplaySettings from '../../src/components/VirtualDisplaySettings.
 const environment = vi.hoisted(() => ({ native: true }))
 vi.mock('../../src/bridge', () => ({
   get native() { return environment.native },
-  bridge: { setVirtualDisplay: vi.fn() },
+  bridge: { setVirtualDisplay: vi.fn(), restoreRetainedDisplay: vi.fn() },
 }))
 
 let wrapper: VueWrapper | undefined
@@ -37,6 +37,72 @@ function render(snapshot = fixture()) {
 }
 
 describe('内置虚拟显示器', () => {
+  it('分别显示当前运行状态和 Windows 重启禁用回读结果', async () => {
+    const snapshot = fixture()
+    Object.assign(snapshot.virtualDisplay!, { compatibleDeviceCount: 1, deviceEnabled: true, bootDisabled: true })
+    const { page, app } = render(snapshot)
+    expect(page.text()).toContain('设备已启用')
+    expect(page.text()).toContain('已确认 Windows 重启时禁用')
+    app.snapshot.virtualDisplay!.bootDisabled = null
+    await flushPromises()
+    expect(page.text()).toContain('未确认重启时禁用')
+    expect(page.text()).not.toContain('已确认 Windows 重启时禁用')
+  })
+
+  it('重装后单独恢复已确认的旧设备，不改新版开关，停用后复用', async () => {
+    const snapshot = fixture()
+    Object.assign(snapshot.virtualDisplay!, { compatibleDeviceCount: 1, llDevicePresent: true, deviceEnabled: true })
+    const { page, app } = render(snapshot)
+    expect(page.text()).toContain('检测到之前启用的设备')
+    const button = page.get('button.secondary')
+    expect(button.text()).toBe('切回实体屏')
+    app.snapshot.sunshine.running = true
+    await flushPromises()
+    expect(button.attributes('disabled')).toBeDefined()
+    app.snapshot.sunshine.running = false
+    await flushPromises()
+    const restored = structuredClone(snapshot)
+    restored.virtualDisplay!.deviceEnabled = false
+    vi.mocked(bridge.restoreRetainedDisplay).mockResolvedValueOnce(restored)
+    await button.trigger('click')
+    await flushPromises()
+    expect(bridge.restoreRetainedDisplay).toHaveBeenCalledTimes(1)
+    expect(bridge.setVirtualDisplay).not.toHaveBeenCalled()
+    expect(page.text()).toContain('LL 管理 1 个虚拟显示设备，当前已停用')
+    expect(page.text()).not.toContain('切回实体屏')
+    expect(app.snapshot.preferences.virtualDisplay).toBe(false)
+  })
+
+  it('不将缺少安装记录的 LL 实例误报为其他软件，多个兼容设备也不接管', async () => {
+    const snapshot = fixture()
+    Object.assign(snapshot.virtualDisplay!, { compatibleDeviceCount: 1, llDevicePresent: true, driverManaged: false })
+    const { page, app } = render(snapshot)
+    expect(page.text()).toContain('无法核对安装记录')
+    expect(page.text()).not.toContain('其他软件')
+    const toggle = page.get('[role="switch"][aria-label="虚拟显示器"]')
+    expect(toggle.attributes('disabled')).toBeDefined()
+    Object.assign(app.snapshot.virtualDisplay!, { compatibleDeviceCount: 2, driverManaged: true, deviceEnabled: true })
+    await flushPromises()
+    expect(page.text()).toContain('2 个兼容虚拟显示设备。其中 1 个由 LL 管理')
+    expect(toggle.attributes('disabled')).toBeDefined()
+    expect(page.text()).not.toContain('切回实体屏')
+  })
+
+  it('只有当前接受控制启用了编码兼容处理才提示 CPU 成本', async () => {
+    const snapshot = fixture()
+    snapshot.preferences.virtualDisplay = true
+    snapshot.sunshine.running = true
+    const { app, page } = render(snapshot)
+    expect(page.text()).not.toContain('H.264 软件编码')
+    app.snapshot.sunshine.compatibilityEncoder = true
+    await flushPromises()
+    expect(page.text()).toContain('H.264 软件编码')
+    expect(page.text()).toContain('CPU 占用')
+    app.snapshot.sunshine.running = false
+    await flushPromises()
+    expect(page.text()).not.toContain('H.264 软件编码')
+  })
+
   it('打开设置保持默认关闭，未安装时仍可通过开关开启，无独立安装或恢复入口', async () => {
     const snapshot = fixture(false)
     delete snapshot.virtualDisplay
@@ -46,7 +112,8 @@ describe('内置虚拟显示器', () => {
     expect(toggle.attributes('aria-checked')).toBe('false')
     expect(toggle.attributes('disabled')).toBeUndefined()
     expect(bridge.setVirtualDisplay).not.toHaveBeenCalled()
-    expect(page.text()).toContain('首次开启自动准备')
+    expect(page.text()).toContain('首次开启会自动准备内置驱动')
+    expect(page.text()).toContain('关闭或开启实体显示器，须先在被控电脑开启此项')
     const actions = page.findAll('button').map(button => button.text())
     for (const label of ['安装驱动', '移除驱动', '恢复原屏幕']) expect(actions).not.toContain(label)
   })
@@ -123,12 +190,29 @@ describe('内置虚拟显示器', () => {
     expect(toggle.attributes('aria-checked')).toBe('false')
   })
 
-  it('正在接受控制时锁定设置，其他软件的虚拟显示组件不被接管', async () => {
+  it('沿用旧 Data 自动接受控制时可以直接关闭再开启，保留接受控制和其他软件的设备', async () => {
     const snapshot = fixture()
     snapshot.preferences.acceptControl = true
+    snapshot.preferences.virtualDisplay = true
     snapshot.sunshine.running = true
+    snapshot.virtualDisplay!.recoveryPending = true
+    snapshot.virtualDisplay!.error = '旧记录不一致'
     const { app, page } = render(snapshot)
-    expect(page.get('[role="switch"][aria-label="虚拟显示器"]').attributes('disabled')).toBeDefined()
+    const toggle = page.get('[role="switch"][aria-label="虚拟显示器"]')
+    for (const enabled of [false, true]) {
+      expect(toggle.attributes('disabled')).toBeUndefined()
+      const confirmed = structuredClone(snapshot)
+      confirmed.preferences.virtualDisplay = enabled
+      confirmed.virtualDisplay!.recoveryPending = false
+      confirmed.virtualDisplay!.error = null
+      vi.mocked(bridge.setVirtualDisplay).mockResolvedValueOnce(confirmed)
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(bridge.setVirtualDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ enabled }))
+      expect(toggle.attributes('aria-checked')).toBe(String(enabled))
+      expect(app.snapshot.preferences.acceptControl && app.snapshot.sunshine.running).toBe(true)
+      expect(page.text()).not.toContain('旧记录不一致')
+    }
     const external = fixture()
     external.virtualDisplay!.driverManaged = false
     app.apply(external)

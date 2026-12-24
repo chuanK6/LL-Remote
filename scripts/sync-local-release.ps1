@@ -1,11 +1,15 @@
-param([Parameter(Mandatory = $true)][string]$Stage)
+param([Parameter(Mandatory = $true)][string]$Stage, [ValidatePattern('^v[1-9][0-9]*$')][string]$TrialSuffix)
 $ErrorActionPreference = 'Stop'
 $taskWorkspace = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskVersion = (Get-Content -LiteralPath (Join-Path $taskWorkspace 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
-$taskExpectedStage = Join-Path $taskWorkspace ('.work\package-current\LLRemote-Portable-x64-' + $taskVersion)
+$taskDeliveryVersion = $taskVersion + $(if ($TrialSuffix) { '-' + $TrialSuffix })
+$taskExpectedStage = Join-Path $taskWorkspace ('.work\package-current\LLRemote-Portable-x64-' + $taskDeliveryVersion)
 $taskSource = [System.IO.Path]::GetFullPath((Join-Path $taskWorkspace $Stage))
 if ($taskSource -ne $taskExpectedStage) { throw 'Sync only the current clean package staging directory.' }
-$taskTarget = Join-Path $taskWorkspace ('release\LLRemote-Portable-x64-' + $taskVersion)
+$taskTarget = Join-Path $taskWorkspace ('release\LLRemote-Portable-x64-' + $taskDeliveryVersion)
+$taskReleaseRoot = Join-Path $taskWorkspace 'release'
+if ((Get-Item -LiteralPath $taskReleaseRoot -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Release root must not be a link.' }
+if ($TrialSuffix -and -not (Test-Path -LiteralPath $taskTarget)) { New-Item -ItemType Directory -Path $taskTarget | Out-Null }
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -64,6 +68,20 @@ foreach ($taskRelative in $taskPreserved.Keys) {
 foreach ($taskFile in $taskFiles) {
     $taskRelative = $taskFile.FullName.Substring($taskSource.Length + 1)
     if ((Get-FileHash -LiteralPath $taskFile.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $taskTarget $taskRelative) -Algorithm SHA256).Hash) { throw "Copied file does not match: $taskRelative" }
+}
+New-Item -ItemType Directory -Path (Join-Path $taskTarget 'Data') -Force | Out-Null
+$taskCompanionNames = @(('LLRemote-Sources-' + $taskDeliveryVersion + '.zip'), ('LLRemote-Portable-x64-' + $taskDeliveryVersion + '.zip'))
+foreach ($taskCompanionName in $taskCompanionNames) {
+    foreach ($taskSuffix in @('', '.sha256.txt')) {
+        $taskCompanionSource = Join-Path ([System.IO.Path]::GetDirectoryName($taskSource)) ($taskCompanionName + $taskSuffix)
+        if (Test-Path -LiteralPath $taskCompanionSource -PathType Leaf) {
+            $taskCompanionTarget = Join-Path $taskReleaseRoot ($taskCompanionName + $taskSuffix)
+            if ((Get-Item -LiteralPath $taskCompanionSource -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Companion source must not be a link.' }
+            if ((Test-Path -LiteralPath $taskCompanionTarget) -and ((Get-Item -LiteralPath $taskCompanionTarget -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Companion target must not be a link.' }
+            Copy-Item -LiteralPath $taskCompanionSource -Destination $taskCompanionTarget -Force
+            if ((Get-FileHash -LiteralPath $taskCompanionSource -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $taskCompanionTarget -Algorithm SHA256).Hash) { throw 'Companion copy hash mismatch.' }
+        }
+    }
 }
 [pscustomobject]@{
     Target = $taskTarget

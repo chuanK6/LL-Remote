@@ -94,12 +94,6 @@ function dismissWidthOnPointer(event: PointerEvent) {
   }
 }
 
-async function changeColor(event: Event) {
-  const select = event.target as HTMLSelectElement
-  await apply({ kind: 'annotation', action: 'pen', color: select.value })
-  select.value = annotation.value.color
-}
-
 function handleEscape(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
   event.preventDefault()
@@ -165,10 +159,6 @@ onBeforeUnmount(() => {
             <span :style="{ backgroundColor: color.value }" aria-hidden="true" />
           </button>
         </div>
-        <select class="color-picker" :value="annotation.color" aria-label="画笔颜色" title="画笔颜色"
-          :disabled="penDisabled" @change="changeColor">
-          <option v-for="color in penColors" :key="color.value" :value="color.value">{{ color.name }}</option>
-        </select>
         <button type="button" class="toolbar-button width-button" data-pen-width aria-label="画笔粗细" title="画笔粗细"
           :aria-expanded="widthOpen" :aria-controls="widthOpen ? 'annotation-width-picker' : undefined"
           :disabled="penDisabled || layingOutWidth" @click="layoutWidth(!widthOpen)">
@@ -250,7 +240,7 @@ onBeforeUnmount(() => {
 .toolbar-button:disabled { opacity: .6; cursor: not-allowed; }
 .toolbar-button:enabled:active { background: var(--pressed); }
 .toolbar-button:hover:enabled { background: var(--hover); }
-.toolbar-button:focus-visible, .tool-group select:focus-visible { outline-offset: -2px; }
+.toolbar-button:focus-visible { outline-offset: -2px; }
 .toolbar-button[aria-pressed='true'], .width-button[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
 .warning-icon, .retry-button { color: var(--warning); }
 .close-button:hover:enabled { background: var(--danger-soft); color: var(--danger); }
@@ -263,14 +253,6 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 .swatch[aria-pressed='true'] span { outline: 1px solid var(--accent); outline-offset: 2px; }
-.tool-group select {
-  height: 27px;
-  width: 47px;
-  min-width: 0;
-  padding: 0 3px;
-  font-size: var(--caption);
-}
-.tool-group .color-picker { display: none; }
 .width-picker {
   position: absolute;
   left: 50%;
@@ -298,8 +280,9 @@ onBeforeUnmount(() => {
   .tool-group { gap: 2px; }
   .tool-group + .tool-group, .toolbar-end { padding-left: 3px; }
   .toolbar-button { width: 28px; }
-  .swatches { display: none; }
-  .tool-group .color-picker { display: block; width: 49px; }
+  .swatches { display: grid; grid-template-columns: repeat(3, 22px); gap: 0; }
+  .swatch { width: 22px; height: 20px; }
+  .swatch span { width: 12px; height: 12px; }
   .zoom { min-width: 34px; }
 }
 </style>

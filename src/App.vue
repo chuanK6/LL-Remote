@@ -8,6 +8,7 @@ import { normalizeError } from './domain'
 import { formatShortcut, readShortcut, shortcutActions } from './shortcuts'
 import { useAppStore } from './stores/app'
 import ConnectionBanner from './components/ConnectionBanner.vue'
+import SelectValue from './components/SelectValue'
 import FeedbackMessage from './components/FeedbackMessage.vue'
 import SessionPanel from './pages/SessionPanel.vue'
 import SessionAnnotationToolbar from './pages/SessionAnnotationToolbar.vue'
@@ -306,7 +307,10 @@ watch(() => route.fullPath, () => {
     <p>确认后对方将进入本机桌面。请核对设备，只为信任的连接输入对方显示的四位 PIN。</p>
     <form @submit.prevent="confirmIncomingPin" novalidate @input="pairingError = ''">
       <label class="form-label" for="incomingPairingDevice">请求连接的设备</label>
-      <select id="incomingPairingDevice" v-model="incomingPairingId" :disabled="app.loading"><option v-for="pairing in pendingPairings" :key="pairing.id" :value="pairing.id">{{ pairing.name || '新设备' }} · {{ pairing.id.slice(0, 8) }}</option></select>
+      <select id="incomingPairingDevice" v-model="incomingPairingId" :disabled="app.loading">
+        <SelectValue />
+        <option v-for="pairing in pendingPairings" :key="pairing.id" :value="pairing.id">{{ pairing.name || '新设备' }} · {{ pairing.id.slice(0, 8) }}</option>
+      </select>
       <div class="pin-fields">
         <div>
           <label class="form-label" for="incomingPairingPin">控制端显示的四位 PIN</label>

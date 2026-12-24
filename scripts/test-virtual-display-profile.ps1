@@ -10,8 +10,9 @@ namespace LLRemote {
   public static List<double?> Scales=new List<double?>();
   public static bool FailAll;
   public static string HighError="display-validation-failed";
-  public static string Activate(string monitor,int width,int height,double refresh) {
+  public static string Activate(string monitor,int width,int height,double refresh,bool onlyIfEmpty) {
    Attempts.Add(width+"x"+height+"@"+refresh);
+   if(onlyIfEmpty && refresh==60)return new JavaScriptSerializer().Serialize(new {ok=false,error="physical-returned"});
    if(FailAll || refresh>60)return new JavaScriptSerializer().Serialize(new {ok=false,error=HighError,nativeErrorCode=0,rollbackComplete=true});
    return new JavaScriptSerializer().Serialize(new {ok=true,outputName=@"\\.\DISPLAY2",layout="applied-fixture"});
   }
@@ -58,6 +59,12 @@ Reset-Profile
 [LLRemote.VirtualDisplayTopology]::HighError='virtual-monitor-unavailable'
 try{ActivateConfiguredMode 'DISPLAY\OWN\1' $mode | Out-Null}catch{}
 Assert-Profile ([LLRemote.VirtualDisplayTopology]::Attempts.Count -eq 1) 'identity failures never force alternate modes'
+Reset-Profile
+$mode | Add-Member -NotePropertyName onlyIfEmpty -NotePropertyValue $true
+$result=ActivateConfiguredMode 'DISPLAY\OWN\1' $mode
+Assert-Profile ($result.physicalReturned -and [LLRemote.VirtualDisplayTopology]::Attempts.Count -eq 2) 'headless guard survives refresh fallback'
+Assert-Profile ([LLRemote.VirtualDisplayTopology]::Scales.Count -eq 0) 'hotplug cancels without scaling'
+$mode.onlyIfEmpty=$false
 Reset-Profile
 $mode.refreshRate=60;$mode.scalePercent=$null
 $result=ActivateConfiguredMode 'DISPLAY\OWN\1' $mode

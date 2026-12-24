@@ -22,15 +22,10 @@ impl Runtime {
     async fn probe_stream(&self, viewing: bool) -> Result<Probe> {
         let (pipe, token, pid) = {
             let mut session = self.session.lock().await;
-            let pid = session
-                .child
-                .as_mut()
-                .and_then(|child| {
-                    if matches!(child.try_wait(), Ok(Some(_))) {
-                        return None;
-                    }
-                    child.id()
-                })
+            if let Some(exit) = session.child.as_mut().and_then(|child| child.try_wait().ok()).flatten() {
+                return Err(stream_recovery::launch_exit(exit.code()));
+            }
+            let pid = session.child.as_ref().and_then(Child::id)
                 .ok_or_else(|| {
                     AppError::new(
                         ErrorCode::StreamFailed,

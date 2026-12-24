@@ -52,12 +52,16 @@ pub fn activate_window(window: windows_sys::Win32::Foundation::HWND) -> bool {
 
 #[cfg(windows)]
 mod display_power;
+#[cfg(windows)]
+pub(crate) use display_power::display_idle_timeout_reached;
+#[cfg(not(windows))]
+pub(crate) fn display_idle_timeout_reached() -> bool { false }
 mod display_observer;
-pub(crate) use display_observer::{display_powered, request_display_wake};
+pub(crate) use display_observer::{display_powered, display_revision, request_display_wake};
 mod display_capture;
 pub(crate) use display_capture::display_capture_available;
 mod sunshine_devices;
-pub(crate) use sunshine_devices::sunshine_device_options;
+pub(crate) use sunshine_devices::{capture_adapter, hardware_gpu_vendors, sunshine_device_options, CaptureAdapter};
 
 pub struct PowerManager {
     initialized: bool,

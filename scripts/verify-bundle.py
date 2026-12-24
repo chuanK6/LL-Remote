@@ -1,11 +1,12 @@
 from pathlib import Path
-import pefile, json, os, sys, hashlib, argparse
+import pefile, json, os, sys, hashlib, argparse, zipfile, struct
 import xml.etree.ElementTree as ET
 
 parser = argparse.ArgumentParser(description='Verify native imports, pinned engines, and optional complete package resource hashes.')
 parser.add_argument('root', nargs='?', default='.')
 parser.add_argument('--reference', help='Compare all packaged engine and runtime files with this build workspace.')
 parser.add_argument('--require-clean-data', action='store_true', help='Require a distribution with an empty Data directory and no native user configuration.')
+parser.add_argument('--sources', help='Verify the matching companion source ZIP.')
 args = parser.parse_args()
 root = Path(args.root).resolve()
 engines = root / 'engines'
@@ -16,6 +17,31 @@ if virtual_driver.exists():
     directories.append(virtual_driver)
 runtime = root / 'runtimes' / 'WebView2'
 missing = []
+package_manifest_path = root / 'component-manifest.json'
+package_metadata = json.loads(package_manifest_path.read_text(encoding='utf-8-sig')) if package_manifest_path.is_file() else {}
+lean_layout = package_metadata.get('packaging', {}).get('layoutVersion') == 2
+license_directory = 'licenses' if lean_layout else 'notices'
+if lean_layout:
+    for name in ['docs', 'notices']:
+        if (root / name).exists():
+            missing.append({'resource': name, 'error': 'Retired directory must not be included in the lean package'})
+    for name in ['Moonlight-GPLv3.txt', 'Sunshine-GPLv3.txt', 'THIRD-PARTY-NOTICES.md',
+                 'VirtualDisplayDriver-LICENSE.txt', 'Qt/GPL-3.0-only.txt', 'Qt/LGPL-3.0-only.txt']:
+        if not (root / 'licenses' / name).is_file():
+            missing.append({'resource': 'licenses/' + name, 'error': 'Third-party license or notice missing'})
+    wallpapers = package_metadata.get('privacyWallpapers', {})
+    expected_names = {f'{index}.png' for index in range(1, 14)}
+    wallpaper_root = root / 'component-tools/privacy-wallpapers'
+    if wallpapers.get('count') != 13 or wallpapers.get('format') != 'png' or set(wallpapers.get('sha256', {})) != expected_names:
+        missing.append({'resource': 'privacyWallpapers', 'error': 'Expected 13 pinned PNG wallpapers'})
+    for name, expected_hash in wallpapers.get('sha256', {}).items():
+        path = wallpaper_root / name
+        if name not in expected_names or not path.is_file():
+            missing.append({'resource': 'privacyWallpapers', 'error': 'Pinned wallpaper missing or invalid name'})
+            continue
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected_hash or len(data) < 24 or data[:8] != b'\x89PNG\r\n\x1a\n' or min(struct.unpack('>II', data[16:24])) < 1:
+            missing.append({'resource': 'component-tools/privacy-wallpapers/' + name, 'error': 'Wallpaper hash or PNG dimensions invalid'})
 private_extensions = {'.pem','.key','.p12','.pfx','.log','.ini'}
 private_names = {'config','sunshine_state.json','preferences.json','devices.json'}
 def private_engine_file(path, base):
@@ -24,6 +50,8 @@ def private_engine_file(path, base):
 if args.require_clean_data:
     if any(path.is_file() for path in (root / 'Data').rglob('*')):
         missing.append({'resource':'Data', 'error':'The distribution contains local application data'})
+    if (root / 'config').exists():
+        missing.append({'resource':'config', 'error':'Root user configuration must not be distributed'})
     for path in engines.rglob('*'):
         if path.is_file() and private_engine_file(path, engines):
             missing.append({'resource':str(path.relative_to(root)), 'error':'Native user configuration must not be distributed'})
@@ -95,7 +123,7 @@ if virtual_manifest.exists():
         if not packaged.is_file() or hashlib.sha256(packaged.read_bytes()).hexdigest().lower() != expected_hash.lower():
             missing.append({'resource': 'component-tools/VirtualDisplayDriver/' + name, 'error': 'Pinned virtual display package mismatch'})
     for relative in ['component-tools/ConfigureVirtualDisplay.ps1', 'component-tools/VirtualDisplayDevice.cs',
-                     'component-tools/VirtualDisplayTopology.cs', 'notices/VirtualDisplayDriver-LICENSE.txt']:
+                     'component-tools/VirtualDisplayTopology.cs', license_directory + '/VirtualDisplayDriver-LICENSE.txt']:
         if not (root / relative).is_file():
             missing.append({'resource': relative, 'error': 'Virtual display integration resource missing'})
     legacy_manifest = root / 'component-tools/virtual-display-win10-package.json'
@@ -115,8 +143,8 @@ if args.reference:
     if virtual_manifest.exists():
         pairs.extend((reference / relative, root / relative) for relative in [
             'component-tools/ConfigureVirtualDisplay.ps1', 'component-tools/VirtualDisplayDevice.cs',
-            'component-tools/VirtualDisplayTopology.cs', 'component-tools/virtual-display-package.json',
-            'notices/VirtualDisplayDriver-LICENSE.txt'])
+            'component-tools/VirtualDisplayTopology.cs', 'component-tools/virtual-display-package.json'])
+        pairs.append((reference / 'notices/VirtualDisplayDriver-LICENSE.txt', root / license_directory / 'VirtualDisplayDriver-LICENSE.txt'))
         pairs.extend((reference / 'component-tools/VirtualDisplayDriver' / name, virtual_driver / name)
                      for name in virtual_pin['files'])
         pairs.append((reference / 'component-tools/virtual-display-win10-package.json', legacy_manifest))
@@ -126,6 +154,11 @@ if args.reference:
     for source, target in [(reference / 'engines', engines),
                            (reference / 'runtimes/VC/x64', root)]:
         pairs.extend((path, target / path.relative_to(source)) for path in source.rglob('*') if path.is_file() and not (source == reference / 'engines' and private_engine_file(path, source)))
+    if lean_layout:
+        pairs.extend((reference / 'component-tools/privacy-wallpapers' / name, root / 'component-tools/privacy-wallpapers' / name) for name in expected_names)
+        notice_root = reference / 'notices'
+        pairs.extend((path, root / 'licenses' / path.relative_to(notice_root)) for path in notice_root.rglob('*')
+                     if path.is_file() and path.name != 'README.md' and 'sources' not in path.relative_to(notice_root).parts)
     def digest(path):
         value = hashlib.sha256()
         with path.open('rb') as stream:
@@ -142,7 +175,28 @@ if args.reference:
             nsis_marker_accepted = matches
         if not matches:
             missing.append({'resource': str(target.relative_to(root)), 'error': 'Build resource missing or hash mismatch'})
+sources_verified = False
+if args.sources:
+    source_archive = Path(args.sources).resolve()
+    try:
+        if lean_layout and source_archive.name != package_metadata['packaging']['sources']:
+            raise ValueError('Companion source archive name does not match package metadata')
+        with zipfile.ZipFile(source_archive) as archive:
+            if archive.testzip() is not None:
+                raise ValueError('Companion source ZIP CRC mismatch')
+            source_pins = json.loads(archive.read('sources/manifest.json').decode('utf-8-sig'))
+            for pin in source_pins:
+                if Path(pin['file']).name != pin['file']:
+                    raise ValueError('Source manifest contains an invalid filename')
+                data = archive.read('sources/' + pin['file'])
+                if len(data) != pin['bytes'] or hashlib.sha256(data).hexdigest() != pin['sha256']:
+                    raise ValueError('Corresponding source hash mismatch')
+                if args.reference and data != (Path(args.reference) / 'notices/sources' / pin['file']).read_bytes():
+                    raise ValueError('Source archive does not match workspace inputs')
+        sources_verified = True
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        missing.append({'resource': source_archive.name, 'error': str(error)})
 if missing:
     print(json.dumps({'checked': checked, 'missing': missing}, ensure_ascii=False, indent=2))
     sys.exit(1)
-print(json.dumps({'checkedNativeBinaries': checked, 'bundledWebView2Binaries': runtime_checked, 'webview2Delivery': 'system-evergreen', 'nestedQtPluginsChecked': True, 'pinnedComponentHashesMatch': True, 'resourceFilesCompared': compared, 'nsisBundleMarkerAccepted': nsis_marker_accepted, 'missingDependencies': 0, 'systemBaseline': 'Current local Windows; clean Windows acceptance deferred'}, ensure_ascii=False))
+print(json.dumps({'checkedNativeBinaries': checked, 'bundledWebView2Binaries': runtime_checked, 'webview2Delivery': 'system-evergreen', 'nestedQtPluginsChecked': True, 'pinnedComponentHashesMatch': True, 'resourceFilesCompared': compared, 'nsisBundleMarkerAccepted': nsis_marker_accepted, 'leanPackage': lean_layout, 'sourceArchiveVerified': sources_verified, 'missingDependencies': 0, 'systemBaseline': 'Current local Windows; clean Windows acceptance deferred'}, ensure_ascii=False))

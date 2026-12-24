@@ -1,6 +1,6 @@
 # LL远程开发与接手指南
 
-当前正式版 0.1.26，发布与使用见 [README](../README.md)；有效工作区规则见 [AGENTS](../AGENTS.md)，主题资料见[文档索引](README.md)。本指南只维护代码入口、开发步骤和约束。
+当前正式版 0.1.27，发布与使用见 [README](../README.md)；有效工作区规则见 [AGENTS](../AGENTS.md)，主题资料见[文档索引](README.md)。本指南只维护代码入口、开发步骤和约束。
 
 ## 代码地图
 
@@ -74,10 +74,12 @@ Moonlight 管道限制用户、令牌和 PID；窗口和输入操作交给 SDL �
 ```powershell
 node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.26 --reference . --require-clean-data
+python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.27 --reference . --require-clean-data
 ```
 
-目录版本由 package.json 读取。脚本不自动刷新 ZIP，另行压缩后需解压并校验 CRC／哈希及实际内容。含 Data 的本机目录不能作为干净打包目标。同步 release 时保留整份个人资料，上传包检查空 Data、无根目录 config、私钥和缓存。
+目录版本由 package.json 读取，试用包通过 package.ps1 -TrialSuffix vN 指定目录后缀。运行包不含 docs 和 notices；许可证放在 licenses，对应源码单独生成同版本的 LLRemote-Sources ZIP 及校验文件。公开分发时在程序下载处同时提供匹配源码。脚本不自动刷新运行 ZIP，另行压缩后需解压并校验 CRC／哈希及实际内容；verify-bundle.py --sources 可校验源码附件。sync-local-release.ps1 使用相同 -TrialSuffix 同步试用目录和旁边的交付附件。含 Data 的本机目录不能作为干净打包目标。同步 release 时保留整份个人资料，上传包检查空 Data、无根目录 config、私钥和缓存。
+
+隐私屏壁纸输入由 python scripts/prepare-privacy-wallpapers.py --source <图片目录> 导入，需安装 Pillow。输入为 1 至 13 的 PNG、WebP 或 JPEG，原分辨率转换为现有内核支持的 PNG，并同步生成界面 JPEG 预览；未指定 --source 时使用当前壁纸重新生成预览。修改后需重建主程序以更新嵌入的前端资源。
 
 确需重建内核时，先准备原资源，再应用 LL 修改，顺序为：
 

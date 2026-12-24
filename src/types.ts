@@ -59,6 +59,7 @@ export interface SunshineDeviceOptions {
   outputs: SunshineDeviceOption[]; audioSinks: SunshineDeviceOption[]; adapters: SunshineDeviceOption[]
 }
 export interface SunshineStatus {
+  compatibilityEncoder?: boolean
   running: boolean; ready: boolean; accountInitialized: boolean; accountUsername: string | null; credentialValid: boolean
   external: boolean; port: number; locale: string; apps: PublishedApp[]
   pendingPairings: { id: string; name: string }[]; config: SunshineSettings; devices: SunshineDeviceOptions
@@ -81,6 +82,9 @@ export interface SessionSnapshot {
 export interface HostIdentityPrompt { hostName: string; recentDeviceName: string; lastConnectedAt: string | null }
 export type PrivacyMode = 'disabled' | 'wallpaper' | 'off'
 export interface PrivacyScreenState {
+  virtualPrivacy?: boolean; virtualActive?: boolean; physicalPending?: boolean
+  refreshAvailable?: boolean; videoState?: 'checking' | 'resetting' | 'refreshing' | 'stalled' | 'rendering' | null
+  wakeId?: number; noFramesAfterWake?: boolean
   available: boolean; pending: boolean; mode: PrivacyMode | null; wallpaper: number | null; error: string | null
 }
 export interface AnnotationState {
@@ -105,7 +109,8 @@ export interface DeviceEdit { deviceId: string; displayName: string; favorite: b
 export interface ConnectRequest { deviceId?: string; peerCode?: string; password?: string; app?: string; address?: string; direct?: boolean; viewing?: boolean }
 export type SessionPatch =
   | { kind: 'sharing'; open: boolean }
-  | { kind: 'privacyScreen'; mode: PrivacyMode | 'query' | 'retry'; wallpaper: number }
+  | { kind: 'reconnectVideo'; wakeId: number }
+  | { kind: 'privacyScreen'; mode: PrivacyMode | 'query' | 'retry' | 'wake' | 'refresh'; wallpaper: number }
   | { kind: 'annotation'; action: 'pen' | 'pan' | 'clear' | 'undo' | 'retry'; color?: string; width?: number }
   | { kind: 'view'; action: 'zoomIn' | 'zoomOut' | 'reset' }
   | { kind: 'viewing'; enabled: boolean }
@@ -122,6 +127,8 @@ export interface Diagnostic { name: string; status: string; detail: string }
 export interface VirtualDisplayOptions { enabled: boolean; width: number; height: number; refreshRate: number }
 export interface VirtualDisplayStatus {
   driverInstalled: boolean; driverManaged: boolean; active: boolean; recoveryPending: boolean
+  compatibleDeviceCount?: number | null; llDevicePresent?: boolean; deviceEnabled?: boolean
+  bootDisabled?: boolean | null
   status: string; error: string | null; width: number; height: number; refreshRate: number; scalePercent?: number | null
 }
 

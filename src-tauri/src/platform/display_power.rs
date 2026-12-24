@@ -7,14 +7,16 @@ use windows_sys::{
         Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ALREADY_EXISTS, ERROR_SUCCESS},
         System::{
             Power::{
-                PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex,
+                GetSystemPowerStatus, PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex,
                 PowerSetActiveScheme, PowerSettingAccessCheck, PowerWriteACValueIndex,
                 PowerWriteDCValueIndex, ACCESS_AC_POWER_SETTING_INDEX,
-                ACCESS_DC_POWER_SETTING_INDEX,
+                ACCESS_DC_POWER_SETTING_INDEX, SYSTEM_POWER_STATUS,
             },
             Registry::RegFlushKey,
+            SystemInformation::GetTickCount64,
             Threading::CreateMutexW,
         },
+        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
     },
 };
 use winreg::{
@@ -27,6 +29,68 @@ const DISPLAY_IDLE: GUID = GUID::from_u128(0x3c0bc021_c8a8_4e07_a973_6b14cbcb2b7
 const LOCKED_DISPLAY_IDLE: GUID = GUID::from_u128(0x8ec4b3a5_6868_48c2_be75_4f3044be88a7);
 const BACKUP_KEY: &str = r"SOFTWARE\LLRemote\Power";
 const BACKUP_VALUE: &str = "DisplayTimeoutsV1";
+
+// LASTINPUTINFO uses a 32-bit tick counter. A future or ambiguous timestamp
+// must not turn a monitor that is still starting into an idle display.
+fn idle_elapsed(timeout_secs: u32, uptime_ms: u64, last_input: u32) -> bool {
+    let idle_ms = (uptime_ms as u32).wrapping_sub(last_input);
+    timeout_secs != 0
+        && idle_ms <= i32::MAX as u32
+        && u64::from(idle_ms) <= uptime_ms
+        && u64::from(idle_ms) >= u64::from(timeout_secs) * 1000
+}
+
+pub(crate) fn display_idle_timeout_reached() -> bool {
+    read_display_idle().unwrap_or(false)
+}
+
+fn read_display_idle() -> Option<bool> {
+    let mut power = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut power) } == 0 {
+        return None;
+    }
+    let on_battery = match power.ACLineStatus {
+        0 => true,
+        1 => false,
+        _ => return None,
+    };
+    let setting = Setting { guid: DISPLAY_IDLE, on_battery };
+    let seconds = setting.read(active_scheme().ok()?).ok()?;
+    let mut input = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    if unsafe { GetLastInputInfo(&mut input) } == 0 {
+        return None;
+    }
+    Some(idle_elapsed(seconds, unsafe { GetTickCount64() }, input.dwTime))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::idle_elapsed;
+
+    #[test]
+    fn display_idle_requires_a_finite_timeout_and_enough_inactivity() {
+        assert!(!idle_elapsed(0, 90_000, 0));
+        assert!(!idle_elapsed(60, 89_999, 30_000));
+        assert!(idle_elapsed(60, 90_000, 30_000));
+        assert!(!idle_elapsed(u32::MAX, 90_000, 0));
+    }
+
+    #[test]
+    fn display_idle_handles_tick_wrap_and_rejects_future_input() {
+        assert!(idle_elapsed(2, (1u64 << 32) + 1000, u32::MAX - 999));
+        assert!(!idle_elapsed(2, 1000, u32::MAX - 999));
+        assert!(!idle_elapsed(1, 5000, 5001));
+    }
+
+    #[test]
+    #[ignore = "read-only check of the current Windows power plan and interactive session"]
+    fn native_display_idle_reads_the_active_plan_and_last_input() {
+        assert!(super::read_display_idle().is_some());
+    }
+}
 
 pub(super) struct DisplayPower {
     _lease: DisplayLease,

@@ -32,6 +32,8 @@ pub struct Launch {
     pub config: PathBuf,
     pub output: Option<String>,
     pub adaptive_display: bool,
+    #[serde(default)]
+    pub software_encoder: bool,
     owner_pid: u32,
     owner_created: u64,
 }
@@ -48,6 +50,7 @@ impl Launch {
             config,
             output,
             adaptive_display,
+            software_encoder: false,
             owner_pid: std::process::id(),
             owner_created: 0,
         }
@@ -65,6 +68,12 @@ impl Launch {
         }
         if self.adaptive_display || self.output.is_some() {
             arguments.push("dd_configuration_option=disabled".into());
+        }
+        if self.adaptive_display && self.software_encoder {
+            // Software H.264 consumes system memory on either adapter. Avoid
+            // expensive x265 on the low-power CPUs found in hybrid laptops.
+            arguments.extend(["encoder=software", "sw_preset=ultrafast", "hevc_mode=1", "av1_mode=1"]
+                .into_iter().map(String::from));
         }
         arguments
     }
@@ -125,6 +134,8 @@ mod windows {
         // SCM handles can be used on any thread. Store the handle as an integer
         // so the controller can move into tokio's blocking pool for shutdown.
         handle: isize,
+        // Tie reuse to the launch associated with this exact SCM handle.
+        pub(crate) adaptive_display: bool,
     }
     impl Drop for CaptureService {
         fn drop(&mut self) {
@@ -234,6 +245,7 @@ mod windows {
             }
             let controller = Self {
                 handle: service as isize,
+                adaptive_display: launch.adaptive_display,
             };
             let argument = wide(serde_json::to_string(&launch)?);
             check(unsafe { StartServiceW(service, 1, &argument.as_ptr()) }).map_err(app_error)?;
@@ -684,6 +696,18 @@ pub fn run_helper() -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn software_compatibility_requires_adaptive_mode_and_keeps_secure_capture() {
+        let mut launch = Launch::new("E:/LL".into(), "E:/LL/sunshine.conf".into(), None, false);
+        launch.software_encoder = true;
+        assert_eq!(launch.arguments(), ["E:/LL/sunshine.conf", "capture=ddx"]);
+        launch.adaptive_display = true;
+        let reloaded: Launch = serde_json::from_slice(&serde_json::to_vec(&launch).unwrap()).unwrap();
+        assert_eq!(reloaded.arguments(), ["E:/LL/sunshine.conf", "capture=ddx",
+            "dd_configuration_option=disabled", "encoder=software", "sw_preset=ultrafast",
+            "hevc_mode=1", "av1_mode=1"]);
+    }
 
     #[test]
     fn secure_capture_keeps_output_and_adaptive_display_overrides() {

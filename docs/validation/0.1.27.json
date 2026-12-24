@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-24",
+  "version": "0.1.27",
+  "tag": "v0.1.27",
+  "scope": "Consolidates test packages 0.1.26-v1 through v16: dropdowns, remote display power and frame recovery, virtual-display startup and restoration, auxiliary firewall lifecycle, 13 privacy wallpapers, and separate runtime/source delivery.",
+  "releaseChecks": {
+    "candidateBuild": "Tauri 0.1.27 release build with --locked and system Evergreen WebView2",
+    "productVersion": "0.1.27",
+    "typeCheck": "passed via the frontend build",
+    "frontendBuild": "passed",
+    "unitPassed": 81,
+    "rustPassed": 180,
+    "rustIgnored": 12,
+    "unitAndRustTestScope": "Current feature source tested before the metadata-only 0.1.27 version bump; no functional source edits followed those tests.",
+    "playwrightPassed": 58,
+    "playwrightScope": "Web preview and isolated native-state fixtures; not a real remote desktop.",
+    "bundleVerifier": {
+      "checkedNativeBinaries": 142,
+      "bundledWebView2Binaries": 0,
+      "webview2Delivery": "system-evergreen",
+      "nestedQtPluginsChecked": true,
+      "pinnedComponentHashesMatch": true,
+      "resourceFilesCompared": 1623,
+      "nsisBundleMarkerAccepted": false,
+      "leanPackage": true,
+      "sourceArchiveVerified": true,
+      "missingDependencies": 0,
+      "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+    },
+    "nativeSmoke": {
+      "version": "0.1.27",
+      "nativeWallpaperLoaded": true,
+      "pngPreview": true,
+      "oversizedRejected": true,
+      "pathTraversalBlocked": true,
+      "defaultCloseToTray": true,
+      "bitrateArrowStepMbps": 1,
+      "isolatedData": true,
+      "chineseAndSpacePath": true,
+      "testCopyPatches": [
+        "single-instance identifier",
+        "asInvoker manifest"
+      ],
+      "distributedExeUnmodified": true,
+      "realKernelsStarted": false
+    },
+    "userAcceptance": {
+      "date": "2026-12-24",
+      "result": "passed",
+      "userStatement": "至此测试版的功能已全部验证通过，v1到v16",
+      "evidenceType": "user-reported acceptance of cumulative test-version features",
+      "requestedFormalVersion": "0.1.27",
+      "sourceTestPackage": "0.1.26-v16",
+      "originalRecords": "docs/validation/0.1.26-history.json"
+    }
+  },
+  "packaging": {
+    "layoutVersion": 2,
+    "runtimeArchive": "LLRemote-Portable-x64-0.1.27.zip",
+    "correspondingSourcesArchive": "LLRemote-Sources-0.1.27.zip",
+    "licensesDirectory": "licenses",
+    "docsIncluded": false,
+    "noticesIncluded": false,
+    "checksumsForBothArchives": true,
+    "publicDataEmpty": true,
+    "publicRootConfig": false,
+    "nestedSourceArchivesCrcVerified": true,
+    "sourceExtensionFilesMatchWorkspace": 25
+  },
+  "archive": {
+    "version": "0.1.27",
+    "archive": "LLRemote-Portable-x64-0.1.27.zip",
+    "archiveBytes": 122949623,
+    "archiveSha256": "b1f8bc9c37b99d0760660666e9d648a4cc8ecf0e281ea7d1ae7bc5b13c8dfa32",
+    "archiveCrcAndHashesMatch": true,
+    "archiveFilesVerified": 1635,
+    "distributionDataEmpty": true,
+    "distributionRootConfig": false,
+    "docsIncluded": false,
+    "noticesIncluded": false,
+    "licensesIncluded": true,
+    "sourcesArchive": "LLRemote-Sources-0.1.27.zip",
+    "sourcesBytes": 53970520,
+    "sourcesSha256": "5795a79763648820c1d6003f3bfe83148bcc70512e8cf67870fb2f3300235b52",
+    "nestedSourceArchivesCrcVerified": true,
+    "sourceExtensionFilesMatchWorkspace": 25,
+    "sha256": {
+      "LLRemote.exe": "5e7dff5e32a3404361269be15918df7696ab751e8e3ca4a8f1917c416c2249ed",
+      "engines/Moonlight/Moonlight.exe": "9d210e8acd2737c316911a75b2f94a42e24ca90aad9a9510964f931c2f0eb502",
+      "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc"
+    }
+  },
+  "limits": "User confirmed all test-version features passed; no new per-device hardware matrix or raw two-machine logs accompanied that confirmation. Original version-specific successes, failures and unverified boundaries remain intact. Twelve ignored Rust tests were not run. The fresh native smoke used an isolated fixture EXE with only its instance identifier and asInvoker manifest changed; it did not test an administrator remote session or start real kernels. Distribution EXE remains requireAdministrator.",
+  "localUpgrade": {
+    "target": "release/LLRemote-Portable-x64-0.1.27/LLRemote.exe",
+    "oldDirectory": "release/LLRemote-Portable-x64-0.1.26-v16",
+    "oldDirectoryFilesUnchanged": 2104,
+    "copiedProgramFiles": 1635,
+    "preservedLocalFiles": 469,
+    "preservedHashesUnchanged": true,
+    "temporaryPackagingDirectoryRemoved": true
+  }
+}

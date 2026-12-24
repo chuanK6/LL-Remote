@@ -1,4 +1,86 @@
 import { test, expect } from '@playwright/test'
+import { desktopState, desktopWindow, streamingState } from './windows'
+
+test('新目录沿用系统虚拟设备，回到实体屏后保留备用设备', async ({ page }) => {
+  const state = desktopState()
+  state.virtualDisplay = {
+    active: false, driverInstalled: true, driverManaged: true, llDevicePresent: true, compatibleDeviceCount: 1,
+    deviceEnabled: true, recoveryPending: false, width: 2560, height: 1440, refreshRate: 240,
+    status: '', error: null,
+  }
+  await desktopWindow(page, 'main', state)
+  await page.goto('/#/settings')
+  await page.getByRole('tab', { name: '电源与屏幕' }).click()
+  await expect(page.getByRole('switch', { name: '虚拟显示器' })).not.toBeChecked()
+  await expect(page.getByLabel('虚拟显示设备')).toContainText('LL 管理 1 个虚拟显示设备')
+  const restore = page.getByRole('button', { name: '切回实体屏' })
+  await restore.scrollIntoViewIfNeeded()
+  await expect(restore).toBeInViewport({ ratio: 1 })
+  expect(await page.locator('.workspace').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: 'test-results/display-retained-' + test.info().project.name + '.png', animations: 'disabled' })
+  await restore.click()
+  await expect(restore).toHaveCount(0)
+  await expect(page.getByLabel('虚拟显示设备')).toContainText('当前已停用')
+  await expect(page.getByRole('switch', { name: '虚拟显示器' })).not.toBeChecked()
+})
+
+test('虚拟屏保护和点亮失败的重试入口在小面板内完整显示', async ({ page }) => {
+  await page.setViewportSize({ width: 316, height: 466 })
+  const state = streamingState()
+  Object.assign(state.session.privacyScreen!, { virtualPrivacy: true, refreshAvailable: true })
+  await desktopWindow(page, 'session-controls', state)
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开会话悬浮球设置' }).click()
+  await page.getByRole('button', { name: '安全', exact: true }).click()
+  await page.getByRole('button', { name: '关闭屏幕' }).click()
+  const action = (name: string) => page.getByRole('button', { name, exact: true })
+  const visible = async (name: string) => {
+    await expect(action(name)).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('.panel-body').evaluate(el =>
+      el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  }
+  await visible('关闭显示器')
+  await expect(page.getByText(/被控端已开启虚拟显示器/)).toBeVisible()
+  await action('关闭显示器').click()
+  await expect(page.locator('.privacy-status')).toHaveText('仅虚拟屏')
+  await visible('刷新画面')
+  await action('刷新画面').click()
+  await expect(page.getByRole('switch', { name: '隐私屏' })).toBeChecked()
+  await expect(page.locator('.privacy-status')).toHaveText('画面未更新')
+  await expect(page.locator('.privacy-message')).toContainText('暂停键鼠操作')
+  await visible('开启显示器')
+  await page.screenshot({ path: 'test-results/virtual-off-' + test.info().project.name + '.png', animations: 'disabled' })
+  await action('开启显示器').click()
+  await expect(page.locator('.privacy-message')).toContainText('实体屏尚未确认可用')
+  await visible('重试开启显示器')
+  await page.screenshot({ path: 'test-results/virtual-retry-' + test.info().project.name + '.png', animations: 'disabled' })
+  await action('重试开启显示器').click()
+  await visible('重连画面')
+  await expect(page.getByText('已切回实体屏')).toBeVisible()
+  await visible('关闭显示器')
+  await action('重连画面').click()
+  await expect(action('重连画面')).toHaveCount(0)
+  await expect(page.locator('.privacy-message')).toHaveCount(0)
+})
+
+test('开屏后停帧时可见暂停操作提示，文件传输期间禁用重连', async ({ page }) => {
+  await page.setViewportSize({ width: 316, height: 466 })
+  const state = streamingState()
+  Object.assign(state.session.privacyScreen!, { virtualPrivacy: true, wakeId: 5, videoState: 'stalled',
+    error: '未确认画面更新，请暂停键鼠操作。' })
+  state.session.sharing = { available: true, open: true, error: '' }
+  await desktopWindow(page, 'session-controls', state)
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开会话悬浮球设置' }).click()
+  await page.getByRole('button', { name: '安全', exact: true }).click()
+  await expect(page.getByRole('button', { name: '重连画面' })).toBeDisabled()
+  await expect(page.getByText(/请先完成传输/)).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.privacy-message')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.privacy-status')).toHaveText('画面未更新')
+  expect(await page.locator('.panel-body').evaluate(el =>
+    el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: 'test-results/physical-return-' + test.info().project.name + '.png', animations: 'disabled' })
+})
 
 test('展开悬浮球后菜单和隐私屏设置各自完整显示', async ({ page }) => {
   await page.setViewportSize({ width: 316, height: 466 })
@@ -26,7 +108,9 @@ test('展开悬浮球后菜单和隐私屏设置各自完整显示', async ({ pa
   await expect(page.getByRole('group', { name: '隐私屏模式' }).getByRole('button')).toHaveCount(2)
   await page.getByRole('button', { name: '关闭屏幕' }).click()
   await expect(preview).toHaveCount(0)
-  await expect(page.getByText('显示器待机', { exact: true })).toBeVisible()
+  await expect(page.getByText('开关显示器需先启用虚拟屏', { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText(/前往「设置 → 电源与屏幕」开启「虚拟显示器」/)).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: 'test-results/virtual-required-' + test.info().project.name + '.png', animations: 'disabled' })
   await page.getByRole('button', { name: '显示壁纸' }).click()
   await expect(preview).toHaveAttribute('src', /4\.jpg/)
   expect(await panel.evaluate(e => e.scrollHeight <= e.clientHeight + 1)).toBe(true)

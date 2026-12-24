@@ -18,9 +18,11 @@
 #include <QUuid>
 #include <QStringList>
 #include <atomic>
+#include <climits>
 #include <mutex>
 #include <deque>
 #include <cmath>
+#include <utility>
 
 namespace LLAnnotation {
 namespace {
@@ -32,6 +34,8 @@ double penWidth = 4;
 bool connected = false, dirty = true, panning = false, pointerCaptured = false, hostCaptured = false;
 bool toolbarOpen = false;
 bool privacyMonitoring = false, privacyAvailable = false, privacyPending = false;
+bool virtualPrivacy = false, virtualActive = false, physicalPending = false;
+bool refreshAvailable = false;
 QString privacyMode = "disabled", privacyError;
 int privacyWallpaper = 1;
 QJsonObject privacyRequest;
@@ -39,10 +43,125 @@ bool sharingAvailable = false, sharingOpen = false;
 std::atomic_bool clipboardEnabled{false};
 int sharingRequest = 0;
 QString sharingError;
+Uint32 windowId = 0;
+
+// Sunshine can encode the previous image at its minimum FPS while DXGI
+// delivers nothing. Only new capture timestamps produce host latency, and
+// static desktops legitimately have none. Never inspect pixels or log input.
+std::atomic<uint64_t> renders{0}, captures{0}, motions{0};
+int nextWakeId = 0;
+// The IPC thread can query the last sample while the channel worker is
+// delayed. Both threads need the same monotonic clock for the wake deadline.
+qint64 videoTime() {
+    static const QElapsedTimer timer = [] { QElapsedTimer t; t.start(); return t; }();
+    return timer.elapsed();
+}
+struct VideoWatch {
+    QString state;
+    qint64 sampled = 0, watchUntil = 0;
+    int wakeId = 0;
+    uint64_t rendered = 0, captured = 0, moved = 0;
+    int missing = 0, repeated = 0, good = 0;
+    bool retried = false;
+    bool physicalRefresh = false;
+    VideoAction action = VideoAction::None;
+
+    void request(VideoAction next) {
+        action = next;
+        SDL_Event event{};
+        event.type = SDL_USEREVENT;
+        event.user.code = VideoEvent;
+        event.user.windowID = windowId;
+        if (windowId) SDL_PushEvent(&event);
+    }
+    void start(qint64 now, bool reset, int wake = 0) {
+        *this = {};
+        state = "checking";
+        sampled = now;
+        wakeId = wake;
+        if (wakeId) watchUntil = now + 15000;
+        rendered = renders.load();
+        captured = captures.load();
+        moved = motions.load();
+        retried = reset;
+        request(reset ? VideoAction::Reset : VideoAction::Keyframe);
+    }
+    bool noFramesAfterWake(qint64 now) const {
+        // A single new frame between the last sample and the IPC recheck
+        // vetoes a disruptive restart. Repeated images alone are ambiguous.
+        return wakeId && retried && state == "stalled" && missing >= 8 &&
+            now <= watchUntil && renders.load() == rendered;
+    }
+    void resumeAfterRefresh(qint64 now) {
+        // Wait for actual rendering after the mode set. Never re-arm the
+        // host request, even if it was declined or the reply arrived late.
+        physicalRefresh = false;
+        watchUntil = qMin(watchUntil + 10000, now + 12000);
+        sampled = now;
+        missing = repeated = good = 0;
+        state = "resetting";
+        if (now <= watchUntil) request(VideoAction::Keyframe);
+    }
+    bool tick(qint64 now, bool off, bool canRefresh) {
+        // The physical display may initially render and then freeze when the
+        // adapter disappears. Keep sampling briefly after hiding "checking".
+        if ((state.isEmpty() && (!wakeId || now > watchUntil)) ||
+            state == "refreshing" || now - sampled < 750) return false;
+        sampled = now;
+        const auto frames = renders.load(), stamps = captures.load(), moves = motions.load();
+        const bool fresh = stamps != captured;
+        const bool advanced = frames != rendered;
+        missing = advanced ? 0 : missing + 1;
+        // Only suspect duplicated images if this stream has previously
+        // supplied timestamps and the user is actively moving the mouse.
+        repeated = (off || wakeId) && stamps && !fresh && moves != moved ? repeated + 1 : 0;
+        rendered = frames;
+        captured = stamps;
+        moved = moves;
+        if (advanced && !repeated) {
+            if (++good >= 2 && (state != "stalled" || fresh || !stamps || wakeId)) {
+                state = off ? "rendering" : QString();
+            }
+        } else good = 0;
+        if (missing < 4 && repeated < 4) return false;
+        if (wakeId && retried && now <= watchUntil && missing >= 4) {
+            if (physicalRefresh && canRefresh && renders.load() == rendered) {
+                physicalRefresh = false;
+                state = "refreshing";
+                return true;
+            }
+            if (missing < 8) {
+                if (missing == 4) request(VideoAction::Keyframe);
+                return false;
+            }
+        }
+        if (retried || (wakeId && now > watchUntil)) {
+            state = "stalled";
+            return false;
+        }
+        if (off && canRefresh) {
+            state = "refreshing";
+            return true;
+        }
+        const auto deadline = watchUntil;
+        const bool refresh = physicalRefresh;
+        start(now, true, wakeId);
+        physicalRefresh = refresh;
+        watchUntil = deadline;
+        if (wakeId) state = "resetting";
+        return false;
+    }
+} video;
 
 QString privacyMessage(const QString& error) {
     if (error == "localRelease") return QStringLiteral("被控端已紧急解除隐私屏。");
     if (error == "power") return QStringLiteral("显示器未确认 DDC/CI 待机，可选择壁纸模式。");
+    if (error == "virtualFailed") return QStringLiteral("未确认仅虚拟屏可用，隐私屏已解除。请检查被控端显示。");
+    if (error == "physicalPending") return QStringLiteral("实体屏尚未确认可用，已解除输入保护。可重试开启显示器。");
+    if (error == "wakeFirst") return QStringLiteral("请先开启显示器，再应用壁纸保护。");
+    if (error == "refreshFailed") return QStringLiteral("虚拟屏刷新未确认。可重试或开启显示器。");
+    if (error == "encoderFailed") return QStringLiteral("切屏后编码失败，隐私屏已解除。请在被控端重启接受控制。");
+    if (error == "encoderStalled") return QStringLiteral("切屏后编码失败，请暂停操作。可开启显示器恢复。");
     if (error == "capture") return QStringLiteral("Windows 未确认壁纸可从串流采集中排除。");
     if (error == "display") return QStringLiteral("被控端的显示布局已变化。");
     if (error == "wallpaper") return QStringLiteral("被控端无法读取此内置壁纸。");
@@ -69,7 +188,6 @@ QJsonArray pendingPoints;
 QPointF lastPointer;
 std::deque<QJsonObject> commands;
 int streamWidth = 1920, streamHeight = 1080, outputWidth = 0, outputHeight = 0;
-Uint32 windowId = 0;
 Uint64 lastSurfaceAt = 0;
 QThread* worker = nullptr;
 std::atomic<bool> stopping{false};
@@ -112,7 +230,9 @@ bool editStrokes(const QString& action) {
 void disconnected(const QString& reason, const QString& phase = "failed") {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
     connected = false; tool = "pan"; strokeId.clear(); pendingPoints = {};
-    privacyAvailable = privacyPending = false;
+    privacyAvailable = privacyPending = virtualPrivacy = virtualActive = physicalPending = false;
+    refreshAvailable = false;
+    video = {};
     privacyMode = "disabled"; privacyRequest = {};
     privacyError = privacyMonitoring
         ? (reason.isEmpty() ? QStringLiteral("隐私屏连接已关闭，正在尝试恢复。") : QString(reason).replace(QStringLiteral("标注"), QStringLiteral("隐私屏")))
@@ -154,7 +274,9 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
     QString owner;
     qint64 nextInput = 1, nextOutput = 1, lastReceived = 0, lastAttempt = -3000, lastPing = 0, privacySent = -1;
     bool ready = false, compact = false, retryCompact = false, attemptFailed = false;
+    bool wakeRequested = false;
     bool peerClipboard = false;
+    qint64 privacyTimeout = 10000;
     qint64 nextClipboard = 0;
     auto policy = [&](const QJsonObject& packet) {
         const auto permissions = packet["sharingPolicy"].toObject();
@@ -192,10 +314,11 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
     QObject::connect(&socket, &QSslSocket::encrypted, &socket, [&] {
         if (socket.peerCertificate().toDer() != pinned.toDer()) { disconnected(QStringLiteral("标注服务证书与已配对主机不一致。")); socket.abort(); return; }
         reportProgress("hello", QStringLiteral("配对证书已验证，正在等待标注服务确认…"));
-        write({{"op", "hello"}, {"host", expectedHost}, {"session", owner}, {"dynamicOutput", true}}, true);
+        write({{"op", "hello"}, {"host", expectedHost}, {"session", owner},
+               {"dynamicOutput", true}, {"virtualPrivacy", true}}, true);
     });
     QObject::connect(&socket, &QSslSocket::disconnected, &socket, [&] {
-        ready = false; buffer.clear(); privacySent = -1;
+        ready = false; buffer.clear(); privacySent = -1; wakeRequested = false;
         LLSharing::closeClient();
         std::lock_guard<std::recursive_mutex> guard(stateLock);
         sharingAvailable = sharingOpen = false; sharingRequest = 0;
@@ -267,6 +390,10 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
                         document.clear(); dirty = true;
                         policy(packet);
                         privacyAvailable = packet["privacyScreen"].toBool();
+                        virtualPrivacy = privacyAvailable && packet["virtualPrivacy"].toBool();
+                        refreshAvailable = virtualPrivacy && packet["refreshAvailable"].toBool();
+                        virtualActive = virtualPrivacy && packet["virtualActive"].toBool();
+                        physicalPending = false;
                         privacyError = privacyAvailable ? QString() : privacyMessage("disabled");
                         if (!privacyAvailable) {
                             privacyPending = false;
@@ -279,7 +406,19 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
                 if (!packet["seq"].isDouble() || packet["seq"].toDouble() != double(nextInput++)) { socket.abort(); return; }
                 const auto op = packet["op"].toString();
                 std::lock_guard<std::recursive_mutex> guard(stateLock);
-                if (op == "pong") { policy(packet); continue; }
+                if (op == "pong") {
+                    policy(packet);
+                    if (virtualPrivacy && packet["virtualActive"].isBool()) {
+                        const bool active = packet["virtualActive"].toBool();
+                        if (physicalPending && virtualActive && !active && !privacyPending) {
+                            physicalPending = false;
+                            privacyError.clear();
+                        }
+                        virtualActive = active;
+                        if (active && video.wakeId) video = {};
+                    }
+                    continue;
+                }
                 if (op == "annotationDisplay") {
                     const auto mode = packet["renderMode"].toString();
                     if ((mode != "local" && mode != "captured") || !packet["available"].isBool()) { socket.abort(); return; }
@@ -295,11 +434,33 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
                     const auto wallpaper = packet["wallpaper"].toInt();
                     if ((mode != "disabled" && mode != "wallpaper" && mode != "off") ||
                         wallpaper < 1 || wallpaper > 13) { socket.abort(); return; }
+                    const bool wasOff = privacyMode == "off";
+                    const bool refreshed = video.state == "refreshing";
                     privacyMode = mode;
                     privacyWallpaper = wallpaper;
                     privacyPending = false;
                     privacySent = -1;
                     privacyError = privacyMessage(packet["error"].toString());
+                    physicalPending = virtualPrivacy && packet["error"] == QJsonValue("physicalPending");
+                    if (refreshed && video.wakeId && virtualPrivacy && !virtualActive && mode == "disabled" &&
+                        (privacyError.isEmpty() || packet["error"] == QJsonValue("refreshFailed"))) {
+                        privacyError.clear();
+                        video.resumeAfterRefresh(videoTime());
+                        continue;
+                    }
+                    video = {};
+                    if (virtualPrivacy && mode == "off") {
+                        virtualActive = true;
+                        video.start(videoTime(), refreshed);
+                    } else if (virtualPrivacy && mode == "disabled" && privacyError.isEmpty() && (wasOff || wakeRequested)) {
+                        virtualActive = false;
+                        // Never use an old successful wake to restart a later
+                        // stream, or treat an emergency release as a wake.
+                        if (nextWakeId == INT_MAX) nextWakeId = 0;
+                        video.start(videoTime(), false, ++nextWakeId);
+                        video.physicalRefresh = packet["refreshPhysical"].toBool();
+                    }
+                    wakeRequested = false;
                     continue;
                 }
                 if (op == "error") {
@@ -336,7 +497,7 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
             disconnected(reason + QStringLiteral("（TCP %1，已等待 10 秒），请检查被控端服务后重试。").arg(endpoint));
             socket.abort(); return;
         }
-        if (privacySent >= 0 && clock.elapsed() - privacySent > 10000) {
+        if (privacySent >= 0 && clock.elapsed() - privacySent > privacyTimeout) {
             disconnected(QStringLiteral("被控端确认隐私屏超时，正在释放本次保护。"));
             socket.abort(); privacySent = -1; return;
         }
@@ -346,6 +507,7 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
             std::lock_guard<std::recursive_mutex> guard(stateLock);
             request = sharingRequest;
             sharingRequest = 0;
+            if (request > 0) sharingOpen = true;
         }
         LLSharing::tick();
         const bool watching = LLRemoteInput::watching.load();
@@ -376,7 +538,14 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
         {
             std::lock_guard<std::recursive_mutex> guard(stateLock);
             flushPoints(); pending.swap(commands);
+            if (privacyAvailable && !privacyPending && video.tick(videoTime(), privacyMode == "off", refreshAvailable)) {
+                privacyPending = true;
+                privacyRequest = {{"op", "privacyScreen"}, {"mode", video.wakeId ? "refreshPhysical" : "refresh"},
+                                  {"wallpaper", privacyWallpaper}};
+            }
             if (privacyAvailable && !privacyRequest.isEmpty()) {
+                wakeRequested = privacyRequest["mode"] == QJsonValue("wake");
+                privacyTimeout = virtualPrivacy && privacyRequest["mode"] != QJsonValue("wallpaper") ? 45000 : 10000;
                 pending.push_back(privacyRequest); privacyRequest = {}; privacySent = clock.elapsed();
             }
         }
@@ -390,6 +559,16 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
 }
 }
 
+void frameRendered() { renders.fetch_add(1, std::memory_order_relaxed); }
+void frameCaptured() { captures.fetch_add(1, std::memory_order_relaxed); }
+void mouseMoved() { motions.fetch_add(1, std::memory_order_relaxed); }
+VideoAction takeVideoAction(Uint32 window) {
+    std::lock_guard<std::recursive_mutex> guard(stateLock);
+    if (stopping.load() || !window || window != windowId) return VideoAction::None;
+    const auto action = std::exchange(video.action, VideoAction::None);
+    if (video.wakeId && videoTime() > video.watchUntil) return VideoAction::None;
+    return action;
+}
 void redraw() {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
     dirty = true;
@@ -445,7 +624,8 @@ void prepareHostDisplay(NvComputer* computer) {
     if (ready["version"] != QJsonValue(1) || ready["op"] != QJsonValue("ready") || ready["seq"] != QJsonValue(0) ||
         ready["session"] != QJsonValue(session) || ready["host"].toString().compare(computer->uuid, Qt::CaseInsensitive) != 0 ||
         !ready["displayPreflight"].toBool()) return;
-    write({{"version", 1}, {"seq", 1}, {"op", "prepareDisplay"}});
+    write({{"version", 1}, {"seq", 1}, {"op", "prepareDisplay"},
+           {"recovering", qgetenv("LLREMOTE_DISPLAY_RECOVERY") == "1"}});
     QElapsedTimer deadline; deadline.start();
     while (deadline.elapsed() < 25000) {
         const auto response = read(int(25000 - deadline.elapsed()));
@@ -483,7 +663,10 @@ void stopSession() {
     windowId = 0; connected = false; dirty = true; panning = false; hostCaptured = false;
     clipboardEnabled.store(false);
     sharingRequest = 0; sharingOpen = sharingAvailable = false; sharingError.clear();
-    privacyMonitoring = privacyAvailable = privacyPending = false;
+    privacyMonitoring = privacyAvailable = privacyPending = virtualPrivacy = virtualActive = physicalPending = false;
+    refreshAvailable = false;
+    video = {};
+    captures.store(0);
     privacyMode = "disabled"; privacyError.clear(); privacyWallpaper = 1; privacyRequest = {};
     if (pointerCaptured) { SDL_CaptureMouse(SDL_FALSE); pointerCaptured = false; }
     document.clear(); commands.clear(); pendingPoints = {}; strokeId.clear();
@@ -506,7 +689,7 @@ void viewingChanged(bool enabled) {
 void setClipboardEnabled(bool enabled) { clipboardEnabled.store(enabled); }
 QJsonObject sharingStatus() {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
-    return {{"available", sharingAvailable}, {"open", sharingOpen}, {"error", sharingError}};
+    return {{"available", sharingAvailable}, {"open", sharingOpen || sharingRequest > 0}, {"error", sharingError}};
 }
 bool applySharing(bool open) {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
@@ -516,8 +699,13 @@ bool applySharing(bool open) {
 }
 QJsonObject privacyStatus() {
     std::lock_guard<std::recursive_mutex> guard(stateLock);
+    const auto warning = video.state == "stalled" && privacyError.isEmpty()
+        ? QStringLiteral("未确认画面更新，请暂停键鼠操作。") : privacyError;
     return {{"available", privacyAvailable}, {"pending", privacyPending}, {"mode", privacyMode},
-        {"wallpaper", privacyWallpaper}, {"error", privacyError}};
+        {"virtualPrivacy", virtualPrivacy}, {"virtualActive", virtualActive}, {"physicalPending", physicalPending},
+        {"wakeId", video.wakeId}, {"noFramesAfterWake", video.noFramesAfterWake(videoTime())},
+        {"refreshAvailable", refreshAvailable}, {"videoState", video.state.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(video.state)},
+        {"wallpaper", privacyWallpaper}, {"error", warning}};
 }
 
 bool applyPrivacy(const QJsonObject& patch) {
@@ -537,13 +725,16 @@ bool applyPrivacy(const QJsonObject& patch) {
     }
     const auto wallpaper = patch["wallpaper"].toInt();
     if (privacyPending || wallpaper < 1 || wallpaper > 13 ||
-        (mode != "disabled" && mode != "wallpaper" && mode != "off")) return false;
+        (mode != "disabled" && mode != "wallpaper" && mode != "off" && !(mode == "wake" && virtualPrivacy) &&
+         !(mode == "refresh" && refreshAvailable && privacyMode == "off"))) return false;
     privacyMonitoring = true;
     if (!privacyAvailable && connected) {
         privacyError = privacyMessage("disabled");
         return true;
     }
     privacyPending = true;
+    video = {};
+    if (mode == "refresh") video.state = "refreshing";
     privacyError.clear();
     privacyRequest = {{"op", "privacyScreen"}, {"mode", mode}, {"wallpaper", wallpaper}};
     return true;

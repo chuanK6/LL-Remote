@@ -226,10 +226,11 @@ impl Runtime {
                 });
             }
             self.pause_automatic_acceptance(true);
+            let annotation = self.stop_annotation_host().await;
             self.nat.set_server(false, "", "").await?;
             self.store()?.preferences.accept_control = false;
             self.sunshine.stop().await?;
-            self.stop_annotation_host().await?;
+            annotation?;
             self.restore_host_virtual_display(false).await?;
             let warning = self
                 .sunshine

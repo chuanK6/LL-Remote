@@ -41,11 +41,32 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
             case 'check_for_update': return null
             case 'layout_session_controls': return false
             case 'layout_annotation_width_picker': return
+            case 'restore_retained_display':
+              if (snapshot.preferences.virtualDisplay || !snapshot.virtualDisplay?.deviceEnabled) {
+                throw new Error('无可恢复的旧设备')
+              }
+              snapshot.virtualDisplay.deviceEnabled = false
+              return structuredClone(snapshot)
             case 'save_preferences':
               await new Promise(resolve => setTimeout(resolve, 350))
               Object.assign(snapshot.preferences, args.preferences)
               return structuredClone(snapshot)
             case 'update_session':
+              if (args.patch?.kind === 'reconnectVideo' && session.privacyScreen?.wakeId === args.patch.wakeId) {
+                Object.assign(session.privacyScreen, { wakeId: 0, videoState: null, error: null })
+              }
+              if (args.patch?.kind === 'privacyScreen' && session.privacyScreen?.virtualPrivacy) {
+                const privacy = session.privacyScreen
+                if (args.patch.mode === 'off') Object.assign(privacy, { mode: 'off', virtualActive: true })
+                if (args.patch.mode === 'refresh' && privacy.mode === 'off' && privacy.refreshAvailable) {
+                  Object.assign(privacy, { videoState: 'stalled', error: '未确认画面更新，请暂停键鼠操作。' })
+                }
+                if (args.patch.mode === 'wake') {
+                  const failed = !privacy.physicalPending
+                  Object.assign(privacy, { mode: 'disabled', videoState: null, wakeId: failed ? 0 : 1, virtualActive: failed, physicalPending: failed,
+                    error: failed ? '实体屏尚未确认可用，已解除输入保护。可重试开启显示器。' : null })
+                }
+              }
               if (args.patch?.kind === 'quality') {
                 const { width, height, fps, bitrateKbps } = args.patch
                 Object.assign(session.preferences!, { width, height, fps, bitrateKbps })
