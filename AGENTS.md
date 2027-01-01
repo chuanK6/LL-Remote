@@ -4,9 +4,9 @@
 
 - Windows x64；Tauri 2、Vue 3、TypeScript、Rust。皎月连负责组网，Sunshine 负责被控端，带 LL 扩展的 Moonlight 负责控制端；皎月连 C++ 宿主为 x86。
 - 主分支 `main`；仓库 https://github.com/chuanK6/LL-Remote.git。修改前检查 `git status`，保留已有用户变更。
-- 最新正式版 **0.1.28**，汇总 v1、v2 的声音、账号、快捷键和图标更新，同一份主程序提供安装版与便携版。
+- 最新正式版 **0.1.28**（北京时间 2027-01-02），汇总 v1、v2 的声音、账号、快捷键和图标更新，同一份主程序提供安装版与便携版。
 - 本机入口为 `release/LLRemote-Portable-x64-0.1.28/LLRemote.exe`，安装包为 `release/LLRemote-Setup-x64-0.1.28.exe`。保留旧目录及其 Data 与 config。
-- 本版[发布说明](docs/releases/0.1.28.md)、[验证记录](docs/validation/0.1.28.json)和[试用记录](docs/validation/0.1.27-history.json)分别维护。历史验收不能代替本次验证。
+- 本版[发布说明](docs/releases/0.1.28.md)、[验证记录](docs/validation/0.1.28.json)、[发布回执](docs/releases/0.1.28-publication.json)和[试用记录](docs/validation/0.1.27-history.json)分别维护。历史验收不能代替本次验证。
 
 ## 开发入口
 

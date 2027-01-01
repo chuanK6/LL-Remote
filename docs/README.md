@@ -23,7 +23,7 @@
 
 | 版本 | 发布说明 | 正式验证 |
 | --- | --- | --- |
-| 0.1.28 | [安装版、便携版与 v1/v2 汇总](releases/0.1.28.md) | [验证](validation/0.1.28.json) · [试用记录](validation/0.1.27-history.json) |
+| 0.1.28 | [安装版、便携版与 v1/v2 汇总](releases/0.1.28.md) | [验证](validation/0.1.28.json) · [试用记录](validation/0.1.27-history.json) · [发布回执](releases/0.1.28-publication.json) |
 | 0.1.27 | [说明与 v1–v16 汇总](releases/0.1.27.md) | [验证](validation/0.1.27.json) · [发布回执](releases/0.1.27-publication.json) |
 | 0.1.26 | [说明](releases/0.1.26.md) | [验证](validation/0.1.26.json) · [试用记录](validation/0.1.26-history.json) · [发布回执](releases/0.1.26-publication.json) |
 | 0.1.25 | [说明](releases/0.1.25.md) | [验证](validation/0.1.25.json) · [试用记录](validation/0.1.25-history.json) · [修订回执](releases/0.1.25-publication-r1.json) |

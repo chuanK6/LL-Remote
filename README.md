@@ -14,7 +14,7 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 
 本版包含 0.1.27 之后两次试用的更新。v1 增加账号遮罩、本机播放设备选择、两端独立静音、全屏入口和 49 项可绑定操作。v2 统一程序、托盘和会话悬浮球等图标。建议两端直接升级到 0.1.28。
 
-[GitHub 发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.28) · [安装、迁移与 v1/v2 汇总](docs/releases/0.1.28.md) · [验证记录](docs/validation/0.1.28.json) · [所有版本](https://github.com/chuanK6/LL-Remote/releases)
+[GitHub 发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.28) · [安装、迁移与 v1/v2 汇总](docs/releases/0.1.28.md) · [验证记录](docs/validation/0.1.28.json) · [附件校验与发布回执](docs/releases/0.1.28-publication.json) · [所有版本](https://github.com/chuanK6/LL-Remote/releases)
 
 **剪贴板与文件传输默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
 
