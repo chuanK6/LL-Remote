@@ -2,13 +2,21 @@
 
 Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连组网、Sunshine 被控端和带 LL 扩展的 Moonlight 控制端。
 
-**0.1.27 汇总测试版 v1 至 v16 的全部改进：远控关屏与画面恢复、虚拟屏启动和退出恢复、辅助通道规则自动复核，以及下拉菜单和 13 张隐私屏壁纸更新。** 用户已确认测试版功能全部验证通过。虚拟显示器默认关闭，可在被控电脑的「设置 → 电源与屏幕」中开启。[查看发布说明、v1–v16 汇总与升级步骤](docs/releases/0.1.27.md)
+**0.1.28 新增简体中文 Windows 安装版，同时保留便携版。** 安装时可选择目录、创建桌面快捷方式，首次安装可导入本机便携版资料。两个版本使用相同的主程序和内核，分别保存个人资料。
 
-**采用新的分包规则。** 程序包移出开发文档和源码归档，许可证与版权声明保留在 `licenses`；匹配的对应源码作为同版本独立附件提供。升级请保留自己的整份 `Data` 和根目录 `config`。[切屏与启动排查](docs/虚拟显示器集成评估.md) · [辅助通道规则](docs/观看模式与标注方案.md) · [原始试用记录](docs/validation/0.1.26-history.json)
+## 下载 0.1.28
+
+| Windows x64 | 用途 | 校验 |
+| --- | --- | --- |
+| [下载安装版 EXE](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.28/LLRemote-Setup-x64-0.1.28.exe) | 安装向导、开始菜单、覆盖升级、系统卸载 | [SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.28/LLRemote-Setup-x64-0.1.28.exe.sha256.txt) |
+| [下载便携版 ZIP](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.28/LLRemote-Portable-x64-0.1.28.zip) | 完整解压后运行，资料保存在程序旁 | [SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.28/LLRemote-Portable-x64-0.1.28.zip.sha256.txt) |
+| [下载对应源码 ZIP](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.28/LLRemote-Sources-0.1.28.zip) | 两版共用的 Moonlight、Sunshine 源码、修改及许可证 | [SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.28/LLRemote-Sources-0.1.28.zip.sha256.txt) |
+
+本版包含 0.1.27 之后两次试用的更新。v1 增加账号遮罩、本机播放设备选择、两端独立静音、全屏入口和 49 项可绑定操作。v2 统一程序、托盘和会话悬浮球等图标。建议两端直接升级到 0.1.28。
+
+[GitHub 发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.28) · [安装、迁移与 v1/v2 汇总](docs/releases/0.1.28.md) · [验证记录](docs/validation/0.1.28.json) · [所有版本](https://github.com/chuanK6/LL-Remote/releases)
 
 **剪贴板与文件传输默认开启。** 普通远控时，新复制的文字和图片会自动同步。已配对的控制端可直接浏览被控端本地磁盘、上传和下载文件，无需逐次确认。请在连接前到「设置 → 通用 → 远控共享」检查或关闭相应权限。
-
-[下载完整便携包](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Portable-x64-0.1.27.zip) · [程序包 SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Portable-x64-0.1.27.zip.sha256.txt) · [下载对应源码](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Sources-0.1.27.zip) · [源码包 SHA-256](https://github.com/chuanK6/LL-Remote/releases/download/v0.1.27/LLRemote-Sources-0.1.27.zip.sha256.txt) · [发布页](https://github.com/chuanK6/LL-Remote/releases/tag/v0.1.27)
 
 ![开始协助页面（0.1.22 网页预览）](docs/releases/0.1.22-assist.png)
 
@@ -22,16 +30,29 @@ Windows x64 远程桌面工具，使用 Tauri 2、Vue 3、Rust，集成皎月连
 - 标注沿用本次 LL 连接的地址，复用已有 Sunshine/Moonlight 配对身份；连接进度、超时提示和重连按钮帮助定位问题。
 - 悬浮球菜单提供画质、窗口、声音、外设和工具，可用方向键选择、Esc 返回。「更多」展示会话信息。画质三项一起应用，窗口模式支持比例预设，性能监测显示实际接收码率。
 - 收藏、按次连接记录和设备壁纸；同设备的在线详情、历史和收藏共用资料，单张壁纸上限 5 MB。删除连接记录只影响该条记录。在收藏列表删除设备会清除本机保存的设备资料和相关记录。只想取消收藏时，点设备详情页星标。
-- 应用内皎月连签到、服务时长显示、自定义快捷键、关闭到托盘及可选自动切换角色。
+- 在「Moonlight → 常用设置 → 本机输出设备」选择耳机或音箱，默认跟随系统。悬浮球可切换全屏，也可分别控制本机、被控端静音。更改被控端静音时会短暂重连。
+- 应用内皎月连签到、服务时长显示、账号遮罩、关闭到托盘及可选自动切换角色。在「设置 → 远控 → 添加快捷键」中按功能自定义按键。
 - 防止休眠和保持显示器常亮；关闭常亮或退出时恢复临时调整的 Windows 显示超时。
 
 在被控电脑的「设置 → 电源与屏幕」开启虚拟显示器，LL 自动准备随包签名驱动，自动沿用实体屏最近的分辨率与刷新率。实体屏可用时按原方式采集，确认关屏或输出不可用时切入虚拟屏；电脑本身需保持运行。超范围时使用兼容配置并提示原因。部分保留 EDID 且不提供电源状态的显示器无法保证识别硬件关屏。设置分为四个类别，Moonlight 提供垂直同步开关。[虚拟显示器集成说明](docs/虚拟显示器集成评估.md) · [隐私屏说明](docs/隐私屏保护方案.md)
 
 ## 使用与升级
 
+### 安装版
+
+运行 `LLRemote-Setup-x64-0.1.28.exe`，默认安装到当前用户的 `%LOCALAPPDATA%\Programs\LLRemote`。可选择其他空文件夹。安装后从开始菜单打开，主程序仍需管理员授权。[查看安装向导](docs/releases/0.1.28-setup.png)
+
+首次安装时，可选择便携版中 `LLRemote.exe` 所在的**文件夹**。向导会复制 `Data` 内的资料和根目录 `config` 到 `%LOCALAPPDATA%\LLRemote`，保留原目录。请只导入本机可信资料。已有安装版资料时直接沿用。两个版本之后各自保存，不会自动同步。登录任务只指向一个版本，需要切换时在目标版本中开启自启动。
+
+升级前从托盘完全退出，再运行新版安装程序，沿用原位置。可从 Windows「设置 → 应用」卸载。默认保留资料，选择永久删除需要再次确认。使用虚拟屏时，建议先确认实体屏能显示桌面，再停止接受控制并退出。
+
+### 便携版
+
 **请在需要升级的电脑上从托盘完全退出旧版，备份 Data 和 config，再将完整包解压到新目录。** 每台电脑将自己的 Data 和根目录 config 文件（如有）复制到新版 EXE 同级目录，替换下载包的空 Data。同机同 Windows 用户可保留账号、配置、收藏和配对；跨电脑或 Windows 用户需重新认证 DPAPI 凭据。不要形成 Data/Data。
 
-1. 完整解压便携包，运行 `LLRemote.exe`，接受 Windows 管理员授权。界面使用系统 Evergreen WebView2，未安装时按提示安装微软官方运行时。
+### 开始远控
+
+1. 从开始菜单打开安装版，或运行完整解压的便携版 `LLRemote.exe`，接受 Windows 管理员授权。界面使用系统 Evergreen WebView2，缺少时按提示安装微软官方运行时。
 2. 被控端完成 Sunshine 账号设置，在「开始协助 → 让对方连接我」开启接受控制。首次配对会唤起主界面确认 PIN。已有配对的设备接入时，主界面保持在后台。
 3. 双方标注需要两端使用带标注功能的完整包，并在被控端运行 LL 接受控制。控制端进入观看模式，在悬浮球打开「工具 → 标注」。工具栏图标悬停显示操作提示。退出观看、断线或画质内部重连会清除本次笔迹。
 
@@ -56,12 +77,11 @@ npm run desktop
 网页预览不会登录或连接真实设备。完整原生构建、资源恢复、验证及打包顺序见 [AI 接手指南](docs/AI接手指南.md) 和 [Git 上传清单](docs/Git上传清单.md)，不要在缺少固定内核资源的克隆中直接打包。
 
 ```powershell
-node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.27 --reference . --require-clean-data --sources .work/package-current/LLRemote-Sources-0.1.27.zip
+npm run package:windows
+npm run test:installer
 ```
 
-[发布校验](docs/validation/0.1.27.json) · [界面审查与视觉复查](docs/UI体验升级.md) · [v1–v16 原始验证](docs/validation/0.1.26-history.json)
+Windows 打包需要 NSIS 3 Unicode、Python 3.11+、Pillow 和 pefile。一次构建在 `.work/package-current/` 生成安装 EXE、便携 ZIP、对应源码 ZIP 和校验文件。安装测试会临时注册当前用户安装项并验证卸载，请在没有安装版和运行中 LL 的环境执行。[打包、验证与本机升级流程](docs/AI接手指南.md#构建与交付) · [界面复查](docs/UI体验升级.md)
 
 ## 项目资料
 

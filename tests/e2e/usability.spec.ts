@@ -272,7 +272,7 @@ test('公网直连、停止和重启服务、退出账号均先确认，取消�
     await button(page, '取消').click()
     await expect(button(page, operation)).toBeFocused()
   }
-  await button(page, '界面测试').click()
+  await button(page, '皎月连账号 界****试').click()
   await button(page, '退出登录').click()
   await expect(dialog).toContainText('设备记录会按账号保留')
   await page.keyboard.press('Escape')

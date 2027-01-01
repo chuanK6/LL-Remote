@@ -5,6 +5,19 @@ use crate::{
 };
 use std::path::PathBuf;
 
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Read-only local playback device enumeration with the LL Moonlight extension"]
+async fn native_moonlight_audio_outputs() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let adapter = crate::engines::moonlight::MoonlightAdapter::new(EnginePaths::open(root).unwrap(), None);
+    let outputs = adapter.audio_outputs().await.unwrap();
+    assert!(outputs.devices.iter().all(|name| !name.trim().is_empty() && !name.contains('\u{fffd}')));
+    println!("{} playback devices, Windows default available: {}, matches an SDL name: {}",
+        outputs.devices.len(), outputs.default_device.is_some(),
+        outputs.default_device.as_ref().is_some_and(|name| outputs.devices.contains(name)));
+}
+
 // Windows may reserve the ports around a randomly allocated socket. Sunshine
 // needs a group of TCP/UDP ports, including RTSP; validate the entire group.
 fn isolated_sunshine_web_port() -> u16 {

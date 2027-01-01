@@ -1,5 +1,5 @@
 from pathlib import Path
-import pefile, json, os, sys, hashlib, argparse, zipfile, struct
+import pefile, json, os, sys, hashlib, argparse, zipfile, struct, stat, io
 import xml.etree.ElementTree as ET
 
 parser = argparse.ArgumentParser(description='Verify native imports, pinned engines, and optional complete package resource hashes.')
@@ -7,8 +7,15 @@ parser.add_argument('root', nargs='?', default='.')
 parser.add_argument('--reference', help='Compare all packaged engine and runtime files with this build workspace.')
 parser.add_argument('--require-clean-data', action='store_true', help='Require a distribution with an empty Data directory and no native user configuration.')
 parser.add_argument('--sources', help='Verify the matching companion source ZIP.')
+parser.add_argument('--kind', choices=['portable', 'installed'], help='Require an exact distribution layout.')
 args = parser.parse_args()
 root = Path(args.root).resolve()
+if args.kind:
+    if not args.reference:
+        parser.error('--kind requires --reference')
+    for entry in [Path(args.root), *root.rglob('*')]:
+        if entry.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise SystemExit('Refusing a linked distribution file or directory')
 engines = root / 'engines'
 windows = Path(os.environ.get('WINDIR', 'C:/Windows'))
 directories = [root, engines / 'Moonlight', engines / 'Sunshine', engines / 'Jiaoyuelian']
@@ -42,19 +49,33 @@ if lean_layout:
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != expected_hash or len(data) < 24 or data[:8] != b'\x89PNG\r\n\x1a\n' or min(struct.unpack('>II', data[16:24])) < 1:
             missing.append({'resource': 'component-tools/privacy-wallpapers/' + name, 'error': 'Wallpaper hash or PNG dimensions invalid'})
-private_extensions = {'.pem','.key','.p12','.pfx','.log','.ini'}
-private_names = {'config','sunshine_state.json','preferences.json','devices.json'}
+private_extensions = {'.pem','.key','.p12','.pfx','.log','.ini','.bak','.dmp','.dpapi'}
+private_names = {'config','sunshine_state.json','preferences.json','devices.json','sunshine.conf'}
 def private_engine_file(path, base):
     relative = path.relative_to(base)
-    return path.suffix.lower() in private_extensions or path.name.lower() in private_names or any(part.lower() in {'config','data','logs','cache'} for part in relative.parts[:-1])
+    return path.suffix.lower() in private_extensions or path.name.lower() in private_names or any(part.lower() in {'config','data','credentials','logs','cache','webview2'} for part in relative.parts[:-1])
+if args.kind:
+    portable = args.kind == 'portable'
+    expected_version = json.loads((Path(args.reference) / 'package.json').read_bytes())['version']
+    if (not lean_layout or package_metadata.get('version') != expected_version
+            or package_metadata.get('portable') is not portable
+            or package_metadata.get('delivery') != ('unpacked-directory' if portable else 'nsis-current-user')
+            or package_metadata.get('windows', {}).get('requestedExecutionLevel') != 'requireAdministrator'
+            or package_metadata.get('webview2') != {'mode': 'system-evergreen', 'bundled': False}
+            or (root / 'portable.flag').exists() != portable or (root / 'Data').exists() != portable):
+        missing.append({'resource': 'component-manifest.json', 'error': 'Version, mode or directory layout mismatch'})
+    if portable and (not (root / 'portable.flag').is_file() or not (root / 'Data').is_dir()):
+        missing.append({'resource': 'portable.flag', 'error': 'Portable layout incomplete'})
+    if not portable and (not (root / 'uninstall.exe').is_file() or not (root / 'install-files.json').is_file()):
+        missing.append({'resource': 'uninstall.exe', 'error': 'Installed maintenance files missing'})
 if args.require_clean_data:
     if any(path.is_file() for path in (root / 'Data').rglob('*')):
         missing.append({'resource':'Data', 'error':'The distribution contains local application data'})
     if (root / 'config').exists():
         missing.append({'resource':'config', 'error':'Root user configuration must not be distributed'})
-    for path in engines.rglob('*'):
-        if path.is_file() and private_engine_file(path, engines):
-            missing.append({'resource':str(path.relative_to(root)), 'error':'Native user configuration must not be distributed'})
+    for path in root.rglob('*'):
+        if path.is_file() and private_engine_file(path, root):
+            missing.append({'error':'Native user configuration must not be distributed'})
 if runtime.exists() or (root / 'WebView2').exists():
     missing.append({'resource': 'runtimes/WebView2', 'error': 'The package must use system Evergreen WebView2 and must not ship a browser runtime'})
 checked = 0
@@ -159,6 +180,24 @@ if args.reference:
         notice_root = reference / 'notices'
         pairs.extend((path, root / 'licenses' / path.relative_to(notice_root)) for path in notice_root.rglob('*')
                      if path.is_file() and path.name != 'README.md' and 'sources' not in path.relative_to(notice_root).parts)
+    if args.kind:
+        pairs.extend((path, root / path.relative_to(reference)) for path in (reference / 'component-tools').rglob('*') if path.is_file())
+        pairs.append((reference / 'CHANGELOG.md', root / 'CHANGELOG.md'))
+        pairs = list(dict.fromkeys(pairs))
+        expected_files = {target.relative_to(root).as_posix() for _, target in pairs}
+        expected_files.update(['README.md', 'component-manifest.json'])
+        expected_files.update(['portable.flag'] if portable else ['uninstall.exe', 'install-files.json'])
+        actual_files = {path.relative_to(root).as_posix() for path in root.rglob('*') if path.is_file()}
+        if actual_files != expected_files:
+            missing.append({'error': 'Unexpected or missing files in distribution', 'count': len(actual_files ^ expected_files)})
+        if not portable:
+            index = json.loads((root / 'install-files.json').read_bytes())
+            contents = expected_files - {'uninstall.exe', 'install-files.json'}
+            indexed = {entry['path'].replace('\\', '/'): entry['sha256'] for entry in index['files']}
+            if (index.get('product') != 'cn.llremote.desktop' or index.get('version') != expected_version
+                    or set(indexed) != contents or len(index['files']) != len(contents)
+                    or any(hashlib.sha256((root / name).read_bytes()).hexdigest() != indexed[name] for name in contents)):
+                missing.append({'error': 'Installed file ownership list differs from actual payload'})
     def digest(path):
         value = hashlib.sha256()
         with path.open('rb') as stream:
@@ -168,7 +207,7 @@ if args.reference:
     for source, target in pairs:
         compared += 1
         matches = target.is_file() and digest(source) == digest(target)
-        if not matches and target == root / 'LLRemote.exe' and target.is_file():
+        if not matches and not args.kind and target == root / 'LLRemote.exe' and target.is_file():
             source_bytes, target_bytes = source.read_bytes(), target.read_bytes()
             marker = b'__TAURI_BUNDLE_TYPE_VAR_UNK'
             matches = source_bytes.count(marker) == 1 and source_bytes.replace(marker, b'__TAURI_BUNDLE_TYPE_VAR_NSS', 1) == target_bytes
@@ -193,6 +232,14 @@ if args.sources:
                     raise ValueError('Corresponding source hash mismatch')
                 if args.reference and data != (Path(args.reference) / 'notices/sources' / pin['file']).read_bytes():
                     raise ValueError('Source archive does not match workspace inputs')
+                if args.kind:
+                    with zipfile.ZipFile(io.BytesIO(data)) as nested:
+                        if nested.testzip() is not None:
+                            raise ValueError('Nested source archive CRC mismatch')
+                        if pin['file'].startswith('Moonlight-'):
+                            for extension in (reference / 'third-party/moonlight-extension').iterdir():
+                                if extension.is_file() and nested.read('LLRemote-extension/' + extension.name) != extension.read_bytes():
+                                    raise ValueError('Stale Moonlight extension in companion archive')
         sources_verified = True
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         missing.append({'resource': source_archive.name, 'error': str(error)})

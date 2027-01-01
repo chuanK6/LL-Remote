@@ -1,6 +1,6 @@
 {
   "name": "ll-remote",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "private": true,
   "type": "module",
   "description": "LL远程 · Windows 统一远程桌面",
@@ -16,7 +16,9 @@
     "rust:check": "node scripts/cargo.mjs check --manifest-path src-tauri/Cargo.toml",
     "rust:test": "node scripts/cargo.mjs test --manifest-path src-tauri/Cargo.toml",
     "probe": "node scripts/probe.mjs",
-    "package:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable"
+    "package:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current",
+    "package:windows": "node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json && python scripts/build-delivery.py",
+    "test:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-installer-maintenance.ps1 && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-installer.ps1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.0",

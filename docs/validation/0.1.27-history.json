@@ -1,0 +1,97 @@
+{
+  "version": "0.1.27",
+  "description": "0.1.27 后续试用记录。正式版验证与发布回执保持原样。",
+  "records": {
+    "packaging-v1": {
+      "date": "2027-01-01",
+      "package": "release/LLRemote-Portable-x64-0.1.27-v1.zip",
+      "sourcesPackage": "release/LLRemote-Sources-0.1.27-v1.zip",
+      "scope": "账号遮罩、自动读取 Moonlight 播放设备、被控端静音运行、悬浮球主菜单全屏和 49 个可绑定快捷键的功能。沿用程序版本 0.1.27。",
+      "frontend": {
+        "typecheck": true,
+        "productionBuild": true,
+        "unitPassed": 88,
+        "playwrightPassed": 72,
+        "coverage": "网页预览和模拟桌面命令，含标准与缩放窗口。覆盖按键录制、保留键、重置冲突、保存失败重试、会话面板定位及静音切换。"
+      },
+      "rust": {
+        "check": true,
+        "passed": 189,
+        "ignoredByDefault": 13,
+        "separateNativeTest": "native_moonlight_audio_outputs 只读检查通过。SDL 列出 3 个播放设备，Windows 默认输出与列表匹配。"
+      },
+      "qt": "使用本次 Moonlight.exe 完成 Qt 离屏与本机回环测试。SDL 快捷键重绑定、按键释放、被控端播放请求和 30 次租约同步通过。独立输入隔离测试通过。",
+      "bundle": {
+        "tauriReleaseNoBundle": true,
+        "checkedNativeBinaries": 142,
+        "missingDependencies": 0,
+        "resourceFilesCompared": 1623,
+        "webview2Delivery": "system-evergreen",
+        "zipCrcPassed": true,
+        "extractedFilesMatch": 1635,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "docsIncluded": false,
+        "noticesIncluded": false,
+        "licensesIncluded": true,
+        "nestedSourceArchivesCrcVerified": true,
+        "sourceExtensionFilesMatchWorkspace": 26,
+        "zipBytes": 123027247,
+        "sourcesZipBytes": 53974875,
+        "sha256": {
+          "LLRemote.exe": "d7c771d90272252cadebc39d9e62eab14ba80caa4ccfe5f42d61c7b7912fbdd8",
+          "engines/Moonlight/Moonlight.exe": "f94aa8ec47c0865ef231c3967d570ca935baee3694e01bb629a3858458ea772b",
+          "LLRemote-Portable-x64-0.1.27-v1.zip": "80ed119ce854fc25cdce113aa5aadcead3684ffa0b51b0961eb567056944432d",
+          "LLRemote-Sources-0.1.27-v1.zip": "6040dcb687e3a50af6870e071d8a76bd0b7127a5fcc4687836bd7b1397c37134"
+        }
+      },
+      "localUpgrade": "已保留原正式版目录，单独核对本机试用目录 Data 和根 config 共 484 个文件，全部与正式版一致。分发 ZIP 取自独立的干净目录。",
+      "limits": "未启动管理员主程序，未在真实双机、Windows 10、4060 Ti 或多屏环境验收。实际串流播放、静音与恢复、全屏切换和快捷键触发仍待试用。"
+    },
+    "feedback-v1": {
+      "date": "2027-01-01",
+      "scope": "用户反馈 v1 功能测试完毕。另反馈实体屏深睡时远程重启后重连仅看到虚拟屏，暂缓处理重启问题。本次排查连接耗时。",
+      "timing": "基于本机最近 60 条账号记录，按同一设备资料和成功时间匹配到 37 条连续的组网、主机检查、配对检查、串流启动和串流确认日志，包含历史版本。按日志中该次组网开始计时，到串流确认为止的总耗时中位数约 22.66 秒。组网中位数 7.67 秒，串流启动到确认中位数 13.43 秒。控制端无法区分所有历史样本的屏幕状态。",
+      "limitations": "用户确认本次 v1 连接时被控端已休眠或无信号。组网、主机检查、配对检查、串流启动到确认分别耗时约 7.85、1.17、0.30、19.54 秒。未取得同一时段被控端显示预检和 Sunshine 日志，无法分摊切屏和编码等耗时。"
+    },
+    "packaging-v2": {
+      "date": "2027-01-01",
+      "package": "release/LLRemote-Portable-x64-0.1.27-v2.zip",
+      "sourcesPackage": "release/LLRemote-Sources-0.1.27-v2.zip",
+      "scope": "更新 LL 应用图标和会话悬浮球。将 ICO 纳入 Cargo 构建依赖，避免增量构建沿用旧 EXE 图标。沿用程序版本 0.1.27 和 v1 内核。连接、显示恢复和历史保留策略未改动。",
+      "icons": {
+        "sourceSha256": "68bc9ee6e740eb11326021a6ecbbb1a51e6a523ca3983d0c29a1574ffe27ee3d",
+        "exeIconSizesCompared": [16, 20, 24, 32, 40, 48, 64, 96, 128, 256],
+        "web": "32 和 128 像素资源与原图缩放结果一致。生产网页预览在 100% 和 150% 下复查侧栏及 28 像素悬浮球，图片解码、点击和边界检查通过。"
+      },
+      "frontend": {"typecheck": true, "productionBuild": true, "unitPassed": 88, "playwrightPassed": 72},
+      "diagnostics": {
+        "rustVirtualDisplayPassed": 47,
+        "rustVirtualDisplayIgnored": 1,
+        "historyLimitTestPassed": true,
+        "simulatedDisplayChecks": {"boot": 14, "sleep": 11, "return": 326},
+        "qtOffscreen": "截取 Moonlight StreamSegue.qml 的启动计时器及提醒逻辑，模拟有一条提醒和无提醒时，分别等待 3524 和 0 毫秒。未启动真实远控。"
+      },
+      "bundle": {
+        "tauriReleaseNoBundle": true,
+        "checkedNativeBinaries": 142,
+        "missingDependencies": 0,
+        "resourceFilesCompared": 1623,
+        "zipCrcPassed": true,
+        "extractedFilesMatch": 1635,
+        "distributionDataEmpty": true,
+        "distributionRootConfig": false,
+        "sourceArchiveVerified": true,
+        "zipBytes": 123120313,
+        "sourcesZipBytes": 53974875,
+        "sha256": {
+          "LLRemote.exe": "e976f88712331e0efcac8ef5e1fc0ce3bb7b9b33dad83b79b51a5618ae4a6dfa",
+          "LLRemote-Portable-x64-0.1.27-v2.zip": "2776853a227847886e3680d711ab8054460af02d2b7cc20d33592472c04eed9b",
+          "LLRemote-Sources-0.1.27-v2.zip": "378465c552c25a08505403a7dab8eff9389e1d5a3508e0bb4b2704c3b7c2f655"
+        }
+      },
+      "localUpgrade": "保留正式版及 v1，单独核对本机 v2 目录 Data 和根 config 的 485 个文件均与 v1 一致。",
+      "limits": "未启动管理员主程序，未实测 Windows 托盘、真实双机、深睡重启、Win10、4060 Ti 或多屏环境。"
+    }
+  }
+}

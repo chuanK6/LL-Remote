@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Check, FolderSync, Image as ImageIcon, Monitor, MonitorOff, RefreshCw } from 'lucide-vue-next'
+import { Check, FolderSync, Image as ImageIcon, Maximize, Minimize, Monitor, MonitorOff, RefreshCw } from 'lucide-vue-next'
 import { ChevronLeft, ChevronRight, LayoutGrid, LogOut, Mouse, PanelTop, Pencil, Shield, SlidersHorizontal, Volume2, Wrench, X } from 'lucide-vue-next'
 import { bridge, native } from '../bridge'
 import { normalizeError, stageLabel } from '../domain'
+import { eventAction, type ShortcutAction, type Shortcuts } from '../shortcuts'
 import { defaultStream, emptySession, type PrivacyMode, type SessionPatch, type SessionSnapshot, type WindowAspect, type WindowMode, type MouseMode } from '../types'
 import FeedbackMessage from '../components/FeedbackMessage.vue'
 import StreamQuality from '../components/StreamQuality.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
+import logo from '../../src-tauri/icons/128x128.png'
 const session = ref(emptySession())
 const qualityDraft = ref(defaultStream())
 const volume = ref(defaultStream().volume)
@@ -31,7 +33,9 @@ const menuButtons = ref<HTMLElement>()
 const backButton = ref<HTMLButtonElement>()
 const panelBody = ref<HTMLElement>()
 const pageTitle = computed(() => menu.find(item => item.id === page.value)?.label)
-const windowModes: Record<WindowMode, string> = { windowed: '窗口', fullscreen: '全屏', borderless: '无边框' }
+const windowModes = { windowed: '窗口', borderless: '无边框' } as const
+const windowLabels: Record<WindowMode, string> = { ...windowModes, fullscreen: '全屏' }
+const fullscreen = computed(() => session.value.preferences?.windowMode === 'fullscreen')
 const windowAspects: Record<WindowAspect, string> = { stream: '跟随串流', '16:9': '16:9', '16:10': '16:10', '4:3': '4:3', '21:9': '21:9' }
 const mouseModes: Record<MouseMode, string> = { office: '办公鼠标', game: '游戏鼠标' }
 type Edge = 'left' | 'right' | 'top' | 'bottom'
@@ -41,6 +45,7 @@ const applying = ref(false)
 const layingOut = ref(false)
 const disconnecting = ref(false)
 const performanceEnabled = ref(false)
+const shortcuts = ref<Shortcuts>()
 const savingPerformance = ref(false)
 const error = ref('')
 const privacyMode = ref<PrivacyMode>('wallpaper')
@@ -54,6 +59,8 @@ const physicalReturn = computed(() => privacy.value?.available && privacy.value.
   && privacy.value.mode === 'disabled' && !canWake.value && !!privacy.value.wakeId)
 const reconnectBlock = computed(() => session.value.sharing?.open ? '请先完成传输并关闭文件传输窗口。'
   : session.value.annotation.toolbarOpen || session.value.annotation.strokes ? '请先清空标注并关闭画笔。' : '')
+const hostAudioBlock = computed(() => reconnectBlock.value ||
+  (privacyEnabled.value || privacy.value?.pending || canWake.value ? '请先解除隐私屏并恢复显示器。' : ''))
 const privacyStatus = computed(() => {
   if (session.value.stage === 'reconnecting') return '正在重连…'
   if (privacy.value?.videoState === 'refreshing') return '正在刷新…'
@@ -88,7 +95,7 @@ const sessionInfo = computed(() => {
   if (prefs) rows.push(
     { name: '画面', value: prefs.width + ' × ' + prefs.height + ' · ' + prefs.fps + ' FPS' },
     { name: '设定码率', value: prefs.bitrateKbps / 1000 + ' Mbps' },
-    { name: '窗口模式', value: windowModes[prefs.windowMode] },
+    { name: '窗口模式', value: windowLabels[prefs.windowMode] },
   )
   return rows
 })
@@ -102,6 +109,7 @@ let polling: ReturnType<typeof setInterval> | undefined
 let stopListening: (() => void) | undefined
 let stopFocusListener: (() => void) | undefined
 let stopDismissListener: (() => void) | undefined
+let stopControlsListener: (() => void) | undefined
 let pointerOrigin: { id: number; x: number; y: number } | undefined
 let moving: Promise<void> | undefined
 let suppressClick = false
@@ -177,6 +185,52 @@ function escape(event: KeyboardEvent) {
   if (page.value) showMenu()
   else void layout(false)
 }
+
+const shortcutPages = {
+  panel: null, window: 'window', windowAspect: 'window', sound: 'sound', peripherals: 'peripherals',
+  quality: 'quality', resolution: 'quality', frameRate: 'quality', bitrate: 'quality',
+  tools: 'tools', security: 'security', wallpaper: 'security', more: 'more',
+} as const satisfies Partial<Record<ShortcutAction, Page['id'] | null>>
+const focusControl: Partial<Record<ShortcutAction, string>> = {
+  resolution: 'quality-resolution', frameRate: 'quality-fps', bitrate: 'quality-bitrate', windowAspect: 'sessionWindowAspect',
+}
+async function receiveControls() {
+  const id = session.value.id
+  if (!id) return
+  try {
+    const state = await bridge.sessionControlsState(id)
+    if (id !== session.value.id) return
+    shortcuts.value = state.shortcuts
+    performanceEnabled.value = state.performanceEnabled
+    const action = state.panel
+    if (!action || !(action in shortcutPages)) return
+    if (action === 'panel' && expanded.value) { await layout(false); return }
+    if (!expanded.value) await layout(true)
+    if (!expanded.value || session.value.id !== id) return
+    const target = shortcutPages[action as keyof typeof shortcutPages]
+    if (!target) return
+    if (target !== page.value) openPage(target)
+    if (action === 'wallpaper' && !virtualOff.value) privacyMode.value = 'wallpaper'
+    await nextTick()
+    const control = focusControl[action]
+    if (control) document.getElementById(control)?.focus()
+    else if (action === 'wallpaper') document.querySelector<HTMLButtonElement>('.wallpaper-choice[aria-pressed="true"]')?.focus()
+  } catch (caught) {
+    if (session.value.id === id) error.value = normalizeError(caught).message
+  }
+}
+function panelShortcut(event: KeyboardEvent) {
+  if (!expanded.value || !shortcuts.value || !session.value.id) return
+  const action = eventAction(event, shortcuts.value)
+  if (!action || controlsDisabled.value || action === 'display') return
+  error.value = ''
+  void bridge.triggerShortcut(action, session.value.id).then(() => {
+    if (['fullscreen', 'sharing', 'annotation', 'mouse'].includes(action)) void layout(false)
+  }).catch(caught => { error.value = normalizeError(caught).message })
+}
+watch(() => session.value.preferences?.volume, value => {
+  if (!applying.value && value !== undefined) volume.value = value
+})
 async function setPerformanceEnabled(enabled: boolean) {
   const sessionId = session.value.id
   if (!sessionId || controlsDisabled.value || savingPerformance.value) return
@@ -255,6 +309,10 @@ async function applyQuality() {
   await apply({ kind: 'quality', width, height, fps, bitrateKbps })
   if (page.value === 'quality' && document.activeElement === document.body) backButton.value?.focus()
 }
+async function toggleFullscreen() {
+  const mode = fullscreen.value ? session.value.restoreWindowMode ?? 'windowed' : 'fullscreen'
+  if (await apply({ kind: 'window', mode })) await layout(false)
+}
 function changeWindowAspect(event: Event) {
   const select = event.target as HTMLSelectElement
   const aspect = select.value as WindowAspect
@@ -279,10 +337,10 @@ async function disconnect() {
     disconnecting.value = false
   }
 }
-async function changeAudio(muted: boolean) {
+async function changeAudio(muted: boolean, hostAudio = session.value.preferences?.hostAudio) {
   const preferences = session.value.preferences
-  if (!preferences) return
-  await apply({ kind: 'audio', volume: volume.value, muted, device: preferences.audioDevice, hostAudio: preferences.hostAudio })
+  if (!preferences || hostAudio === undefined) return
+  await apply({ kind: 'audio', volume: volume.value, muted, device: preferences.audioDevice, hostAudio })
   volume.value = session.value.preferences?.volume ?? preferences.volume
 }
 onMounted(async () => {
@@ -296,18 +354,28 @@ onMounted(async () => {
     if (!focused) void layout(false)
   })
   stopDismissListener = await listen('ll:session-controls-dismiss', () => { void layout(false) })
+  stopControlsListener = await listen('ll:session-controls-changed', () => { void receiveControls() })
+  globalThis.addEventListener('keydown', panelShortcut)
+  void receiveControls()
   polling = setInterval(async () => {
     if (!applying.value && !disconnecting.value) session.value = await bridge.session().catch(() => session.value)
   }, 1000)
 })
-onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clearInterval(polling); stopListening?.(); stopFocusListener?.(); stopDismissListener?.() })
+onBeforeUnmount(() => {
+  globalThis.removeEventListener('keydown', escape)
+  globalThis.removeEventListener('keydown', panelShortcut)
+  clearInterval(polling)
+  stopListening?.(); stopFocusListener?.(); stopDismissListener?.(); stopControlsListener?.()
+})
 </script>
 <template>
   <div class="session-surface" @pointerdown.self="layout(false)">
     <button v-if="!expanded" class="session-ball" :data-edge="dragging ? undefined : dockedEdge" aria-label="打开会话悬浮球设置"
       :title="error || '会话设置'" :disabled="layingOut"
       @click="openPanel" @pointerdown="startDrag" @pointermove="drag"
-      @pointerup="finishDrag" @pointercancel="finishDrag" @lostpointercapture="finishDrag"><span>LL</span></button>
+      @pointerup="finishDrag" @pointercancel="finishDrag" @lostpointercapture="finishDrag">
+      <img :src="logo" alt="" width="22" height="22" draggable="false" />
+    </button>
     <section v-else class="settings-panel" aria-label="本次远控设置">
       <header class="panel-header">
         <button v-if="page" ref="backButton" class="header-button" aria-label="返回菜单" @click="showMenu"><ChevronLeft :size="18" /></button>
@@ -324,6 +392,10 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
             <ChevronRight v-if="item.id !== 'sharing'" class="row-arrow" :size="15" aria-hidden="true" />
           </button>
           <div class="exit-group">
+            <button type="button" class="menu-row fullscreen-row" :disabled="controlsDisabled" @click="toggleFullscreen">
+              <component :is="fullscreen ? Minimize : Maximize" class="row-icon" :size="17" aria-hidden="true" />
+              <span>{{ fullscreen ? '退出全屏' : '全屏' }}</span>
+            </button>
             <button type="button" class="menu-row exit-row" :disabled="disconnecting || !session.id" @click="disconnect">
               <LogOut class="row-icon" :size="17" aria-hidden="true" />
               <span>{{ disconnecting ? '正在退出…' : '退出远控' }}</span>
@@ -370,10 +442,17 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
             <span>{{ volume }}%</span>
           </div>
           <div class="setting-row">
-            <span>静音</span>
-            <ToggleSwitch label="静音" :model-value="!!session.preferences?.muted" :disabled="controlsDisabled"
+            <span>本机静音</span>
+            <ToggleSwitch label="本机静音" :model-value="!!session.preferences?.muted" :disabled="controlsDisabled"
               @update:model-value="changeAudio" />
           </div>
+          <div class="setting-row">
+            <span>被控端静音运行</span>
+            <ToggleSwitch label="被控端静音运行" :model-value="!session.preferences?.hostAudio"
+              :disabled="controlsDisabled || !!hostAudioBlock"
+              @update:model-value="enabled => changeAudio(!!session.preferences?.muted, !enabled)" />
+          </div>
+          <p class="panel-hint">{{ hostAudioBlock || '切换被控端静音会短暂重连。关闭后允许被控端同时播放声音。' }}</p>
         </section>
         <section v-else-if="page === 'peripherals'" class="settings-page" aria-label="外设设置">
           <div class="segments" role="group" aria-label="鼠标模式">
@@ -507,11 +586,8 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
   overflow: hidden;
   border: 0;
   border-radius: 0;
-  color: var(--ink);
   background: transparent;
   box-shadow: none;
-  font-size: 9px;
-  letter-spacing: -.8px;
 }
 .session-ball::before {
   content: '';
@@ -523,7 +599,7 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
   transition: background 160ms ease;
 }
 .session-ball:hover::before, .session-ball:focus-visible::before { background: #ffffffb3; }
-.session-ball span { position: relative; }
+.session-ball img { position: relative; pointer-events: none; }
 .session-ball[data-edge='left']::before { left: -100%; }
 .session-ball[data-edge='right']::before { right: -100%; }
 .session-ball[data-edge='top']::before { top: -100%; }
@@ -575,6 +651,7 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
 .panel-body { min-height: 0; scroll-padding-block: 4px; overflow: auto; scrollbar-width: none; }
 .panel-body :deep(.inline-message) { position: sticky; top: 0; z-index: 1; max-height: 110px; overflow: auto; margin: 4px 5px; padding: 6px 8px; font-size: var(--caption); }
 .menu-list { display: grid; gap: 2px; }
+.menu-list .menu-row { min-height: clamp(30px, calc((100vh - 90px) / 10), 39px); }
 .menu-row {
   display: flex;
   align-items: center;
@@ -593,7 +670,7 @@ onBeforeUnmount(() => { globalThis.removeEventListener('keydown', escape); clear
 .row-arrow { margin-left: auto; color: var(--quiet); }
 .menu-row:disabled { color: var(--disabled); }
 .menu-row:enabled:hover { color: var(--accent); }
-.exit-group { margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--divider); }
+.exit-group { display: grid; gap: 2px; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--divider); }
 .exit-row { color: var(--danger); }
 .exit-row:hover:enabled { color: var(--danger-hover); background: var(--danger-soft); }
 .settings-page { padding: 5px 9px 10px; }

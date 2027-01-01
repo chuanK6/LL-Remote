@@ -945,6 +945,26 @@ fn atomic_configuration_keeps_a_recoverable_previous_version() {
 }
 
 #[test]
+fn host_mute_defaults_on_and_changing_it_protects_live_transfers_and_privacy() {
+    use crate::{engines::moonlight::stream_args, model::SessionSnapshot};
+    let mut prefs = StreamPreferences::default();
+    let args = |prefs: &StreamPreferences| stream_args("192.0.2.1", "Desktop", prefs).unwrap();
+    assert!(args(&prefs).contains(&"--no-audio-on-host".to_owned()));
+    prefs.host_audio = true;
+    assert!(args(&prefs).contains(&"--audio-on-host".to_owned()));
+    let mut session = SessionSnapshot::default();
+    assert!(session.check_host_audio_change().is_ok());
+    session.sharing.open = true;
+    assert!(session.check_host_audio_change().is_err());
+    session.sharing.open = false;
+    session.privacy_screen.mode = Some("wallpaper".into());
+    assert!(session.check_host_audio_change().is_err());
+    session.privacy_screen.mode = Some("disabled".into());
+    session.annotation.strokes = 1;
+    assert!(session.check_host_audio_change().is_err());
+}
+
+#[test]
 fn mouse_and_audio_patches_keep_the_complete_quality_and_window_snapshot() {
     let original = StreamPreferences {
         width: 2560,

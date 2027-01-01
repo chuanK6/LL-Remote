@@ -1,15 +1,13 @@
+"""Regenerate the Tauri, tray and web icons from the original transparent logo."""
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
 
 root = Path(__file__).resolve().parent.parent / 'src-tauri' / 'icons'
-root.mkdir(parents=True, exist_ok=True)
-icon = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
-draw = ImageDraw.Draw(icon)
-draw.rounded_rectangle((0, 0, 255, 255), 58, fill='#3785ff')
-for x in (65, 145):
-    draw.line([(x, 62), (x, 190), (x + 44, 190)], fill='white', width=22, joint='curve')
-    for px, py in [(x, 62), (x, 190), (x + 44, 190)]:
-        draw.ellipse((px - 10, py - 10, px + 10, py + 10), fill='white')
+with Image.open(root / 'logo.png') as source:
+    if source.width != source.height or source.width < 256:
+        raise ValueError('Expected a square logo of at least 256 x 256 pixels')
+    icon = source.convert('RGBA')
+
 for size in (32, 128):
     icon.resize((size, size), Image.Resampling.LANCZOS).save(root / f'{size}x{size}.png')
-icon.save(root / 'icon.ico', sizes=[(16, 16), (32, 32), (48, 48), (128, 128), (256, 256)])
+icon.save(root / 'icon.ico', sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)])

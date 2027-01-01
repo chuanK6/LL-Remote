@@ -14,7 +14,7 @@ void frameRendered();
 void frameCaptured();
 void mouseMoved();
 void prepareHostDisplay(NvComputer* computer);
-void startSession(NvComputer* computer, SDL_Window* window, int width, int height);
+void startSession(NvComputer* computer, SDL_Window* window, int width, int height, bool hostAudio = false);
 void stopSession();
 void viewingChanged(bool enabled);
 QJsonObject status();

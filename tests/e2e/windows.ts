@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import type { Shortcuts, ShortcutAction } from '../../src/shortcuts'
 import { defaultStream, emptySnapshot, type AppSnapshot, type IncomingControl, type SessionPatch } from '../../src/types'
 
 // Only the Playwright page receives this bridge. No system commands, network or user data.
@@ -28,7 +29,7 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label } },
         transformCallback: () => ++listener,
-        invoke: async (name: string, args: { patch?: SessionPatch; preferences?: object }) => {
+        invoke: async (name: string, args: { patch?: SessionPatch; preferences?: object; deviceId?: string; shortcuts?: Shortcuts; action?: ShortcutAction; sessionId?: string }) => {
           switch (name) {
             case 'plugin:event|listen': return listener
             case 'plugin:event|unlisten': return
@@ -40,6 +41,13 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
             case 'get_local_server_passwords': return { connectionPassword: 'preview-only', webPassword: 'test-only' }
             case 'check_for_update': return null
             case 'layout_session_controls': return false
+            case 'session_controls_state': return { shortcuts: snapshot.preferences.shortcuts, performanceEnabled: false, panel: null }
+            case 'save_shortcuts':
+              snapshot.preferences.shortcuts = structuredClone(args.shortcuts!)
+              return structuredClone(snapshot)
+            case 'trigger_shortcut':
+              window.dispatchEvent(new CustomEvent('test-shortcut', { detail: args }))
+              return
             case 'layout_annotation_width_picker': return
             case 'restore_retained_display':
               if (snapshot.preferences.virtualDisplay || !snapshot.virtualDisplay?.deviceEnabled) {
@@ -52,6 +60,14 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
               Object.assign(snapshot.preferences, args.preferences)
               return structuredClone(snapshot)
             case 'update_session':
+              if (args.patch?.kind === 'window') {
+                if (session.preferences!.windowMode !== 'fullscreen') session.restoreWindowMode = session.preferences!.windowMode
+                session.preferences!.windowMode = args.patch.mode
+              }
+              if (args.patch?.kind === 'audio') {
+                const { volume, muted, hostAudio, device } = args.patch
+                Object.assign(session.preferences!, { volume, muted, hostAudio, audioDevice: device })
+              }
               if (args.patch?.kind === 'reconnectVideo' && session.privacyScreen?.wakeId === args.patch.wakeId) {
                 Object.assign(session.privacyScreen, { wakeId: 0, videoState: null, error: null })
               }
@@ -74,6 +90,12 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
               if (args.patch?.kind === 'annotation' && args.patch.width) session.annotation.width = args.patch.width
               return structuredClone(session)
             case 'get_session': return structuredClone(session)
+            case 'moonlight_audio_outputs': return { devices: ['扬声器 (USB)', '耳机 (无线)'], defaultDevice: '扬声器 (USB)' }
+            case 'save_stream_preferences': {
+              const target = args.deviceId ? snapshot.devices.find(device => device.id === args.deviceId)!.preferences : snapshot.preferences.stream
+              Object.assign(target, args.preferences)
+              return structuredClone(snapshot)
+            }
             default: throw new Error('未提供的测试命令 ' + name)
           }
         },

@@ -14,7 +14,7 @@ vi.mock('../../src/bridge', () => ({
   native: true,
   bridge: {
     localServerPasswords: vi.fn(), acceptControl: vi.fn(), connect: vi.fn(), retryAnnotationHost: vi.fn(),
-    openAdvanced: vi.fn(), savePreferences: vi.fn(), saveStream: vi.fn(),
+    openAdvanced: vi.fn(), savePreferences: vi.fn(), saveStream: vi.fn(), audioOutputs: vi.fn(),
     sunshineSettings: vi.fn(), sunshineControl: vi.fn(), sunshinePair: vi.fn(),
   },
 }))
@@ -375,6 +375,32 @@ describe('本机协助信息分享', () => {
     expect(writeText).not.toHaveBeenCalled()
     await page.findAll('button').find(b=>b.text()==='复制地址')!.trigger('click')
     expect(writeText).toHaveBeenCalledWith('10.9.0.1')
+  })
+
+  it('Moonlight 自动读取本机播放设备，保留离线偏好，刷新失败可以重试', async () => {
+    const snapshot = previewSnapshot()
+    snapshot.devices[0].preferences.audioDevice = '旧音箱'
+    const devices = ['扬声器 (USB)', '耳机']
+    vi.mocked(bridge.audioOutputs).mockRejectedValueOnce(new Error()).mockResolvedValue({ devices, defaultDevice: devices[0] })
+    vi.mocked(bridge.saveStream).mockImplementation(async (_, preferences) => {
+      snapshot.devices[0].preferences = preferences
+      return structuredClone(snapshot)
+    })
+    const { page } = await render('/app/moonlight', snapshot)
+    const output = page.get<HTMLSelectElement>('select[aria-label="音频输出设备"]')
+    expect(output.element.value).toBe('旧音箱')
+    expect(page.text()).toContain('读取失败，请刷新重试')
+    await page.get('[aria-label="刷新输出设备"]').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain('未检测到已选设备')
+    expect(output.text()).toContain('系统默认设备 · 扬声器 (USB)')
+    expect(bridge.saveStream).not.toHaveBeenCalled()
+    await output.setValue('耳机')
+    await flushPromises()
+    expect(bridge.saveStream).toHaveBeenCalledWith(snapshot.devices[0].id, expect.objectContaining({ audioDevice: '耳机' }))
+    await output.setValue('')
+    await flushPromises()
+    expect(snapshot.devices[0].preferences.audioDevice).toBe('')
   })
 
   it('Sunshine 设置读取设备选项并保存选择，手柄默认使用所有驱动和 Xbox 360', async () => {

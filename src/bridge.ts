@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { AppError, AppSnapshot, ConnectRequest, DeviceEdit, Diagnostic, DirectAccess, GeneralPreferences, IncomingControl, SessionPatch, SessionSnapshot, SigninStatus, StreamPreferences, SunshineSettings, VirtualDisplayOptions } from './types'
+import type { AppError, AppSnapshot, AudioOutputs, ConnectRequest, DeviceEdit, Diagnostic, DirectAccess, GeneralPreferences, IncomingControl, SessionPatch, SessionSnapshot, SigninStatus, StreamPreferences, SunshineSettings, VirtualDisplayOptions } from './types'
 import { previewSnapshot } from './preview'
 import type { ShortcutAction, Shortcuts } from './shortcuts'
 
@@ -10,8 +10,16 @@ const browserSnapshot = previewSnapshot()
 const call = <T>(command: string, args?: Record<string, unknown>): Promise<T> => native ? invoke<T>(command, args) : Promise.reject(desktopRequired)
 
 export const bridge = {
-  saveShortcuts: (shortcuts: Shortcuts) => call<AppSnapshot>('save_shortcuts', { shortcuts }),
-  triggerShortcut: (action: ShortcutAction) => call<void>('trigger_shortcut', { action }),
+  saveShortcuts: async (shortcuts: Shortcuts): Promise<AppSnapshot> => {
+    // A spread of the settings still contains Vue proxies for individual keys.
+    const bindings = Object.fromEntries(
+      Object.entries(shortcuts).map(([action, binding]) => [action, { ...binding }]),
+    ) as Shortcuts
+    if (native) return call('save_shortcuts', { shortcuts: bindings })
+    browserSnapshot.preferences.shortcuts = bindings
+    return structuredClone(browserSnapshot)
+  },
+  triggerShortcut: (action: ShortcutAction, sessionId?: string) => call<void>('trigger_shortcut', { action, sessionId }),
   snapshot: (): Promise<AppSnapshot> => native ? call('bootstrap') : Promise.resolve(structuredClone(browserSnapshot)),
   checkForUpdate: () => call<string | null>('check_for_update'),
   openReleasePage: () => call<void>('open_release_page'),
@@ -63,6 +71,7 @@ export const bridge = {
     browserSnapshot.history = browserSnapshot.history.filter(entry => entry.id !== recordId)
     return structuredClone(browserSnapshot)
   },
+  audioOutputs: () => call<AudioOutputs>('moonlight_audio_outputs'),
   saveStream: async (deviceId: string | null, preferences: StreamPreferences): Promise<AppSnapshot> => {
     if (native) return call('save_stream_preferences', { deviceId, preferences })
     const device = browserSnapshot.devices.find(candidate => candidate.id === deviceId)
@@ -84,6 +93,8 @@ export const bridge = {
   updateSession: (sessionId: string, patch: SessionPatch) => call<SessionSnapshot>('update_session', { sessionId, patch }),
   setAnnotationToolbar: (sessionId: string, open: boolean) => call<SessionSnapshot>('set_annotation_toolbar', { sessionId, open }),
   session: () => call<SessionSnapshot>('get_session'),
+  sessionControlsState: (sessionId: string) =>
+    call<{ shortcuts: Shortcuts; performanceEnabled: boolean; panel: ShortcutAction | null }>('session_controls_state', { sessionId }),
   showRemoteWindow: () => call<void>('show_remote_window'),
   incomingControl: () => call<IncomingControl>('get_incoming_control'),
   disconnectIncomingControl: () => call<void>('disconnect_incoming_control'),

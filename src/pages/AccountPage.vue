@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { CalendarCheck, RefreshCw, UserRound } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
-import { formatTime } from '../domain'
+import { formatTime, maskAccount } from '../domain'
 import { useAppStore } from '../stores/app'
 import PageHeading from '../components/PageHeading.vue'
 import SettingRow from '../components/SettingRow.vue'
@@ -46,7 +46,7 @@ async function refreshAccount() {
     <section class="panel identity">
       <span class="account-icon"><UserRound :size="24" /></span>
       <div>
-        <h2>{{ app.snapshot.account.username || '尚未登录' }}</h2>
+        <h2>{{ maskAccount(app.snapshot.account.username) || '尚未登录' }}</h2>
         <span class="status-label" :class="{ good: app.snapshot.account.authenticated }">{{ app.snapshot.account.authenticated ? '已登录' : '未登录' }}</span>
       </div>
       <button v-if="!app.snapshot.account.authenticated" class="primary" @click="router.push('/login')">登录皎月连</button>

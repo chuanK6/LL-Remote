@@ -20,6 +20,44 @@ mod virtual_display;
 #[cfg(test)]
 mod tests;
 
+/// Resolve the same profile for WebView2 and the native store before either opens files.
+pub fn profile_location(root: &std::path::Path) -> (bool, Option<std::path::PathBuf>) {
+    resolve_profile(
+        root,
+        std::env::args_os().any(|arg| arg == "--portable"),
+        std::env::var_os("LOCALAPPDATA").map(Into::into),
+        cfg!(debug_assertions).then(|| std::env::var_os("LLREMOTE_TEST_DATA")).flatten().map(Into::into),
+    )
+}
+
+fn resolve_profile(
+    root: &std::path::Path,
+    force_portable: bool,
+    local: Option<std::path::PathBuf>,
+    test_data: Option<std::path::PathBuf>,
+) -> (bool, Option<std::path::PathBuf>) {
+    let portable = force_portable || root.join("portable.flag").is_file();
+    let data = test_data
+        .or_else(|| portable.then(|| root.join("Data")))
+        .or_else(|| local.map(|path| path.join("LLRemote")));
+    (portable, data.filter(|path| path.is_absolute()))
+}
+
+#[cfg(test)]
+#[test]
+fn profile_selection_separates_install_and_portable_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let local = root.join("本机 用户");
+    let installed = || resolve_profile(root, false, Some(local.clone()), None);
+    assert_eq!(installed(), (false, Some(local.join("LLRemote"))));
+    assert_eq!(resolve_profile(root, false, None, None), (false, None));
+    assert_eq!(resolve_profile(root, true, None, None), (true, Some(root.join("Data"))));
+    std::fs::write(root.join("portable.flag"), []).unwrap();
+    assert_eq!(installed(), (true, Some(root.join("Data"))));
+    assert_eq!(resolve_profile(root, false, None, Some(local.clone())), (true, Some(local)));
+}
+
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
@@ -123,6 +161,7 @@ pub fn run() {
             commands::wallpaper_path,
             commands::preview_wallpaper,
             commands::save_stream_preferences,
+            commands::moonlight_audio_outputs,
             commands::save_quick_apps,
             commands::associate_host,
             commands::connect_device,
@@ -143,6 +182,7 @@ pub fn run() {
             commands::layout_annotation_width_picker,
             commands::show_session_controls,
             commands::layout_session_controls,
+            commands::session_controls_state,
             commands::set_session_performance_enabled,
             commands::drag_session_controls,
             commands::run_diagnostics,

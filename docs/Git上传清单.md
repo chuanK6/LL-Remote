@@ -1,6 +1,6 @@
 # Git 范围与开发环境恢复
 
-仓库：https://github.com/chuanK6/LL-Remote.git，主分支 `main`。当前版本 0.1.27。文件规则以 [.gitignore](../.gitignore) 为准；忽略表示留在本机，不等于删除。
+仓库：https://github.com/chuanK6/LL-Remote.git，主分支 `main`。当前工程版本 0.1.28。文件规则以 [.gitignore](../.gitignore) 为准，忽略表示留在本机，不等于删除。
 
 ## 文件范围
 
@@ -12,7 +12,7 @@
 | 文档、设计稿、截图、验证与发布回执 | release、生成 ZIP、日志、原始采样与本机全量盘点 |
 | 许可证、固定 manifest 与资源说明 | notices/sources 中生成的源码 ZIP |
 
-不使用 `git add -f` 绕过排除规则。应用 ZIP 通过 GitHub Releases 分发；许可证保留在运行包的 licenses，GPL 对应源码作为匹配版本的 LLRemote-Sources ZIP 在同一下载处提供，不能因 Git 排除 ZIP 而省略。皎月连专有资源单独管理。
+不使用 `git add -f` 绕过排除规则。安装 EXE、便携 ZIP 和每个附件的 SHA-256 文件通过 GitHub Releases 分发。许可证保留在运行包的 licenses，GPL 对应源码作为匹配版本的 LLRemote-Sources ZIP 在同一下载处提供。皎月连专有资源单独管理。
 
 ## 恢复顺序
 
@@ -20,7 +20,7 @@
 2. `npm ci`，然后 `npm run check`、`npm run build`，可先开发网页。
 3. 准备 Qt 6.12.0 MSVC x64、jom 和固定 Moonlight v6.2.0 上游／依赖到 `third-party/sources/moonlight`；准备 Sunshine 与皎月连资源。`prepare-engines.ps1 -NativeRoot` 指向自己的资源目录，默认 `E:\kongping`。
 4. 按接手指南准备内核、应用 Sunshine UTF-8 修改、编译 x86 宿主及 LL Moonlight 扩展，准备 MSVC 运行库、驱动输入和对应源码归档。
-5. 构建 Tauri、在 `.work/package-current` 打包，校验资源和隔离运行，最后同步 release。
+5. 准备 NSIS 3 Unicode 以及 Python 3.11+、Pillow 和 pefile。运行 `npm run package:windows` 在 `.work/package-current` 打包，在独立的测试环境执行 `npm run test:installer`，校验后同步 release。
 
 `prepare-engines.ps1` 不下载完整 Moonlight 上游，`prepare-sources.py` 只生成已准备源码的归档。只克隆源码不能直接打包完整桌面应用。
 

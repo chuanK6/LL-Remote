@@ -5,6 +5,17 @@ pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOutputs {
+    pub default_device: Option<String>,
+    pub devices: Vec<String>,
+}
+
+pub fn valid_audio_device(name: &str) -> bool {
+    name.len() <= 256 && !name.contains('\0')
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StreamPreferences {
@@ -47,6 +58,10 @@ impl Default for StreamPreferences {
         }
     }
 }
+pub(crate) const PEN_COLORS: [&str; 6] = [
+    "#ff4d4f", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff",
+];
+
 impl StreamPreferences {
     pub fn validate(&self) -> Result<()> {
         if !(320..=7680).contains(&self.width)
@@ -92,7 +107,7 @@ impl StreamPreferences {
                 ));
             }
         }
-        if self.audio_device.len() > 256 || self.audio_device.contains('\0') {
+        if !valid_audio_device(&self.audio_device) {
             return Err(AppError::new(ErrorCode::InvalidInput, "音频设备名称无效。"));
         }
         Ok(())
@@ -109,12 +124,7 @@ impl StreamPreferences {
             } => {
                 if !["pen", "pan", "clear", "undo", "retry"].contains(&action.as_str())
                     || width.is_some_and(|width| !(1..=12).contains(&width))
-                    || color.as_ref().is_some_and(|color| {
-                        ![
-                            "#ff4d4f", "#ffd43b", "#51cf66", "#339af0", "#cc5de8", "#ffffff",
-                        ]
-                        .contains(&color.as_str())
-                    })
+                    || color.as_ref().is_some_and(|color| !PEN_COLORS.contains(&color.as_str()))
                 {
                     return Err(AppError::new(
                         ErrorCode::InvalidInput,
@@ -176,6 +186,31 @@ impl StreamPreferences {
         }
         value.validate()?;
         Ok(value)
+    }
+}
+
+impl SessionSnapshot {
+    pub fn set_stream_preferences(&mut self, preferences: StreamPreferences) {
+        if preferences.window_mode != "fullscreen" {
+            self.restore_window_mode = Some(preferences.window_mode.clone());
+        }
+        self.preferences = Some(preferences);
+    }
+
+    pub fn check_host_audio_change(&self) -> Result<()> {
+        let privacy = &self.privacy_screen;
+        if self.sharing.open {
+            return Err(AppError::new(ErrorCode::Busy, "请先完成传输并关闭文件传输窗口。"));
+        }
+        if self.annotation.toolbar_open || self.annotation.strokes > 0 {
+            return Err(AppError::new(ErrorCode::Busy, "请先清空标注并关闭画笔。"));
+        }
+        if privacy.pending || privacy.virtual_active || privacy.physical_pending
+            || matches!(privacy.mode.as_deref(), Some("off" | "wallpaper"))
+        {
+            return Err(AppError::new(ErrorCode::Busy, "请先解除隐私屏并恢复显示器。"));
+        }
+        Ok(())
     }
 }
 
@@ -645,6 +680,8 @@ pub struct IncomingControl {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshot {
+    #[serde(default)]
+    pub restore_window_mode: Option<String>,
     pub id: Option<String>,
     pub device_id: Option<String>,
     pub device_name: Option<String>,

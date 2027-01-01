@@ -4,8 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { UserRound, CalendarCheck, CircleArrowUp, Menu, Monitor, MonitorUp, X, ArrowRight, KeyRound } from 'lucide-vue-next'
 import { bridge, native } from './bridge'
-import { normalizeError } from './domain'
-import { formatShortcut, readShortcut, shortcutActions } from './shortcuts'
+import { maskAccount, normalizeError } from './domain'
+import { eventAction } from './shortcuts'
 import { useAppStore } from './stores/app'
 import ConnectionBanner from './components/ConnectionBanner.vue'
 import SelectValue from './components/SelectValue'
@@ -19,6 +19,7 @@ import RoleSwitchDialog from './components/RoleSwitchDialog.vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import type { IncomingControl } from './types'
 const app = useAppStore()
+const accountLabel = computed(() => maskAccount(app.snapshot.account.username))
 const route = useRoute()
 const router = useRouter()
 const windowLabel = native ? getCurrentWindow().label : ''
@@ -78,14 +79,8 @@ async function openReleasePage() {
 }
 
 function handleShortcut(event: KeyboardEvent) {
-  if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], dialog[open]'))) return
-  const shortcut = readShortcut(event)
-  if (!shortcut) return
-  const binding = formatShortcut(shortcut)
-  const action = shortcutActions.find(candidate => formatShortcut(app.snapshot.preferences.shortcuts[candidate]) === binding)
-  if (!action) return
-  event.preventDefault()
-  if (event.repeat || app.loading) return
+  const action = eventAction(event, app.snapshot.preferences.shortcuts)
+  if (!action || app.loading) return
   void bridge.triggerShortcut(action).catch(caught => { app.error = normalizeError(caught) })
 }
 
@@ -264,10 +259,10 @@ watch(() => route.fullPath, () => {
           <CircleArrowUp :size="16" />升级<span>v{{ latestVersion }}</span>
         </button>
         <button class="account-button" :aria-current="route.name === 'account' ? 'page' : undefined"
-          :aria-label="app.snapshot.account.username || '皎月连账号'"
-          :title="app.snapshot.account.username || '皎月连账号'" @click="visit('/account')">
+          :aria-label="accountLabel ? '皎月连账号 ' + accountLabel : '皎月连账号'"
+          :title="accountLabel || '皎月连账号'" @click="visit('/account')">
           <span class="avatar"><UserRound :size="16" /></span>
-          <span class="truncate">{{ app.snapshot.account.username || '皎月连账号' }}</span>
+          <span class="truncate">{{ accountLabel || '皎月连账号' }}</span>
         </button>
         <button class="signin-button" :data-signin="app.signinAvailability" @click="app.openSignin"><CalendarCheck :size="15" />签到</button>
       </div>

@@ -8,12 +8,14 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEventLoop>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QThread>
 #include <QTimer>
 #include <atomic>
+#include <cstdio>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -72,6 +74,23 @@ bool tokenMatches(const QByteArray& expected, const QByteArray& actual) {
     for (int i = 0; i < expected.size(); ++i) diff |= expected.at(i) ^ actual.at(i);
     return diff == 0;
 }
+}
+
+// Run before Qt window creation or loading any hosts. SDL opens playback
+// devices by their UTF-8 names, not by Windows endpoint IDs.
+int LLRemoteBridge::listAudioOutputs() {
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return 1;
+    QJsonArray devices;
+    const int count = SDL_GetNumAudioDevices(0);
+    for (int i = 0; i < count; ++i) {
+        if (const auto name = SDL_GetAudioDeviceName(i, 0))
+            devices.append(QString::fromUtf8(name));
+    }
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    if (count < 0) return 1;
+    const auto output = QJsonDocument(devices).toJson(QJsonDocument::Compact);
+    return std::fwrite(output.constData(), 1, output.size(), stdout) == size_t(output.size())
+        && std::fflush(stdout) == 0 ? 0 : 1;
 }
 
 void LLRemoteBridge::start() {

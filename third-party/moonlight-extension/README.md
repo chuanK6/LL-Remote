@@ -1,5 +1,11 @@
 # Moonlight 管理扩展
 
+`--ll-audio-outputs` 在创建 Qt 窗口前通过 SDL 枚举本机播放设备，输出 UTF-8 JSON 名称列表。空的 `LLREMOTE_AUDIO_DEVICE` 跟随系统，指定设备时按原名打开。
+
+「被控端静音运行」默认开启，对应 `--no-audio-on-host`。关闭时沿用 `--audio-on-host`，控制端还会在已认证辅助通道的 hello 中传递 `hostAudio`。只有一个活动串流和唯一就绪的控制端明确请求播放时，被控端 LL 才会解除自己施加的额外静音。切换该选项需要短暂重连。
+
+`LLREMOTE_SHORTCUTS` 和已认证的 `shortcuts` 更新使用相同的按键映射。SDL 会话线程处理鼠标捕获，其他已绑定操作通过 `LLREMOTE_SHORTCUT` 事件交给 LL 校验并执行。观看模式下仍可使用本地快捷键，键盘输入继续隔离。运行 `node scripts/test-annotation.mjs engines/Moonlight/Moonlight.exe` 可验证快捷键重绑定及被控端播放请求的生效与撤销。
+
 2026-12-15 控制端 v10 在已认证的 `status` 请求中接收 `payload.performance`。开关变化和指标更新触发 SDL 事件，在会话线程生成独立的 `OverlayPerformance` 纹理。D3D11、DXVA2 和 SDL 将它绘制在画面右下角。关闭时只清空此纹理。性能监测不创建 Windows 顶层窗口。运行 `node scripts/test-annotation.mjs` 可检查开关、透明边缘、指标更新及与标注的隔离。
 
 2026-12-10 窗口比例可通过 `windowAspect` 请求在 SDL 会话线程调整。所选比例由 LL 保存并在启动时通过 `LLREMOTE_WINDOW_ASPECT` 传入。窗口模式继续使用原 Window/Fullscreen 路径，返回窗口时按已有比例和屏幕工作区域调整大小。

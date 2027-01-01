@@ -221,8 +221,21 @@ index 1aaab5a..eff8294 100644
      property int textWidth
      property int desiredWidth : leftPadding + textWidth + indicator.width + rightPadding
      property int maximumWidth : parent.width
+diff --git a/app/languages/qml_zh_CN.ts b/app/languages/qml_zh_CN.ts
+index 92d0db4..912582d 100644
+--- a/app/languages/qml_zh_CN.ts
++++ b/app/languages/qml_zh_CN.ts
+@@ -864,7 +864,7 @@
+     <message>
+         <location filename="../gui/SettingsView.qml" line="913"/>
+         <source>Mute host PC speakers while streaming</source>
+-        <translation>流式传输启动时将目标计算机的扬声器静音</translation>
++        <translation>被控端静音运行</translation>
+     </message>
+     <message>
+         <location filename="../gui/SettingsView.qml" line="923"/>
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d7..690de7e 100644
+index 2b701d7..b6007ff 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
 @@ -1,4 +1,6 @@
@@ -241,7 +254,7 @@ index 2b701d7..690de7e 100644
  #include "utils.h"
  #include "gui/computermodel.h"
  #include "gui/appmodel.h"
-@@ -420,6 +424,14 @@ void configureSignalHandlers()
+@@ -420,7 +424,17 @@ void configureSignalHandlers()
  
  int main(int argc, char *argv[])
  {
@@ -254,9 +267,12 @@ index 2b701d7..690de7e 100644
 +        }
 +    }
      SDL_SetMainReady();
++    if (argc == 2 && strcmp(argv[1], "--ll-audio-outputs") == 0)
++        return LLRemoteBridge::listAudioOutputs();
  
      // Set the app version for the QCommandLineParser's showVersion() command
-@@ -432,7 +444,15 @@ int main(int argc, char *argv[])
+     QCoreApplication::setApplicationVersion(VERSION_STR);
+@@ -432,7 +446,15 @@ int main(int argc, char *argv[])
      QCoreApplication::setOrganizationDomain("moonlight-stream.com");
      QCoreApplication::setApplicationName("Moonlight");
  
@@ -273,7 +289,7 @@ index 2b701d7..690de7e 100644
          QSettings::setDefaultFormat(QSettings::IniFormat);
          QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::currentPath());
          QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, QDir::currentPath());
-@@ -753,7 +773,15 @@ int main(int argc, char *argv[])
+@@ -753,7 +775,15 @@ int main(int argc, char *argv[])
          SDL_SetHint("SDL_VIDEO_WAYLAND_MODE_SCALING", "aspect");
      }
  
@@ -289,7 +305,7 @@ index 2b701d7..690de7e 100644
  
  #ifdef Q_OS_DARWIN
      // macOS defaults "Keyboard navigation" to text fields and lists only, which
-@@ -986,10 +1014,11 @@ int main(int argc, char *argv[])
+@@ -986,10 +1016,11 @@ int main(int argc, char *argv[])
      QQmlApplicationEngine engine;
      QString initialView;
      bool hasGUI = true;
@@ -302,7 +318,7 @@ index 2b701d7..690de7e 100644
          break;
      case GlobalCommandLineParser::StreamRequested:
          {
-@@ -1019,6 +1048,13 @@ int main(int argc, char *argv[])
+@@ -1019,6 +1050,13 @@ int main(int argc, char *argv[])
              pairParser.parse(app.arguments());
              auto launcher = new CliPair::Launcher(pairParser.getHost(), pairParser.getPredefinedPin(), &app);
              engine.rootContext()->setContextProperty("launcher", launcher);
@@ -316,7 +332,7 @@ index 2b701d7..690de7e 100644
              break;
          }
      case GlobalCommandLineParser::ListRequested:
-@@ -1026,7 +1062,8 @@ int main(int argc, char *argv[])
+@@ -1026,7 +1064,8 @@ int main(int argc, char *argv[])
              ListCommandLineParser listParser;
              listParser.parse(app.arguments());
              auto launcher = new CliListApps::Launcher(listParser.getHost(), listParser, &app);
@@ -326,7 +342,7 @@ index 2b701d7..690de7e 100644
              hasGUI = false;
              break;
          }
-@@ -1034,12 +1071,13 @@ int main(int argc, char *argv[])
+@@ -1034,12 +1073,13 @@ int main(int argc, char *argv[])
  
      if (hasGUI) {
          engine.rootContext()->setContextProperty("initialView", initialView);
@@ -341,7 +357,7 @@ index 2b701d7..690de7e 100644
      }
  
      int err = app.exec();
-@@ -1047,6 +1085,9 @@ int main(int argc, char *argv[])
+@@ -1047,6 +1087,9 @@ int main(int argc, char *argv[])
      // Give worker tasks time to properly exit. Fixes PendingQuitTask
      // sometimes freezing and blocking process exit.
      QThreadPool::globalInstance()->waitForDone(30000);
@@ -351,7 +367,7 @@ index 2b701d7..690de7e 100644
  
      // Restore the default logger for all libraries before shutting down ours
  #if SDL_VERSION_ATLEAST(3, 0, 0)
-@@ -1072,5 +1113,6 @@ int main(int argc, char *argv[])
+@@ -1072,5 +1115,6 @@ int main(int argc, char *argv[])
      fflush(stdout);
  #endif
  
@@ -383,21 +399,22 @@ index fd3ddd7..6ec1448 100644
      else {
  #ifdef Q_OS_DARWIN
 diff --git a/app/streaming/audio/renderers/sdlaud.cpp b/app/streaming/audio/renderers/sdlaud.cpp
-index 9ce494a..55fe7b2 100644
+index 9ce494a..88bfd93 100644
 --- a/app/streaming/audio/renderers/sdlaud.cpp
 +++ b/app/streaming/audio/renderers/sdlaud.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include "sdl.h"
 +#include <QByteArray>
++#include <QString>
  
  #include <Limelight.h>
  
-@@ -37,7 +38,8 @@ bool SdlAudioRenderer::prepareForPlayback(const OPUS_MULTISTREAM_CONFIGURATION*
+@@ -37,7 +39,8 @@ bool SdlAudioRenderer::prepareForPlayback(const OPUS_MULTISTREAM_CONFIGURATION*
                    opusConfig->channelCount *
                    getAudioBufferSampleSize();
  
 -    m_AudioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-+    const auto llDevice = qgetenv("LLREMOTE_AUDIO_DEVICE");
++    const auto llDevice = qEnvironmentVariable("LLREMOTE_AUDIO_DEVICE").toUtf8();
 +    m_AudioDevice = SDL_OpenAudioDevice(llDevice.isEmpty() ? NULL : llDevice.constData(), 0, &want, &have, 0);
      if (m_AudioDevice == 0) {
          SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
@@ -585,19 +602,20 @@ index 2597f99..32be68f 100644
 +    SDL_ShowCursor(SDL_ENABLE);
 +}
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c..72cae22 100644
+index 151c69c..e9f1cec 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
-@@ -5,6 +5,8 @@
+@@ -5,6 +5,9 @@
  
  #include "SDL_compat.h"
  
 +class QJsonObject;
++#include "../../llremote/llremoteshortcuts.h"
 +
  struct GamepadState {
      SDL_GameController* controller;
      SDL_JoystickID jsId;
-@@ -141,10 +143,19 @@ public:
+@@ -141,10 +144,19 @@ public:
      void notifyFocusGained();
  
      bool isCaptureActive();
@@ -617,21 +635,17 @@ index 151c69c..72cae22 100644
  
      bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
-@@ -186,6 +197,12 @@ private:
+@@ -186,6 +198,8 @@ private:
  
      void handleRelativeFingerEvent(SDL_TouchFingerEvent* event);
  
 +    bool llRemoteHandleShortcut(const SDL_KeyboardEvent* event);
-+    struct LlRemoteShortcut {
-+        SDL_Keycode key;
-+        Uint16 modifiers;
-+    } m_LlRemoteShortcuts[3]{};
-+    SDL_Scancode m_LlRemoteShortcutRelease = SDL_SCANCODE_UNKNOWN;
++    LLRemoteShortcuts m_LlRemoteShortcuts;
      void performSpecialKeyCombo(KeyCombo combo);
  
      static
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218d..b6d2469 100644
+index 29e218d..0593fa7 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -2,6 +2,9 @@
@@ -644,21 +658,13 @@ index 29e218d..b6d2469 100644
  
  #define VK_0 0x30
  #define VK_A 0x41
-@@ -182,6 +185,52 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -182,6 +185,29 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
      }
  }
  
 +void SdlInputHandler::llRemoteSetShortcuts(const QJsonObject& shortcuts)
 +{
-+    const char* actions[] = {"mouse", "disconnect", "display"};
-+    for (int i = 0; i < 3; ++i) {
-+        const auto binding = shortcuts[actions[i]].toObject();
-+        const auto key = binding["key"].toString().toLatin1();
-+        m_LlRemoteShortcuts[i] = {SDL_GetKeyFromName(key.constData()), static_cast<Uint16>(
-+            (binding["ctrl"].toBool() ? 1 : 0) |
-+            (binding["alt"].toBool() ? 2 : 0) |
-+            (binding["shift"].toBool() ? 4 : 0))};
-+    }
++    m_LlRemoteShortcuts.set(shortcuts);
 +    m_SpecialKeyCombos[KeyComboUngrabInput].enabled = false;
 +    m_SpecialKeyCombos[KeyComboToggleMinimize].enabled = false;
 +    m_SpecialKeyCombos[KeyComboTogglePointerRegionLock].enabled = false;
@@ -666,45 +672,28 @@ index 29e218d..b6d2469 100644
 +
 +bool SdlInputHandler::llRemoteHandleShortcut(const SDL_KeyboardEvent* event)
 +{
-+    if (event->state == SDL_RELEASED && m_LlRemoteShortcutRelease != SDL_SCANCODE_UNKNOWN &&
-+        event->keysym.scancode == m_LlRemoteShortcutRelease) {
-+        m_LlRemoteShortcutRelease = SDL_SCANCODE_UNKNOWN;
-+        return true;
++    QByteArray action;
++    if (!m_LlRemoteShortcuts.consume(*event, action)) return false;
++    if (action.isEmpty()) return true;
++    if (action == "mouse") {
++        if (!LLRemoteInput::watching.load()) performSpecialKeyCombo(KeyComboUngrabInput);
++    } else {
++        raiseAllKeys();
++        fprintf(stdout, "LLREMOTE_SHORTCUT %s\n", action.constData());
++        fflush(stdout);
 +    }
-+    if (event->state != SDL_PRESSED || (event->keysym.mod & KMOD_GUI)) return false;
-+    const auto mods = event->keysym.mod;
-+    const Uint16 modifierMask = (mods & KMOD_CTRL ? 1 : 0) |
-+                               (mods & KMOD_ALT ? 2 : 0) |
-+                               (mods & KMOD_SHIFT ? 4 : 0);
-+    for (int i = 0; i < 3; ++i) {
-+        const auto& binding = m_LlRemoteShortcuts[i];
-+        if (binding.key == SDLK_UNKNOWN || binding.modifiers != modifierMask ||
-+            (event->keysym.sym != binding.key && event->keysym.scancode != SDL_GetScancodeFromKey(binding.key))) continue;
-+
-+        m_LlRemoteShortcutRelease = event->keysym.scancode;
-+        if (i == 0) {
-+            performSpecialKeyCombo(KeyComboUngrabInput);
-+        } else {
-+            raiseAllKeys();
-+            fputs(i == 1 ? "LLREMOTE_SHORTCUT_DISCONNECT\n" : "LLREMOTE_SHORTCUT_DISPLAY\n", stdout);
-+            fflush(stdout);
-+        }
-+        return true;
-+    }
-+    return false;
++    return true;
 +}
 +
  void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
  {
      short keyCode;
-@@ -195,6 +244,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +221,9 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
 +    if (llRemoteHandleShortcut(event)) return;
 +    if (LLRemoteInput::watching.load()) return;
-+
-+    if (llRemoteHandleShortcut(event)) return;
 +
      // Check for our special key combos
      if ((event->state == SDL_PRESSED) &&
@@ -790,7 +779,7 @@ index 0ddc778..9088789 100644
  #include <QtMath>
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..63949d1 100644
+index 40c1e59..5efb1f3 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,4 +1,8 @@
@@ -940,7 +929,7 @@ index 40c1e59..63949d1 100644
      }
  
      m_InputHandler->setWindow(m_Window);
-+    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);
++    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height, m_Preferences->playAudioOnHost);
  
      QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
      QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);

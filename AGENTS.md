@@ -4,9 +4,9 @@
 
 - Windows x64；Tauri 2、Vue 3、TypeScript、Rust。皎月连负责组网，Sunshine 负责被控端，带 LL 扩展的 Moonlight 负责控制端；皎月连 C++ 宿主为 x86。
 - 主分支 `main`；仓库 https://github.com/chuanK6/LL-Remote.git。修改前检查 `git status`，保留已有用户变更。
-- 最新正式版 **0.1.27**（2026-12-24），汇总 v1–v16 的远控关屏与恢复、虚拟屏生命周期、辅助规则、菜单和壁纸改进，采用程序与对应源码分包。
-- 本机入口为 `release/LLRemote-Portable-x64-0.1.27/LLRemote.exe`，保留旧目录及其 Data 与 config。分发 ZIP 的 Data 为空。
-- 发布事实以[说明](docs/releases/0.1.27.md)、[验证](docs/validation/0.1.27.json)、[发布回执](docs/releases/0.1.27-publication.json)为准；v1–v16 原始记录保留在 `docs/validation/0.1.26-history.json`。历史验收不能代替本次验证。
+- 最新正式版 **0.1.28**，汇总 v1、v2 的声音、账号、快捷键和图标更新，同一份主程序提供安装版与便携版。
+- 本机入口为 `release/LLRemote-Portable-x64-0.1.28/LLRemote.exe`，安装包为 `release/LLRemote-Setup-x64-0.1.28.exe`。保留旧目录及其 Data 与 config。
+- 本版[发布说明](docs/releases/0.1.28.md)、[验证记录](docs/validation/0.1.28.json)和[试用记录](docs/validation/0.1.27-history.json)分别维护。历史验收不能代替本次验证。
 
 ## 开发入口
 
@@ -26,8 +26,8 @@
 
 ## 构建、交付与清理
 
-- 正式目录及 ZIP 基名为 `LLRemote-Portable-x64-<版本>`；试用包依次用 `v1`、`v2` 等，程序版本独立。保留旧正式包和公开标签。
-- 先构建，再在 `.work/package-current/` 制作干净包并校验，随后同步到 `release/`，本机升级保留整份 Data、config 和配对。公开 ZIP 不含个人资料。
+- 便携目录及 ZIP 基名为 `LLRemote-Portable-x64-<版本>`，安装 EXE 基名为 `LLRemote-Setup-x64-<版本>`。试用包依次用 `v1`、`v2` 等，程序版本独立。保留旧正式包和公开标签。
+- `npm run package:windows` 先构建，再在 `.work/package-current/` 生成干净包。用 `npm run test:installer` 独立验证后同步到 `release/`。本机升级保留整份 Data、config 和配对。分发 ZIP 仅有空 Data，安装 EXE 不带便携标记或个人资料。安装版资料在 `%LOCALAPPDATA%\LLRemote`，卸载默认保留。
 - 运行包不含仓库 `docs` 和 `notices`；许可证与版权声明保留在 `licenses`，对应源码单独交付 `LLRemote-Sources-<版本>[-vN].zip`。公开分发在程序下载处同时提供匹配源码；仓库文档与原源码归档继续保留。
 - 临时交付目录、ZIP、替换前程序备份在同步 release 后清理，无需等待功能验收；专用上传材料在上传成功后清理。使用 `scripts/clean-delivery.ps1`，不向早期 `fix-*`、`history-*` 等目录写新包。
 - 删除前核对绝对路径、目录联接、用户资料与运行进程；不删除整个 `.work/`、`src-tauri/target/`、源码、SDK、依赖或内核输入来代替清理副本。

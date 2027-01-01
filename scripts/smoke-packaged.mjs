@@ -1,6 +1,6 @@
 import { spawn, execFile } from 'node:child_process'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
-import { resolve, join, dirname, sep } from 'node:path'
+import { resolve, join, dirname, sep, basename } from 'node:path'
 import { promisify } from 'node:util'
 import { createServer } from 'node:net'
 import { randomUUID } from 'node:crypto'
@@ -15,9 +15,15 @@ const isolatedInstance = process.argv.includes('--isolated-instance')
 if (Number(existing.trim()) > 0 && !isolatedInstance) throw new Error('Exit the currently running LLRemote through its tray menu before the isolated package smoke test.')
 if (isolatedInstance && (await readFile(executable)).includes(Buffer.from('cn.llremote.desktop'))) throw new Error('An isolated-instance test must use a fixture copy with its own instance identifier')
 const installed = process.argv.includes('--installed')
+const fixture = process.argv.includes('--fixture')
+if (fixture && (!isolatedInstance || dirname(dirname(root)) !== join(workspace, '.work') || !basename(dirname(root)).startsWith('WebView2 验证-'))) throw new Error('Unexpected native fixture path')
 try { await readFile(join(root, 'runtimes', 'WebView2', 'msedgewebview2.exe')); throw new Error('The package still contains a bundled WebView2 runtime') } catch (error) { if (error.code !== 'ENOENT') throw error }
-const isolatedLocalData = join(workspace, '.work', `安装 数据验证-${randomUUID()}`)
+const isolatedLocalData = fixture ? join(dirname(root), '本地资料') : join(workspace, '.work', `安装 数据验证-${randomUUID()}`)
 const expectedData = installed ? join(isolatedLocalData, 'LLRemote') : join(root, 'Data')
+if (fixture || installed) {
+  await mkdir(expectedData, { recursive: true })
+  await writeFile(join(expectedData, 'preferences.json'), JSON.stringify({ rememberLogin: false, reuseExisting: false, preventSleep: false, alwaysAcceptControl: false }), { flag: 'wx' })
+}
 const portServer = createServer()
 await new Promise((resolve, reject) => { portServer.once('error', reject); portServer.listen(0, '127.0.0.1', resolve) })
 const port = portServer.address().port
@@ -44,9 +50,15 @@ try {
   }
   if (!page) throw new Error('The packaged WebView2 did not create the main page')
   await page.waitForFunction(() => !!window.__TAURI_INTERNALS__, null, { timeout: 15000 })
-  await page.waitForSelector('.shell .brand', { state: 'attached', timeout: 15000 })
+  await page.waitForSelector('.shell .sidebar-brand', { state: 'attached', timeout: 15000 })
   const snapshot = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('bootstrap', {}))
   if (snapshot.portable !== !installed || resolve(snapshot.dataDirectory).toLowerCase() !== expectedData.toLowerCase() || snapshot.components.length !== 3 || snapshot.components.some(component => !component.available)) throw new Error('Packaged resources or data path failed')
+  const pkg = JSON.parse(await readFile(join(workspace, 'package.json'), 'utf8'))
+  if (snapshot.version !== pkg.version) throw new Error('Packaged version does not match workspace')
+  await page.goto(page.url().split('#')[0] + '#/settings?section=components')
+  const storage = page.locator('#settings-panel-components')
+  await storage.getByText(installed ? 'Windows 安装版' : '便携目录版', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
+  if (!(await storage.innerText()).includes(snapshot.dataDirectory)) throw new Error('Settings page did not show the active profile')
   const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=${child.pid}" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`], { windowsHide: true, timeout: 10000 })
   const processInfo = JSON.parse(stdout.trim() || 'null')
   const runtime = (Array.isArray(processInfo) ? processInfo : [processInfo]).find(value => value?.ExecutablePath)
@@ -58,9 +70,17 @@ try {
   if (!browserDataPath || !(resolve(browserDataPath).toLowerCase() === expectedBrowserData || resolve(browserDataPath).toLowerCase().startsWith(expectedBrowserData + sep))) throw new Error(`WebView2 data did not follow the application data directory: ${JSON.stringify({ actual: browserDataPath, expected: expectedBrowserData })}`)
   const evidence = { releaseBoot: true, portable: snapshot.portable, completeEngineResources: true, dataRootRelative: !installed, dataIsolated: true, directoryContainsSpacesAndChinese: /\s/.test(root) && /[\u4e00-\u9fff]/.test(root), deviceCount: snapshot.devices.length, existingMoonlightHosts: snapshot.devices.filter(device => device.uuid).length, systemRuntimeActuallyUsed: true, systemRuntimeVersion: browser.version(), inheritedRuntimeOverrideIgnored: true, browserDataFollowsApplication: true, noConnectionAttempted: true }
   await mkdir(join(workspace, '.work'), { recursive: true })
-  await writeFile(join(workspace, '.work', installed ? 'installer-evidence.json' : 'portable-evidence.json'), JSON.stringify(evidence, null, 2) + '\n')
+  Object.assign(evidence, { version: snapshot.version, settingsProfileVerified: true, isolatedInstance })
+  const evidenceName = fixture ? installed ? 'installed.json' : 'portable.json' : `native-${snapshot.version}-${randomUUID()}.json`
+  await writeFile(join(fixture ? dirname(root) : join(workspace, '.work'), evidenceName), JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' })
   console.log(JSON.stringify(evidence, null, 2))
   await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('quit_app', { stopAccepting: false })).catch(() => {})
+  if (child.exitCode === null && child.signalCode === null) {
+    await new Promise(resolve => {
+      const timeout = setTimeout(resolve, 10000)
+      child.once('exit', () => { clearTimeout(timeout); resolve() })
+    })
+  }
 } finally {
   await browser?.close().catch(() => {})
   if (child.exitCode === null && child.signalCode === null) { const exited = new Promise(resolve => child.once('exit', resolve)); child.kill(); await exited }

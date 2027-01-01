@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { formatTime, normalizeError, onlineDeviceName, patchStream, quotaLabel, remainingServiceMinutes, signinState, validateStream } from '../../src/domain'
+import { formatTime, maskAccount, normalizeError, onlineDeviceName, patchStream, quotaLabel, remainingServiceMinutes, signinState, validateStream } from '../../src/domain'
 import type { Device } from '../../src/types'
 import { defaultStream, emptySnapshot } from '../../src/types'
 
 describe('连接与设备偏好', () => {
+  it('按可见字符遮住账号，短账号至少隐藏一位', () => {
+    expect(maskAccount(null)).toBe('')
+    expect(maskAccount('  ')).toBe('')
+    expect(maskAccount('1')).toBe('****')
+    expect(maskAccount('12')).toBe('****')
+    expect(maskAccount('123')).toBe('1****3')
+    expect(maskAccount('1234')).toBe('1****4')
+    expect(maskAccount(' 13812345678 ')).toBe('13****78')
+    expect(maskAccount('👩‍💻甲乙丙丁')).toBe('👩‍💻甲****丙丁')
+  })
   it('未知时长不会显示为零或根据到期日期推算', () => {
     const account = emptySnapshot().account
     expect(quotaLabel(account)).toBe('暂无法读取')

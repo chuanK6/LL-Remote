@@ -55,6 +55,15 @@ pub(crate) fn sunshine_device_options() -> SunshineDeviceOptions {
     }
 }
 
+// SDL2-compat reports a generic "System default" for its default device.
+// Read its current display name separately. Keep the SDL selection empty.
+pub(crate) fn default_audio_output() -> Option<String> {
+    #[cfg(windows)]
+    { windows_devices::default_audio_output() }
+    #[cfg(not(windows))]
+    { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +174,16 @@ mod windows_devices {
         sort_options(&mut displays.outputs);
         sort_options(&mut displays.adapters);
         displays
+    }
+
+    pub(super) fn default_audio_output() -> Option<String> {
+        let _com = ComApartment::open().ok()?;
+        let devices: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
+        let device = unsafe {
+            devices.GetDefaultAudioEndpoint(eRender, windows::Win32::Media::Audio::eMultimedia)
+        }.ok()?;
+        endpoint_name(&device).filter(|name| !name.trim().is_empty())
     }
 
     fn enumerate_audio_sinks() -> Vec<SunshineDeviceOption> {

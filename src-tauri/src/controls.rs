@@ -1,6 +1,7 @@
 use crate::{
     error::{AppError, ErrorCode, Result},
     runtime::Runtime,
+    shortcuts::{ShortcutAction, Shortcuts},
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
@@ -125,6 +126,8 @@ pub struct Overlay {
     rect: Option<Rect>,
     visible: bool,
     pointer_down: bool,
+    pending_panel: Option<(String, ShortcutAction, std::time::Instant)>,
+    hide_when_collapsed: bool,
 }
 
 impl Default for Overlay {
@@ -139,6 +142,8 @@ impl Default for Overlay {
             rect: None,
             visible: false,
             pointer_down: false,
+            pending_panel: None,
+            hide_when_collapsed: false,
         }
     }
 }
@@ -561,9 +566,53 @@ fn set_bounds(window: &WebviewWindow, rect: Rect, _picker: Option<Rect>) -> Resu
         .map_err(window_error)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionControlsState {
+    shortcuts: Shortcuts,
+    performance_enabled: bool,
+    panel: Option<ShortcutAction>,
+}
+
+// The first shortcut may create the WebView. Keep the latest navigation
+// request until the listener is installed, then consume it exactly once.
+pub async fn request_shortcut_panel(
+    runtime: &Arc<Runtime>, id: &str, action: ShortcutAction,
+) -> Result<()> {
+    show(runtime).await?;
+    activate(runtime).await?;
+    {
+        let mut overlay = runtime.overlay.lock().await;
+        let session = runtime.session.lock().await;
+        if session.snapshot.id.as_deref() != Some(id) || session.cancel.is_cancelled() {
+            return Err(AppError::new(ErrorCode::SessionEnded, "此会话已经结束。"));
+        }
+        overlay.pending_panel = Some((id.to_owned(), action, std::time::Instant::now()));
+    }
+    runtime.app.emit_to("session-controls", "ll:session-controls-changed", ()).map_err(window_error)
+}
+
+pub async fn take_controls_state(runtime: &Runtime, id: &str) -> Result<SessionControlsState> {
+    let mut overlay = runtime.overlay.lock().await;
+    let session = runtime.session.lock().await;
+    if session.snapshot.id.as_deref() != Some(id) || session.cancel.is_cancelled() {
+        return Err(AppError::new(ErrorCode::SessionEnded, "此会话已经结束。"));
+    }
+    let store = runtime.store()?;
+    let panel = overlay.pending_panel.take()
+        .filter(|(owner, _, time)| owner == id && time.elapsed() < Duration::from_secs(5))
+        .map(|(_, action, _)| action);
+    Ok(SessionControlsState {
+        shortcuts: store.preferences.shortcuts.clone(),
+        performance_enabled: store.preferences.show_performance_monitor,
+        panel,
+    })
+}
+
 pub async fn show(runtime: &Arc<Runtime>) -> Result<()> {
     let mut overlay = runtime.overlay.lock().await;
     if runtime.app.get_webview_window("session-controls").is_some() {
+        overlay.hide_when_collapsed = false;
         return Ok(());
     }
     let (id, cancel) = {
@@ -610,7 +659,8 @@ pub async fn show(runtime: &Arc<Runtime>) -> Result<()> {
                 }
                 session.child.as_ref().and_then(tokio::process::Child::id)
             };
-            let area = pid.and_then(|pid| stream_area(pid, Some(&runtime.app)));
+            let hidden = overlay.hide_when_collapsed && !overlay.expanded;
+            let area = pid.filter(|_| !hidden).and_then(|pid| stream_area(pid, Some(&runtime.app)));
             delay = Duration::from_millis(if overlay.expanded { 16 } else { 80 });
             if overlay.expanded && overlay.visible {
                 let pressed = mouse_button_down();
@@ -805,6 +855,7 @@ pub async fn layout(runtime: &Runtime, expanded: bool) -> Result<()> {
     let window = overlay_window(runtime)?;
     let stream = {
         let session = runtime.session.lock().await;
+        overlay.hide_when_collapsed = !session.snapshot.viewing && !runtime.store()?.preferences.show_float_ball;
         session
             .child
             .as_ref()

@@ -1,6 +1,6 @@
 # LL远程开发与接手指南
 
-当前正式版 0.1.27，发布与使用见 [README](../README.md)；有效工作区规则见 [AGENTS](../AGENTS.md)，主题资料见[文档索引](README.md)。本指南只维护代码入口、开发步骤和约束。
+当前正式版 0.1.28。发布与使用见 [README](../README.md)，有效工作区规则见 [AGENTS](../AGENTS.md)，主题资料见[文档索引](README.md)。
 
 ## 代码地图
 
@@ -15,7 +15,8 @@
 | 设备、迁移与凭据 | Rust `storage.rs`、`model.rs`；`src/domain.ts` |
 | 官网签到 | Rust `signin.rs`、`signin_status.rs`、`signin-login.js`、`signin-submit.js` |
 | 显示、电源与系统能力 | Rust `platform.rs`、`host_audio.rs`；`component-tools/ConfigureVirtualDisplay.ps1`、`VirtualDisplay*.cs` |
-| 规则、打包与资源 | `component-tools/Configure*.ps1`、`scripts/package.ps1`、`engines/manifest.json`、Tauri 配置 |
+| 规则、打包与资源 | `component-tools/Configure*.ps1`、`scripts/package.ps1`、`scripts/build-delivery.py`、`engines/manifest.json` |
+| 安装、更新与卸载 | `scripts/installer/LLRemote.nsi`、`scripts/installer/Maintenance.ps1`、`scripts/test-installer-maintenance.ps1`、`scripts/smoke-installer.ps1` |
 
 表中 Rust 文件均相对 `src-tauri/src/`。网页预览使用 `src/preview.ts`，不执行真实登录、组网或远控；全局样式在 `src/styles.css` 和 `src/app.css`。
 
@@ -50,7 +51,7 @@ npm run rust:test
 
 ## 数据与生命周期
 
-- 便携版通过 `portable.flag` 或 `--portable` 使用 EXE 旁的 Data；非便携版使用 `%LOCALAPPDATA%/LLRemote`。WebView2 缓存跟随应用数据目录。
+- `lib.rs` 的 `profile_location` 统一选择应用与 WebView2 资料目录。便携版通过 `portable.flag` 或 `--portable` 使用 EXE 旁的 Data。安装版使用 `%LOCALAPPDATA%\LLRemote`，发布构建将工作目录切换到这里，兼容相对路径的 `config`。首次导入复制资料，后续独立保存。
 - `LLREMOTE_TEST_DATA` 只在 Debug 生效，不能用来隔离 Release。Release 测试须使用独立副本与空 Data。
 - 设备、历史、壁纸及凭据引用按账号隔离；密码由 DPAPI 保存，跨机器或 Windows 用户需重新认证。升级保留 Data 和根目录 config，不修改外部 Sunshine 的配置与配对。
 - 后台刷新不能清空用户草稿，旧请求不能覆盖新账号。操作取得锁后重新读取偏好；停止启动要等待实际内核确认，失败保留可重试状态。
@@ -69,15 +70,26 @@ Moonlight 管道限制用户、令牌和 PID；窗口和输入操作交给 SDL �
 
 ## 构建与交付
 
-只改 LL 时沿用现有内核和宿主：
+只改 LL 时沿用现有内核和宿主。准备 NSIS 3 Unicode 和 Python 3.11+（pefile、Pillow）。脚本依次查找 `MAKENSIS` 指向的编译器、PATH、Tauri 缓存及默认 NSIS 安装目录。
 
 ```powershell
-node scripts/tauri.mjs build --no-bundle --config src-tauri/tauri.release.conf.json
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Portable -OutputRoot .work/package-current
-python scripts/verify-bundle.py .work/package-current/LLRemote-Portable-x64-0.1.27 --reference . --require-clean-data
+npm run package:windows
+npm run test:installer
 ```
 
-目录版本由 package.json 读取，试用包通过 package.ps1 -TrialSuffix vN 指定目录后缀。运行包不含 docs 和 notices；许可证放在 licenses，对应源码单独生成同版本的 LLRemote-Sources ZIP 及校验文件。公开分发时在程序下载处同时提供匹配源码。脚本不自动刷新运行 ZIP，另行压缩后需解压并校验 CRC／哈希及实际内容；verify-bundle.py --sources 可校验源码附件。sync-local-release.ps1 使用相同 -TrialSuffix 同步试用目录和旁边的交付附件。含 Data 的本机目录不能作为干净打包目标。同步 release 时保留整份个人资料，上传包检查空 Data、无根目录 config、私钥和缓存。
+1. `package:windows` 先运行 Tauri `--no-bundle`，再由 `scripts/build-delivery.py` 调用 `package.ps1`，在 `.work/package-current` 建立干净目录。Tauri 的默认打包已关闭。原始 engines 可能含本机资料，不能整目录交给打包器。试用包在完成 Tauri 构建后用 `python scripts/build-delivery.py --trial v1`，同步时使用相同的 `-TrialSuffix v1`。
+2. 脚本按 `package.json` 版本生成便携 ZIP、安装 EXE、对应源码 ZIP 和三个 SHA-256 校验文件。便携 ZIP 逐项解压校验。安装程序仅使用已验证的干净文件，替换说明和清单、去掉便携标记和 Data。两种运行包都含 licenses，不含 docs、notices 或用户资料。公开分发时同时提供匹配源码。
+3. `test:installer` 先跑隔离资料与失败回滚测试，再在当前用户注册临时安装，核实文件、锁定保护、覆盖安装、快捷方式和卸载。要求当前没有安装版和运行中的 LL。默认不启动管理员程序。试用安装包可用 `-Installer` 指定。若便携版正在运行且没有注册安装版，可用 `scripts/smoke-installer.ps1 -FilesOnly` 单独核对新目录安装、资源、覆盖和卸载，跳过启动和快捷方式。
+4. 本机升级前确认旧版完全退出。首次建立本机新目录时，用 `-MigrateFrom` 指定 release 下的旧便携目录名，逐文件复制并校验整份 Data 和根 config。已有目标目录再次同步时省略该参数，保留现有资料。若仅更新分发附件，使用 `-AttachmentsOnly` 跳过本机目录和个人资料。分发文件始终取自干净目录。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-local-release.ps1 -Stage .work/package-current/LLRemote-Portable-x64-0.1.28 -MigrateFrom LLRemote-Portable-x64-0.1.27-v2
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-delivery.ps1 -TemporaryPaths .work/package-current
+```
+
+核对 release 附件和清理预览后，在最后一条命令加 `-Execute`。改动安装脚本时可在现有干净目录上用 `python scripts/build-delivery.py --installer-only` 重新验证并编译安装包。程序、内核或交付清单变动需要重建干净包。
+
+用 `scripts/smoke-installer.ps1 -TestCopy` 增测安装后的普通权限副本。便携版可用 `node scripts/smoke-system-webview2.mjs <便携目录> --as-invoker`。两者先创建独立测试副本，隔离单实例标识、用户资料和 WebView2 缓存，在测试副本中禁用系统配置脚本。检查本机运行时、三项资源、运行方式和设置页路径，不启动远控。需要测试未改动的管理员主程序时，在已提升权限的隔离环境中运行 `scripts/smoke-installer.ps1 -Launch`，单独记录结果。
 
 隐私屏壁纸输入由 python scripts/prepare-privacy-wallpapers.py --source <图片目录> 导入，需安装 Pillow。输入为 1 至 13 的 PNG、WebP 或 JPEG，原分辨率转换为现有内核支持的 PNG，并同步生成界面 JPEG 预览；未指定 --source 时使用当前壁纸重新生成预览。修改后需重建主程序以更新嵌入的前端资源。
 

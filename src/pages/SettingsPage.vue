@@ -123,7 +123,7 @@ function save(key: keyof GeneralPreferences, value: boolean) {
       <ToggleSwitch :model-value="app.snapshot.preferences.reuseExisting" label="复用已有环境" :disabled="app.loading" @update:model-value="save('reuseExisting', $event)"/>
     </SettingRow>
     <SettingRow label="LL远程版本"><span class="value-text">{{ app.snapshot.version }}</span></SettingRow>
-    <SettingRow label="运行方式"><span class="value-text">{{ app.snapshot.portable ? '便携目录版' : 'Windows 桌面版' }}</span></SettingRow>
+    <SettingRow label="运行方式"><span class="value-text">{{ app.snapshot.portable ? '便携目录版' : 'Windows 安装版' }}</span></SettingRow>
     <SettingRow label="内核状态"><button class="tiny-button" @click="router.push('/diagnostics')">查看组件诊断 →</button></SettingRow>
     <SettingRow v-if="app.snapshot.dataDirectory" label="数据目录"><span class="path-text">{{ app.snapshot.dataDirectory }}</span></SettingRow>
     <SettingRow label="运行日志">

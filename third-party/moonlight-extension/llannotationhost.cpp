@@ -136,6 +136,7 @@ struct Peer {
     int messages = 0;
     qint64 bucket = 0;
     bool ready = false;
+    bool hostAudio = false;
     bool followsDisplay = false;
     bool virtualPrivacy = false;
 };
@@ -153,12 +154,21 @@ public:
     bool virtualActive = false;
     std::function<void(QSslSocket*, bool)> share;
     bool allowClipboard = false, allowFiles = false;
-    bool sharingActive() const {
-        if (!share || privacyUntil <= clock.elapsed()) return false;
-        int ready = 0;
-        for (const auto& peer : peers) if (peer->ready) ++ready;
-        return ready == 1;
+    const Peer* singleController() const {
+        if (privacyUntil <= clock.elapsed()) return nullptr;
+        const Peer* controller = nullptr;
+        for (const auto& peer : peers) {
+            if (!peer->ready) continue;
+            if (controller) return nullptr;
+            controller = peer.get();
+        }
+        return controller;
     }
+    bool hostAudioRequested() const {
+        const auto peer = singleController();
+        return peer && peer->hostAudio;
+    }
+    bool sharingActive() const { return share && singleController(); }
     bool clipboardAvailable() const { return allowClipboard && sharingActive(); }
     bool filesAvailable() const { return allowFiles && sharingActive(); }
     void setSharing(bool clipboard, bool files) {
@@ -442,6 +452,7 @@ public:
             // client cannot choose another peer's owner ID to clear its notes.
             peer->session = QUuid::createUuid().toString(QUuid::WithoutBraces);
             peer->clientSession = session; peer->host = hostId(state); peer->ready = true;
+            peer->hostAudio = message["hostAudio"] == QJsonValue(true);
             peer->followsDisplay = message["dynamicOutput"].toBool();
             peer->virtualPrivacy = displayPreflightEnabled && peer->followsDisplay && message["virtualPrivacy"].toBool();
             if (!sharingActive()) for (const auto& other : peers) stopSharing(other);
@@ -732,6 +743,7 @@ int runHost() {
                 }
                 socket->write(QJsonDocument(QJsonObject{{"version", 1}, {"ok", ok}, {"connected", true},
                     {"displayPreflight", ok && server.displayPending()},
+                    {"hostAudio", ok && action == "privacyLease" && server.hostAudioRequested()},
                     {"privacyDisplayRequest", ok ? server.privacyDisplayRequest() : QJsonObject()},
                     {"privacyActive", ok && (server.privacyMode != "disabled" || !server.privacyDisplayId.isEmpty())}}).toJson(QJsonDocument::Compact) + '\n');
                 socket->disconnectFromServer();

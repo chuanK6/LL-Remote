@@ -13,13 +13,7 @@ foreach ($taskLibrary in $taskLibraries) {
         Copy-Item -LiteralPath $taskLibrary.FullName -Destination (Join-Path $taskTargetRoot $taskLibrary.Name) -Force
     }
 }
-$taskConfigPath = Join-Path $taskWorkspace 'src-tauri\tauri.conf.json'
-$taskConfig = Get-Content -LiteralPath $taskConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-foreach ($taskLibrary in $taskLibraries) {
-    $taskConfig.bundle.resources | Add-Member -NotePropertyName ('../runtimes/VC/x64/' + $taskLibrary.Name) -NotePropertyValue $taskLibrary.Name -Force
-}
-$taskUtf8 = [System.Text.UTF8Encoding]::new($false)
-[System.IO.File]::WriteAllText($taskConfigPath, ($taskConfig | ConvertTo-Json -Depth 12) + "`n", $taskUtf8)
+# Both distributions pick up the DLLs from runtimes/VC/x64 in package.ps1.
 $taskQtLicenses = Join-Path $taskWorkspace '.tools\Qt\6.12.0\msvc2022_64\licenses'
 if (Test-Path -LiteralPath $taskQtLicenses) {
     $taskNoticeTarget = Join-Path $taskWorkspace 'notices\Qt'

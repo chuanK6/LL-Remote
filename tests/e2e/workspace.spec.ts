@@ -1,4 +1,29 @@
 import { test, expect } from '@playwright/test'
+import { desktopState, desktopWindow } from './windows'
+
+test('启动时账号、悬停、读屏和登录回填均遮住中间字符', async ({ page }) => {
+  const state = desktopState()
+  state.account.username = '13812345678'
+  await desktopWindow(page, 'main', state)
+  await page.goto('/')
+  const entry = page.getByRole('button', { name: '皎月连账号 13****78' })
+  await expect(entry).toHaveText('13****78')
+  await expect(entry).toHaveAttribute('title', '13****78')
+  await entry.click()
+  await expect(page.getByRole('heading', { name: '13****78' })).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(state.account.username)
+  await page.goto('/#/login')
+  const username = page.locator('#setupUser')
+  await expect(username).toHaveValue('13****78')
+  await page.getByRole('button', { name: '更换账号' }).click()
+  await expect(username).toBeFocused()
+  await expect(username).toHaveValue('')
+  await username.fill('another-account')
+  await page.getByRole('button', { name: '取消更换' }).click()
+  await expect(username).toHaveValue('13****78')
+  await page.getByRole('button', { name: '登录并继续' }).click()
+  await expect(page).toHaveURL(/#\/assist$/)
+})
 
 test('侧栏分组可以收起，只展示同账号在线设备', async ({ page }) => {
   await page.goto('/')

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
+import { maskAccount } from '../domain'
 import { useAppStore } from '../stores/app'
 import PageHeading from '../components/PageHeading.vue'
 import { Check, ArrowRight, LockKeyhole } from 'lucide-vue-next'
@@ -24,7 +25,17 @@ const steps = computed(() => [
   { label: '皎月连登录', complete: app.snapshot.account.authenticated, current: login.value },
   { label: '设备连接', complete: !app.needsOnboarding, current: false },
 ])
-const username = ref(login.value ? app.snapshot.account.username || '' : app.snapshot.preferences.sunshineUsername || 'sunshine')
+const savedUsername = login.value ? app.snapshot.account.username : app.snapshot.preferences.sunshineUsername
+const username = ref(savedUsername || (login.value ? '' : 'sunshine'))
+const editingUsername = ref(!savedUsername)
+async function changeUsername() {
+  editingUsername.value = !editingUsername.value
+  username.value = editingUsername.value ? '' : savedUsername || ''
+  password.value = ''
+  confirm.value = ''
+  await nextTick()
+  document.getElementById('setupUser')?.focus()
+}
 const reusingLogin = computed(() => login.value && app.snapshot.account.authenticated && username.value.trim() === app.snapshot.account.username)
 const password = ref('')
 const confirm = ref('')
@@ -129,8 +140,14 @@ onBeforeUnmount(() => { active = false; password.value = ''; confirm.value = '';
 
       <form class="setup-form" @submit.prevent="submit">
         <label class="form-label" for="setupUser">{{ login ? '皎月连账号' : '用户名' }}</label>
-        <input id="setupUser" v-model="username" class="text-input" required autocomplete="username" maxlength="128"
-          :aria-invalid="invalid === 'setupUser'" :aria-describedby="invalid === 'setupUser' ? 'setupError' : undefined" />
+        <div class="username-row">
+          <input v-if="editingUsername" id="setupUser" v-model="username" class="text-input" required autocomplete="username" maxlength="128"
+            :aria-invalid="invalid === 'setupUser'" :aria-describedby="invalid === 'setupUser' ? 'setupError' : undefined" />
+          <input v-else id="setupUser" class="text-input" readonly :value="maskAccount(username)" autocomplete="off" />
+          <button v-if="savedUsername" class="tiny-button" type="button" :disabled="app.loading" @click="changeUsername">
+            {{ editingUsername ? '取消更换' : '更换账号' }}
+          </button>
+        </div>
         <label class="form-label" for="setupPassword">{{ mode === 'change' && !login ? '新密码' : '密码' }}</label>
         <PasswordField id="setupPassword" v-model="password" label="密码" :required="!reusingLogin"
           :autocomplete="login || mode === 'existing' ? 'current-password' : 'new-password'" maxlength="1024"
@@ -197,6 +214,8 @@ onBeforeUnmount(() => { active = false; password.value = ''; confirm.value = '';
 .setup-stepper li[aria-current] span { color: white; background: var(--accent); border-color: transparent; }
 .continue { margin-bottom: 16px; }
 .setup-form .primary { flex: 1; min-height: var(--control-lg); }
+.username-row { display: flex; align-items: center; gap: 8px; }
+.username-row .text-input { min-width: 0; flex: 1; }
 .setup-form .checkbox-row { margin-block: 8px; }
 .role-choice { display: flex; gap: 4px 20px; flex-wrap: wrap; margin: 0; padding: 0; border: none; min-width: 0; }
 .role-choice legend { font-size: var(--small); color: var(--muted); padding: 0; }

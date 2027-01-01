@@ -61,7 +61,7 @@ pub(crate) use display_observer::{display_powered, display_revision, request_dis
 mod display_capture;
 pub(crate) use display_capture::display_capture_available;
 mod sunshine_devices;
-pub(crate) use sunshine_devices::{capture_adapter, hardware_gpu_vendors, sunshine_device_options, CaptureAdapter};
+pub(crate) use sunshine_devices::{capture_adapter, default_audio_output, hardware_gpu_vendors, sunshine_device_options, CaptureAdapter};
 
 pub struct PowerManager {
     initialized: bool,
@@ -256,9 +256,35 @@ impl Drop for PowerRequest {
 
 #[cfg(windows)]
 pub fn set_autostart(enabled: bool, executable: &Path) -> Result<()> {
+    update_autostart(enabled, executable, true)
+}
+
+// Restoring preferences from another copy must not redirect a working login task.
+#[cfg(windows)]
+pub fn restore_autostart(executable: &Path) -> Result<()> {
+    update_autostart(true, executable, false)
+}
+
+#[cfg(not(windows))]
+pub fn restore_autostart(_: &Path) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(windows)]
+fn update_autostart(enabled: bool, executable: &Path, explicit: bool) -> Result<()> {
     let sid = autostart_user_sid()?;
     let task_name = format!("LLRemote-{sid}");
     let previous = read_autostart_task(&task_name)?;
+    if let Some(xml) = &previous {
+        if !autostart_task_matches(xml, &sid, executable) {
+            if !enabled {
+                return remove_legacy_autostart(executable);
+            }
+            if !explicit || !is_other_ll_autostart(xml, &sid) {
+                return Err(autostart_error("已有其他登录任务，已保留原设置。请在需要自启动的 LL远程中重新开启。"));
+            }
+        }
+    }
     if enabled {
         write_autostart_task(&task_name, &autostart_task_xml(&sid, executable))?;
     } else if previous.is_some() {
@@ -274,7 +300,7 @@ pub fn set_autostart(enabled: bool, executable: &Path) -> Result<()> {
                 "Windows 登录任务校验未通过，请重新设置开机自启动。",
             ));
         }
-        remove_legacy_autostart()
+        remove_legacy_autostart(executable)
     })();
     if let Err(error) = finished {
         let restored = match previous {
@@ -322,7 +348,7 @@ pub fn migrate_autostart(executable: &Path) -> Result<()> {
     };
     match key.get_value::<String, _>("LLRemote") {
         Ok(value) if value == format!("\"{}\" --background", executable.display()) => {
-            set_autostart(true, executable)
+            restore_autostart(executable)
         }
         Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -477,14 +503,30 @@ fn autostart_task_matches(xml: &str, sid: &str, executable: &Path) -> bool {
         };
         normalize(actual) == normalize(expected)
     };
-    enabled(trigger)
+    child(task, "Actions").is_some_and(|actions| actions.children().filter(|n| n.is_element()).count() == 1)
+        && child(task, "Triggers").is_some_and(|triggers| triggers.children().filter(|n| n.is_element()).count() == 1)
+        && enabled(trigger)
         && enabled(settings)
         && value(trigger, "UserId") == Some(sid)
         && value(principal, "UserId") == Some(sid)
         && value(principal, "LogonType") == Some("InteractiveToken")
         && value(principal, "RunLevel") == Some("HighestAvailable")
         && value(action, "Command").is_some_and(|actual| path_matches(actual, executable))
+        && value(action, "WorkingDirectory").is_some_and(|actual| {
+            executable.parent().is_some_and(|folder| path_matches(actual, folder))
+        })
         && value(action, "Arguments") == Some("--background")
+}
+
+#[cfg(windows)]
+fn is_other_ll_autostart(xml: &str, sid: &str) -> bool {
+    let Ok(document) = roxmltree::Document::parse(xml) else { return false };
+    let Some(command) = document.descendants()
+        .find(|node| node.has_tag_name("Command"))
+        .and_then(|node| node.text()) else { return false };
+    let path = Path::new(command.trim().trim_matches('"'));
+    path.is_absolute() && path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("LLRemote.exe"))
+        && autostart_task_matches(xml, sid, path)
 }
 
 #[cfg(windows)]
@@ -682,7 +724,7 @@ fn delete_autostart_task(name: &str) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn remove_legacy_autostart() -> Result<()> {
+fn remove_legacy_autostart(executable: &Path) -> Result<()> {
     use winreg::{
         enums::{HKEY_CURRENT_USER, KEY_SET_VALUE},
         RegKey,
@@ -690,12 +732,18 @@ fn remove_legacy_autostart() -> Result<()> {
     let root = RegKey::predef(HKEY_CURRENT_USER);
     let key = match root.open_subkey_with_flags(
         "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-        KEY_SET_VALUE,
+        KEY_SET_VALUE | winreg::enums::KEY_QUERY_VALUE,
     ) {
         Ok(key) => key,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(_) => return Err(autostart_error("无法移除原 Windows 自启动入口。")),
     };
+    match key.get_value::<String, _>("LLRemote") {
+        Ok(command) if command == format!("\"{}\" --background", executable.display()) => {}
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(autostart_error("无法读取当前用户的原自启动设置。")),
+    }
     match key.delete_value("LLRemote") {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -706,6 +754,20 @@ fn remove_legacy_autostart() -> Result<()> {
 #[cfg(all(test, windows))]
 mod autostart_tests {
     use super::*;
+
+    #[test]
+    fn another_ll_installation_is_not_the_current_autostart_target() {
+        let sid = "S-1-5-21-1-2-3-1001";
+        let portable = Path::new(r"E:\便携 目录\LLRemote.exe");
+        let installed = Path::new(r"C:\Programs\LLRemote\LLRemote.exe");
+        let xml = autostart_task_xml(sid, portable);
+        assert!(!autostart_task_matches(&xml, sid, installed));
+        assert!(is_other_ll_autostart(&xml, sid));
+        assert!(!is_other_ll_autostart(&xml.replace("LLRemote.exe", "another.exe"), sid));
+        assert!(!is_other_ll_autostart(&xml.replace("</Actions>", "<Exec/></Actions>"), sid));
+        let changed = xml.replace(r"<WorkingDirectory>E:", r"<WorkingDirectory>D:");
+        assert!(!autostart_task_matches(&changed, sid, portable));
+    }
 
     #[test]
     fn elevated_logon_task_preserves_unicode_path_and_background_arguments() {

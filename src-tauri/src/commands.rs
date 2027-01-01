@@ -361,6 +361,12 @@ pub async fn save_sunshine_settings(
     runtime.refresh().await
 }
 #[tauri::command]
+pub async fn moonlight_audio_outputs(window: WebviewWindow, runtime: Backend<'_>) -> Result<AudioOutputs> {
+    main_only(&window)?;
+    runtime.moonlight.audio_outputs().await
+}
+
+#[tauri::command]
 pub async fn save_shortcuts(
     window: WebviewWindow,
     runtime: Backend<'_>,
@@ -375,9 +381,15 @@ pub async fn trigger_shortcut(
     window: WebviewWindow,
     runtime: Backend<'_>,
     action: crate::shortcuts::ShortcutAction,
+    session_id: Option<String>,
 ) -> Result<()> {
-    main_only(&window)?;
-    runtime.inner().trigger_shortcut(action).await
+    session_only(&window)?;
+    if window.label() == "session-controls" &&
+        (session_id.is_none() || action == crate::shortcuts::ShortcutAction::Display)
+    {
+        return Err(AppError::new(ErrorCode::PermissionDenied, "悬浮球只能操作当前远控会话。"));
+    }
+    runtime.inner().trigger_shortcut(action, session_id.as_deref(), None).await
 }
 
 #[tauri::command]
@@ -835,6 +847,17 @@ pub async fn layout_session_controls(
     Ok(runtime.store()?.preferences.show_performance_monitor)
 }
 #[tauri::command]
+pub async fn session_controls_state(
+    window: WebviewWindow,
+    runtime: Backend<'_>,
+    session_id: String,
+) -> Result<controls::SessionControlsState> {
+    if window.label() != "session-controls" {
+        return Err(AppError::new(ErrorCode::PermissionDenied, "仅悬浮球能读取本次菜单请求。"));
+    }
+    controls::take_controls_state(&runtime, &session_id).await
+}
+#[tauri::command]
 pub async fn set_session_performance_enabled(
     window: WebviewWindow,
     runtime: Backend<'_>,
@@ -847,31 +870,7 @@ pub async fn set_session_performance_enabled(
             "仅悬浮球面板可更改性能监测开关。",
         ));
     }
-    {
-        let session = runtime.session.lock().await;
-        if session.snapshot.id.as_deref() != Some(session_id.as_str())
-            || !matches!(
-                session.snapshot.stage.as_str(),
-                "streaming" | "reconnecting"
-            )
-            || session.cancel.is_cancelled()
-        {
-            return Err(AppError::new(
-                ErrorCode::SessionEnded,
-                "当前没有活动的远控会话。",
-            ));
-        }
-        let mut store = runtime.store()?;
-        let previous = store.preferences.show_performance_monitor;
-        if enabled != previous {
-            store.preferences.show_performance_monitor = enabled;
-            if let Err(error) = store.save_preferences() {
-                store.preferences.show_performance_monitor = previous;
-                return Err(error);
-            }
-        }
-    }
-    Ok(())
+    runtime.set_performance(&session_id, Some(enabled)).await
 }
 #[tauri::command]
 pub async fn drag_session_controls(

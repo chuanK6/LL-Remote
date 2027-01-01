@@ -41,6 +41,7 @@ fn next_session(old: &SessionSnapshot, id: String) -> SessionSnapshot {
         app: old.app.clone(),
         viewing: old.viewing,
         preferences: old.preferences.clone(),
+        restore_window_mode: old.restore_window_mode.clone(),
         local_acceptance_paused: old.local_acceptance_paused,
         extension_available: old.extension_available,
         ..Default::default()
@@ -184,15 +185,19 @@ pub(super) fn check_session(session: &SessionSnapshot, wake: u32, automatic: boo
     Ok(())
 }
 
-// Recheck the local, authenticated IPC response after the network probe.
-// A missing field must not default to "safe to disconnect".
-pub(super) fn still_safe(status: &Value, wake: u32, automatic: bool) -> bool {
+// Recheck the live stream before interrupting it. A missing field must not
+// default to "safe to disconnect", even when the last UI snapshot was idle.
+pub(super) fn idle_for_restart(status: &Value) -> bool {
     let privacy = &status["privacyScreen"];
     status["connected"] == true && status["sharing"]["open"] == false
         && status["annotation"]["toolbarOpen"] == false && status["annotation"]["strokes"] == 0
         && privacy["pending"] == false && privacy["virtualActive"] == false
-        && privacy["physicalPending"] == false
-        && serde_json::from_value::<PrivacyScreenState>(privacy.clone())
+        && privacy["physicalPending"] == false && privacy["mode"] == "disabled"
+}
+
+pub(super) fn still_safe(status: &Value, wake: u32, automatic: bool) -> bool {
+    idle_for_restart(status)
+        && serde_json::from_value::<PrivacyScreenState>(status["privacyScreen"].clone())
             .is_ok_and(|value| confirmed_return(&value, wake, automatic))
 }
 
@@ -363,6 +368,27 @@ mod tests {
             assert!(check_session(&session, 7, false).is_err());
             assert_eq!(recovery.observe(3, &session), None);
             assert_eq!(recovery.observe(3, &stalled()), None);
+        }
+    }
+
+    #[test]
+    fn changing_host_audio_requires_an_idle_stream_but_no_wake_event() {
+        let session = SessionSnapshot::default();
+        let mut status = json!({"connected":true,"privacyScreen":session.privacy_screen,
+            "sharing":session.sharing,"annotation":session.annotation});
+        status["privacyScreen"]["mode"] = json!("disabled");
+        assert!(idle_for_restart(&status));
+        for (path, value) in [
+            ("/sharing/open", json!(true)), ("/annotation/toolbarOpen", json!(true)),
+            ("/annotation/strokes", json!(1)), ("/privacyScreen/mode", json!("wallpaper")),
+            ("/privacyScreen/mode", json!("off")), ("/privacyScreen/pending", json!(true)),
+            ("/privacyScreen/virtualActive", json!(true)), ("/privacyScreen/physicalPending", json!(true)),
+        ] {
+            let mut busy = status.clone();
+            *busy.pointer_mut(path).unwrap() = value;
+            assert!(!idle_for_restart(&busy), "{path}");
+            *busy.pointer_mut(path).unwrap() = Value::Null;
+            assert!(!idle_for_restart(&busy), "{path}");
         }
     }
 

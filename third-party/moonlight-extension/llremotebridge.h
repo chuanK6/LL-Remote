@@ -20,6 +20,7 @@ public:
         return true;
     }
     static void refreshPerformance(SDL_Window* window, Overlay::OverlayManager& overlay);
+    static int listAudioOutputs();
     static void start();
     static void setConnected(bool connected);
     static void setSettingsVisible(bool visible);

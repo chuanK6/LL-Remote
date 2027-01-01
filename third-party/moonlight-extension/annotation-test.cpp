@@ -41,6 +41,7 @@ struct FixturePrivacyScreen {
 // isolated fixtures and never load personal Moonlight settings or a desktop.
 #include "app/llremote/llannotation.cpp"
 #include "app/llremote/llremotebridge.cpp"
+#include "app/llremote/llremoteshortcuts.h"
 extern "C" bool LiGetEstimatedRttInfo(uint32_t*, uint32_t*) { return false; }
 static QSslConfiguration fixtureClientSsl;
 IdentityManager::IdentityManager() {}
@@ -242,6 +243,7 @@ int main(int argc, char** argv) {
     assert(waitFor([&] { return replies.size() == 4; }));
     assert(replies.last().toObject()["error"] == QJsonValue("inactive"));
     server.renewPrivacy(true);
+    assert(!server.hostAudioRequested()); // A legacy hello defaults to muted.
     write({{"op", "privacyScreen"}, {"mode", "wallpaper"}, {"wallpaper", 14}}, 4);
     assert(waitFor([&] { return replies.size() == 5; }));
     assert(replies.last().toObject()["error"] == QJsonValue("invalid"));
@@ -292,7 +294,7 @@ int main(int argc, char** argv) {
     std::atomic<int> privacyAction{0}, privacyRequests{0};
     std::atomic<int> refreshRequests{0}, physicalRefreshes{0};
     std::atomic<int> fixtureAnnotationOutput{0};
-    std::atomic<bool> fixtureStop{false};
+    std::atomic<bool> fixtureStop{false}, hostAudioRequested{false};
     auto serverThread = QThread::create([&] {
         Server isolated; isolated.statePath = statePath; isolated.ssl = server.ssl;
         isolated.privacyAllowed = true;
@@ -305,6 +307,7 @@ int main(int argc, char** argv) {
             if (privacyAction.load() > 0) isolated.renewPrivacy(true);
             if (privacyAction.load() == 4) isolated.privacy.reason = "localRelease";
             if (privacyAction.load() == 5) isolated.renewPrivacy(false);
+            hostAudioRequested.store(isolated.hostAudioRequested());
             if (privacyAction.load() == 8) {
                 isolated.renewPrivacy(true);
                 if (!isolated.displayPeer.expired()) {
@@ -363,6 +366,40 @@ int main(int argc, char** argv) {
     assert(fixturePort.load() > PortOffset);
     SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
     assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) == 0);
+    {
+        LLRemoteShortcuts shortcuts;
+        const auto ctrl = [](const char* key) {
+            return QJsonObject{{"key", key}, {"ctrl", true}, {"alt", false}, {"shift", false}};
+        };
+        shortcuts.set({{"mouse", ctrl("Z")}, {"fullscreen", QJsonObject{{"key", "F11"}}},
+                       {"hostMute", ctrl("H")}, {"volumeUp", ctrl("7")}, {"sharing", ctrl("F9")}});
+        SDL_KeyboardEvent key{};
+        QByteArray action;
+        const auto press = [&](SDL_Keycode code, Uint16 mods = KMOD_CTRL) {
+            key.state = SDL_PRESSED; key.repeat = 0;
+            key.keysym.sym = code; key.keysym.scancode = SDL_GetScancodeFromKey(code); key.keysym.mod = mods;
+            return shortcuts.consume(key, action);
+        };
+        assert(!press(SDLK_h, KMOD_SHIFT));
+        assert(!press(SDLK_h, KMOD_CTRL | KMOD_GUI));
+        assert(!press(SDLK_h, KMOD_CTRL | KMOD_MODE));
+        assert(press(SDLK_h) && action == "hostMute");
+        key.repeat = 1;
+        assert(shortcuts.consume(key, action) && action.isEmpty());
+        assert(press(SDLK_F11, KMOD_NONE) && action == "fullscreen");
+        assert(press(SDLK_7) && action == "volumeUp");
+        assert(press(SDLK_z) && action == "mouse");
+        assert(press(SDLK_F9) && action == "sharing");
+        shortcuts.set({{"viewing", ctrl("K")}});
+        for (auto scan : {SDL_SCANCODE_F9, SDL_SCANCODE_H, SDL_SCANCODE_Z, SDL_SCANCODE_7, SDL_SCANCODE_F11}) {
+            key.state = SDL_RELEASED; key.keysym.scancode = scan; key.keysym.mod = KMOD_NONE;
+            assert(shortcuts.consume(key, action) && action.isEmpty());
+            assert(!shortcuts.consume(key, action));
+        }
+        assert(!press(SDLK_h));
+        assert(press(SDLK_k) && action == "viewing");
+        fprintf(stdout, "SDL shortcuts: custom keys, modifiers, repeat suppression, rebinding and releases passed\n");
+    }
     auto window = SDL_CreateWindow("isolated annotation fixture", 0, 0, 800, 600, SDL_WINDOW_HIDDEN);
     assert(window);
     const auto fixturePipe=QStringLiteral("LLRemote-annotation-test-")+id();
@@ -506,7 +543,7 @@ int main(int argc, char** argv) {
         endpoint(port);
         LLRemoteInput::watching.store(false);
         for (int i = 0; i < 2; ++i) {
-            startSession(&computer, window, 1920, 1080);
+            startSession(&computer, window, 1920, 1080, i == 1);
             assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
             assert(waitFor([] { return !privacyStatus()["pending"].toBool(); }));
             fprintf(stdout, "Packaged helper: %s\n", QJsonDocument(privacyStatus()).toJson(QJsonDocument::Compact).constData());
@@ -535,6 +572,7 @@ int main(int argc, char** argv) {
                         stopSession();
                         return 2;
                     }
+                    assert(controlReply["hostAudio"] == QJsonValue(tick > 1 && tick < 28));
                     if (tick == 5) assert(controlRequest("annotationOutput", {{"output","absent-display-2"}}));
                     if (tick == 6) {
                         assert(privacyStatus()["virtualPrivacy"].toBool());
@@ -672,7 +710,7 @@ int main(int argc, char** argv) {
     }
     fprintf(stdout, "Authenticated display preflight completes before GameStream launch\n"); fflush(stdout);
     LLRemoteInput::watching.store(false);
-    startSession(&computer, window, 1920, 1080);
+    startSession(&computer, window, 1920, 1080, true);
     assert(applyPrivacy({{"mode", "wallpaper"}, {"wallpaper", 3}}));
     fixtureClock.restart();
     while (privacyStatus()["pending"].toBool() && fixtureClock.elapsed() < 5000) QThread::msleep(5);
@@ -683,8 +721,9 @@ int main(int argc, char** argv) {
     assert(privacyStatus()["virtualPrivacy"].toBool());
     assert(privacyStatus()["refreshAvailable"].toBool());
     assert(!applyPrivacy({{"mode", "refresh"}, {"wallpaper", 3}}));
+    assert(!hostAudioRequested.load());
     privacyAction.store(1);
-    QThread::msleep(80);
+    assert(waitFor([&] { return hostAudioRequested.load(); }));
     const auto switchDisplay = [&](const QString& mode, int outcome, const QString& expected, const QString& error) {
         privacyAction.store(outcome);
         assert(applyPrivacy({{"mode", mode}, {"wallpaper", 3}}));
@@ -743,6 +782,7 @@ int main(int argc, char** argv) {
     switchDisplay("off", 2, "disabled", "localRelease");
     assert(privacyRequests.load() == 7);
     privacyAction.store(5);
+    assert(waitFor([&] { return !hostAudioRequested.load(); }));
     QThread::msleep(80);
     privacyAction.store(0);
     fprintf(stdout, "Virtual privacy: delayed approval, stale request, off, wake, failed capture, retry, emergency release passed\n");

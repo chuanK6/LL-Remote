@@ -1,0 +1,237 @@
+{
+  "date": "2027-01-01",
+  "version": "0.1.28",
+  "status": "正式发布构建与本机校验。GitHub 附件及公开下载结果另见发布回执。",
+  "scope": "同一份 Tauri Release 主程序生成 Windows x64 安装 EXE 和便携 ZIP，配套提供对应源码。安装引导程序为 NSIS 的 x86 Unicode 启动器，主程序为 x64，皎月连宿主为 x86。",
+  "releaseChecks": {
+    "command": "npm run package:windows",
+    "typeCheck": "passed",
+    "frontendBuild": "passed",
+    "unitPassed": 88,
+    "playwrightPassed": 72,
+    "playwrightScope": "网页预览、原生命令替身、两种缩放下的交互。",
+    "rustCheck": "passed",
+    "rustPassed": 191,
+    "rustIgnored": 13,
+    "metadata": {
+      "program": {
+        "machine": "x64",
+        "version": "0.1.28",
+        "requestedExecutionLevel": "requireAdministrator",
+        "iconSizes": [
+          16,
+          20,
+          24,
+          32,
+          40,
+          48,
+          64,
+          96,
+          128,
+          256
+        ],
+        "hasEmbeddedSignature": false
+      },
+      "setupStub": {
+        "machine": "x86",
+        "version": "0.1.28",
+        "requestedExecutionLevel": "asInvoker",
+        "iconSizes": [
+          16,
+          20,
+          24,
+          32,
+          40,
+          48,
+          64,
+          96,
+          128,
+          256
+        ],
+        "hasEmbeddedSignature": false
+      }
+    },
+    "portable": {
+      "binariesChecked": 142,
+      "resourcesCompared": 1631,
+      "missingDependenciesOnBuildMachine": 0,
+      "zipEntriesReadBack": 1634,
+      "crcAndHashesMatch": true,
+      "emptyData": true,
+      "rootConfig": false,
+      "bundledWebview2": false,
+      "documentationFoldersIncluded": false,
+      "licensesIncluded": true
+    },
+    "sources": {
+      "verifiedWithBothPackages": true,
+      "nestedZipCrcVerified": true,
+      "sourceArchivesMatchPins": true,
+      "moonlightExtensionMatchesWorkspace": true
+    },
+    "installer": {
+      "version": "0.1.28",
+      "installerSha256": "80ee54ab850f7812140faef2cb9b18222f15e0628737272e821a295ae8e1f65b",
+      "installAndUninstall": true,
+      "upgradeInPlace": true,
+      "nonEmptyAndPortableRejected": true,
+      "lockedExecutableRejected": true,
+      "extraFilePreserved": true,
+      "shortcutsTested": true,
+      "startupUnchanged": true,
+      "externalSunshineServiceUnchanged": true,
+      "spacesAndChinese": true,
+      "mainProgramLaunched": false,
+      "isolatedTestCopyLaunched": true,
+      "installedFiles": {
+        "checkedNativeBinaries": 143,
+        "bundledWebView2Binaries": 0,
+        "webview2Delivery": "system-evergreen",
+        "nestedQtPluginsChecked": true,
+        "pinnedComponentHashesMatch": true,
+        "resourceFilesCompared": 1631,
+        "nsisBundleMarkerAccepted": false,
+        "leanPackage": true,
+        "sourceArchiveVerified": true,
+        "missingDependencies": 0,
+        "systemBaseline": "Current local Windows; clean Windows acceptance deferred"
+      }
+    },
+    "installerFixtures": {
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-installer-maintenance.ps1",
+      "passed": 30,
+      "scope": "隔离的文件、临时注册表键与模拟计划任务。覆盖合成的旧版升级、损坏文件拒绝、替换后失败回滚、降级保护、资料导入与默认保留、显式清除、恢复记录、目录联接、重定向快捷方式和精确登录任务归属。"
+    },
+    "installerWizard": {
+      "scope": "在本机独立 Windows 桌面操作最终安装包的简体中文向导。验证默认快捷方式、可选导入、安装完成和卸载确认。",
+      "welcomeScreenshot": "docs/releases/0.1.28-setup.png",
+      "language": "SimpChinese",
+      "customInstallFolder": true,
+      "desktopAndMenuTargetsVerified": true,
+      "runAfterInstallUnchecked": true,
+      "import": "仅在本机无既有安装版资料的条件下，用无账号的合成 Data 和根 config 验证。安装目录与来源路径含中文、空格，来源另含方括号和 &。逐文件对比成功，原目录未改变。",
+      "erase": "第一次取消二次确认，文件保留。第二次仅在合成目录内容全部符合预期后确认，卸载完成且测试资料消失。无可确认归属的偏好文件时，清除选项禁用。",
+      "testRegistrationAndShortcutsRemoved": true,
+      "syntheticDataRemoved": true
+    },
+    "nativeSmoke": {
+      "description": "分发 EXE 未修改。启动测试只使用独立副本，改为 asInvoker 和独立实例标识。禁用配置脚本与已有环境复用，使用空白测试偏好。通过原生命令、设置页与 WebView2 实际进程核实模式、版本、资源和资料目录。",
+      "installed": {
+        "releaseBoot": true,
+        "portable": false,
+        "completeEngineResources": true,
+        "dataRootRelative": false,
+        "dataIsolated": true,
+        "directoryContainsSpacesAndChinese": true,
+        "deviceCount": 0,
+        "existingMoonlightHosts": 0,
+        "systemRuntimeActuallyUsed": true,
+        "systemRuntimeVersion": "159.0.4402.78",
+        "inheritedRuntimeOverrideIgnored": true,
+        "browserDataFollowsApplication": true,
+        "noConnectionAttempted": true,
+        "version": "0.1.28",
+        "settingsProfileVerified": true,
+        "isolatedInstance": true,
+        "testCopy": true,
+        "asInvoker": true,
+        "configurationHelpersDisabled": true,
+        "actualUserDataLoaded": false,
+        "originalExeUnchanged": true
+      },
+      "portable": {
+        "releaseBoot": true,
+        "portable": true,
+        "completeEngineResources": true,
+        "dataRootRelative": true,
+        "dataIsolated": true,
+        "directoryContainsSpacesAndChinese": true,
+        "deviceCount": 0,
+        "existingMoonlightHosts": 0,
+        "systemRuntimeActuallyUsed": true,
+        "systemRuntimeVersion": "159.0.4402.78",
+        "inheritedRuntimeOverrideIgnored": true,
+        "browserDataFollowsApplication": true,
+        "noConnectionAttempted": true,
+        "version": "0.1.28",
+        "settingsProfileVerified": true,
+        "isolatedInstance": true,
+        "testCopy": true,
+        "asInvoker": true,
+        "configurationHelpersDisabled": true,
+        "actualUserDataLoaded": false,
+        "originalExeUnchanged": true
+      }
+    }
+  },
+  "localUpgrade": {
+    "target": "release/LLRemote-Portable-x64-0.1.28/LLRemote.exe",
+    "from": "release/LLRemote-Portable-x64-0.1.27-v2",
+    "programFiles": 1634,
+    "profileFilesIncludingConfig": 485,
+    "profileAndConfigHashesMatch": true,
+    "stagedAttachmentsVerified": 6,
+    "stagingCleaned": true,
+    "sourceDirectoryRetainedAtUpgrade": true
+  },
+  "files": {
+    "LLRemote-Portable-x64-0.1.28.zip": {
+      "bytes": 123110607,
+      "sha256": "363396776d6d91c0f42e33578dbb06df7ac4574117683b216777d1eeca5fc563"
+    },
+    "LLRemote-Setup-x64-0.1.28.exe": {
+      "bytes": 84796734,
+      "sha256": "80ee54ab850f7812140faef2cb9b18222f15e0628737272e821a295ae8e1f65b"
+    },
+    "LLRemote-Sources-0.1.28.zip": {
+      "bytes": 53974480,
+      "sha256": "a4e748b04c4865a84c448da34088a554eed9ebc61d2a74bc12299d88ae141925"
+    }
+  },
+  "executableSha256": {
+    "LLRemote.exe": "5c645e4733ed480d209d0cb35d639ca4c40c88e382318b75fa3f886ed185cd0f",
+    "engines/Moonlight/Moonlight.exe": "f94aa8ec47c0865ef231c3967d570ca935baee3694e01bb629a3858458ea772b",
+    "engines/Sunshine/sunshine.exe": "fc9eed2932b8a2824eeb082ff7e26546da73767967e6c0dc7b5759e8a45859dc"
+  },
+  "limits": "未执行管理员权限主程序、真实凭据解密和配对重连、实体或虚拟屏切换、真实登录任务删除、双机串流、Windows 10、4060 Ti 及多屏验收。系统已安装 WebView2，未实测缺少运行时时的下载和安装。未做代码签名。跨版本升级使用模拟旧版，真实安装包验证的是 0.1.28 同版本覆盖更新。",
+  "tag": "v0.1.28",
+  "releasePreparation": {
+    "dateLocal": "2027-01-02",
+    "timeZone": "Asia/Shanghai",
+    "trialRecords": "docs/validation/0.1.27-history.json",
+    "changes": "正式附件更新内置 CHANGELOG.md。与本机 0.1.28 候选 ZIP 对比，1,634 个程序包文件中只有更新日志发生变化。主程序及内核哈希与先前验证一致，对应源码 ZIP 内各文件内容一致。",
+    "candidateFiles": {
+      "LLRemote-Portable-x64-0.1.28.zip": {
+        "bytes": 123110359,
+        "sha256": "bbd11ecd24512b1721dc51170aa61db3ebba1ca58695fde34af247dca157c59f"
+      },
+      "LLRemote-Setup-x64-0.1.28.exe": {
+        "bytes": 84808245,
+        "sha256": "f309d653363ce475d37b394f7dc68d887f99a9b9f17105aea2c3999d4bf5bd33"
+      },
+      "LLRemote-Sources-0.1.28.zip": {
+        "bytes": 53974480,
+        "sha256": "956e7b3a18643de8085a7eeadeba8242ebce587f638cdb349b91a453ae0c44c0"
+      }
+    },
+    "command": "python scripts/build-delivery.py",
+    "frontendAndRustTestsRerun": true,
+    "uiPreviewRerun": true,
+    "installerMaintenanceFixturesRerun": true,
+    "installerChecks": "第一次仅在全新目录验证安装文件，不启动应用或写快捷方式。便携版退出后，使用最终 EXE 再次验证开始菜单和桌面快捷方式、同版本覆盖、保留额外文件、卸载、模拟资料导入、双重确认清除及隔离测试副本启动。用户实际资料未参与导入或清除测试。",
+    "cleanup": [
+      {
+        "Folder": "package-current",
+        "Files": 1647,
+        "Bytes": 590767093,
+        "Deleted": true
+      },
+      {
+        "Folder": "previous-local-0.1.28",
+        "Files": 6,
+        "Bytes": 261893373,
+        "Deleted": true
+      }
+    ]
+  }
+}

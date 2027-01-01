@@ -2,11 +2,18 @@
 $ErrorActionPreference = 'Stop'
 $taskWorkspace = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskVersion = (Get-Content -LiteralPath (Join-Path $taskWorkspace 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
-$taskReleaseRoot = if ($OutputRoot) { [System.IO.Path]::GetFullPath((Join-Path $taskWorkspace $OutputRoot)) } else { Join-Path $taskWorkspace 'release' }
-if (-not $taskReleaseRoot.StartsWith($taskWorkspace + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Package output must stay within the workspace.' }
 $taskWorkRoot = Join-Path $taskWorkspace '.work'
-if ($taskReleaseRoot -ne (Join-Path $taskWorkspace 'release') -and $taskReleaseRoot -ne (Join-Path $taskWorkRoot 'package-current')) { throw 'Use release for final output or .work/package-current for temporary packaging. Retired task directories must not receive new output.' }
-if ((Test-Path -LiteralPath $taskReleaseRoot) -and ((Get-Item -LiteralPath $taskReleaseRoot).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Package output must be a real directory.' }
+$taskReleaseRoot = Join-Path $taskWorkRoot 'package-current'
+if ($OutputRoot -and [System.IO.Path]::GetFullPath((Join-Path $taskWorkspace $OutputRoot)) -ne $taskReleaseRoot) { throw 'Build clean packages in .work/package-current and use sync-local-release.ps1 after verification.' }
+foreach ($taskPath in @($taskWorkRoot,$taskReleaseRoot)) {
+    if ((Test-Path -LiteralPath $taskPath) -and ((Get-Item -LiteralPath $taskPath -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Package output must be a real directory.' }
+}
+if ($taskVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid package version.' }
+foreach ($taskInput in @('engines','component-tools','notices','runtimes\VC\x64')) {
+    $taskInputPath = Join-Path $taskWorkspace $taskInput
+    if (((Get-Item -LiteralPath $taskInputPath -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
+        @(Get-ChildItem -LiteralPath $taskInputPath -Recurse -Force -Attributes ReparsePoint).Count) { throw "Package input contains links: $taskInput" }
+}
 $taskDeliveryVersion = $taskVersion + $(if ($TrialSuffix) { '-' + $TrialSuffix })
 $taskStage = Join-Path $taskReleaseRoot ('LLRemote-Portable-x64-' + $taskDeliveryVersion)
 $taskSourceArchiveName = 'LLRemote-Sources-' + $taskDeliveryVersion + '.zip'
@@ -37,16 +44,8 @@ if ($taskManifest.moonlight.extensionProtocol -ne 1) { throw 'The portable packa
 if ($taskManifest.sunshine.runtimeManifest -ne 'utf8') { throw 'Prepare the Sunshine UTF-8 process manifest before packaging.' }
 $taskReleaseConfig = Get-Content -LiteralPath (Join-Path $taskWorkspace 'src-tauri\tauri.release.conf.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($taskReleaseConfig.bundle.windows.webviewInstallMode.type -ne 'downloadBootstrapper') { throw 'The package must use the shared system WebView2 runtime.' }
-if (Test-Path -LiteralPath $taskStage) {
-    $taskResolvedStage = (Get-Item -LiteralPath $taskStage).FullName
-    if ($taskResolvedStage -ne [System.IO.Path]::GetFullPath($taskStage) -or -not $taskResolvedStage.StartsWith($taskReleaseRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) -or ((Get-Item -LiteralPath $taskStage).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe package staging directory.' }
-    $taskExistingData = Join-Path $taskStage 'Data'
-    if ((Test-Path -LiteralPath $taskExistingData) -and @(Get-ChildItem -LiteralPath $taskExistingData -File -Recurse -Force).Count -gt 0) { throw 'Clean packaging must not include existing user Data. Choose a new output version or preserve the directory before packaging.' }
-    foreach ($taskProcess in Get-CimInstance Win32_Process -Filter "Name='LLRemote.exe' OR Name='LLRemote.EngineHost.exe' OR Name='sunshine.exe' OR Name='Moonlight.exe'") {
-        if ($taskProcess.ExecutablePath -and $taskProcess.ExecutablePath.StartsWith($taskResolvedStage + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Exit the application in this package directory before updating its files.' }
-    }
-}
-New-Item -ItemType Directory -Path $taskStage -Force | Out-Null
+if (Test-Path -LiteralPath $taskStage) { throw 'The staging directory already exists. Verify or clean the previous delivery before rebuilding.' }
+New-Item -ItemType Directory -Path $taskStage | Out-Null
 Copy-Item -LiteralPath (Join-Path $taskWorkspace 'src-tauri\target\release\LLRemote.exe') -Destination (Join-Path $taskStage 'LLRemote.exe') -Force
 Copy-Item -LiteralPath (Join-Path $taskWorkspace 'LLRemote.EngineHost.exe') -Destination $taskStage -Force
 foreach ($taskDirectory in @('engines','component-tools')) {
@@ -56,23 +55,12 @@ foreach ($taskDirectory in @('engines','component-tools')) {
         $taskSourceRoot = Join-Path $taskWorkspace 'engines'
         foreach ($taskSourceFile in Get-ChildItem -LiteralPath $taskSourceRoot -File -Recurse -Force) {
             $taskRelative = $taskSourceFile.FullName.Substring($taskSourceRoot.Length + 1)
-            if ($taskRelative -match '(^|\\)(config|Data|logs|cache)\\' -or $taskSourceFile.Extension -in @('.pem','.key','.p12','.pfx','.log','.ini') -or $taskSourceFile.Name -in @('config','sunshine_state.json','preferences.json','devices.json')) { continue }
+            if ($taskRelative -match '(^|\\)(config|Data|credentials|logs|cache|WebView2)\\' -or $taskSourceFile.Extension -in @('.pem','.key','.p12','.pfx','.log','.ini','.bak','.dmp','.dpapi') -or $taskSourceFile.Name -in @('config','sunshine_state.json','preferences.json','devices.json','sunshine.conf')) { continue }
             $taskDestination = Join-Path $taskTarget $taskRelative
             New-Item -ItemType Directory -Path ([System.IO.Path]::GetDirectoryName($taskDestination)) -Force | Out-Null
             Copy-Item -LiteralPath $taskSourceFile.FullName -Destination $taskDestination -Force
         }
     } else { Copy-Item -Path (Join-Path (Join-Path $taskWorkspace $taskDirectory) '*') -Destination $taskTarget -Recurse -Force }
-}
-# Updating a directory preserves its Data path and existing encrypted credentials.
-# Repository inputs and Data/WebView2 are outside these exact retired paths.
-foreach ($taskLegacyRelativePath in @('docs','notices','runtimes\WebView2','WebView2')) {
-    $taskLegacyPath = [System.IO.Path]::GetFullPath((Join-Path $taskStage $taskLegacyRelativePath))
-    if (Test-Path -LiteralPath $taskLegacyPath) {
-        if (-not $taskLegacyPath.StartsWith([System.IO.Path]::GetFullPath($taskStage) + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Legacy runtime path is outside the package.' }
-        if ((Get-Item -LiteralPath $taskLegacyPath -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Legacy runtime must be a real directory.' }
-        if (@(Get-ChildItem -LiteralPath $taskLegacyPath -Recurse -Force | Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint }).Count) { throw 'Retired resources must not contain links.' }
-        Remove-Item -LiteralPath $taskLegacyPath -Recurse -Force
-    }
 }
 Copy-Item -Path (Join-Path $taskWorkspace 'runtimes\VC\x64\*.dll') -Destination $taskStage -Force
 New-Item -ItemType Directory -Path (Join-Path $taskStage 'Data') -Force | Out-Null
@@ -128,7 +116,7 @@ try {
         }
         $taskEntry = $taskArchive.CreateEntry('README.md')
         $taskWriter = [System.IO.StreamWriter]::new($taskEntry.Open(), $taskUtf8)
-        try { $taskWriter.Write($taskReadme) } finally { $taskWriter.Dispose() }
+        try { $taskWriter.Write("LLRemote $taskDeliveryVersion - Corresponding sources`n`nMoonlight and Sunshine archives: sources/manifest.json`nLicenses and notices: licenses/THIRD-PARTY-NOTICES.md`nhttps://github.com/chuanK6/LL-Remote`n") } finally { $taskWriter.Dispose() }
     } finally { $taskArchive.Dispose() }
 } finally { $taskArchiveStream.Dispose() }
 $taskSourceHash = (Get-FileHash -LiteralPath $taskSourceArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()

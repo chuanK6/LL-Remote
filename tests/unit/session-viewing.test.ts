@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { bridge } from '../../src/bridge'
+import { defaultShortcuts } from '../../src/shortcuts'
 import { defaultStream, emptySession, type SessionSnapshot } from '../../src/types'
 import SessionPanel from '../../src/pages/SessionPanel.vue'
 import SessionAnnotationToolbar from '../../src/pages/SessionAnnotationToolbar.vue'
@@ -9,6 +10,7 @@ import SessionAnnotationToolbar from '../../src/pages/SessionAnnotationToolbar.v
 vi.mock('../../src/bridge', () => ({
   native: true,
   bridge: {
+    sessionControlsState: vi.fn().mockResolvedValue({ shortcuts: {}, performanceEnabled: false, panel: null }),
     session: vi.fn(), updateSession: vi.fn(), setAnnotationToolbar: vi.fn(), disconnect: vi.fn(),
     listenSession: vi.fn().mockResolvedValue(() => {}),
   },
@@ -339,10 +341,29 @@ describe('悬浮球设置菜单', () => {
     expect(panel!.text()).toContain('被控端已关闭文件传输')
     expect(bridge.updateSession).not.toHaveBeenCalled()
   })
-  it('按顺序显示九项，更多展示当前会话的真实设置，最后一项退出当前会话', async () => {
+  it.each([
+    ['resolution', 'quality-resolution'],
+    ['frameRate', 'quality-fps'],
+    ['bitrate', 'quality-bitrate'],
+    ['windowAspect', 'sessionWindowAspect'],
+  ] as const)('快捷键首次唤起悬浮球时直接定位 %s', async (action, control) => {
+    vi.mocked(bridge.session).mockResolvedValue({
+      ...emptySession(), id: 'active-session', stage: 'streaming', preferences: defaultStream(),
+    })
+    vi.mocked(bridge.sessionControlsState).mockResolvedValueOnce({
+      shortcuts: defaultShortcuts(), performanceEnabled: false, panel: action,
+    })
+    panel = mount(SessionPanel, { attachTo: document.body })
+    await flushPromises()
+    expect(bridge.sessionControlsState).toHaveBeenCalledExactlyOnceWith('active-session')
+    expect(document.activeElement?.id).toBe(control)
+    expect(bridge.updateSession).not.toHaveBeenCalled()
+  })
+
+  it('按顺序显示十项，更多展示当前会话的真实设置，最后一项退出当前会话', async () => {
     const session = await openPanel()
     const labels = panel!.get('.menu-list').findAll('.menu-row').map(button => button.text())
-    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '文件传输', '安全', '更多', '退出远控'])
+    expect(labels).toEqual(['分辨率、帧率、码率', '调整窗口', '声音', '外设', '工具', '文件传输', '安全', '更多', '全屏', '退出远控'])
     await openPage('more')
     expect(panel!.get('.session-details').text()).toContain('1920 × 1080 · 60 FPS')
     expect(panel!.get('.session-details').text()).toContain('15 Mbps')
@@ -385,9 +406,31 @@ describe('悬浮球设置菜单', () => {
     expect(bridge.updateSession).not.toHaveBeenCalled()
   })
 
+  it('全屏从主菜单一键切换，失败不收起，退出时恢复无边框', async () => {
+    const session = await openPanel({ preferences: { ...defaultStream(), windowMode: 'borderless' } })
+    vi.mocked(bridge.updateSession).mockRejectedValueOnce(new Error())
+    await panel!.get('.fullscreen-row').trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenCalledWith('active-session', { kind: 'window', mode: 'fullscreen' })
+    expect(panel!.get('.fullscreen-row').text()).toBe('全屏')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({
+      ...session, restoreWindowMode: 'borderless', preferences: { ...defaultStream(), windowMode: 'fullscreen' },
+    })
+    await panel!.get('.fullscreen-row').trigger('click')
+    await flushPromises()
+    await panel!.get('.session-ball').trigger('click')
+    await flushPromises()
+    expect(panel!.get('.fullscreen-row').text()).toBe('退出全屏')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce(session)
+    await panel!.get('.fullscreen-row').trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', { kind: 'window', mode: 'borderless' })
+  })
+
   it('窗口比例独立应用，切到无边框后暂时禁用比例预设', async () => {
     const session = await openPanel()
     await openPage('window')
+    expect(panel!.get('[aria-label="窗口模式"]').text()).not.toContain('全屏')
     const preferences = { ...defaultStream(), windowAspect: '4:3' } as const
     vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences })
     await panel!.get('#sessionWindowAspect').setValue('4:3')
@@ -410,9 +453,19 @@ describe('悬浮球设置菜单', () => {
       kind: 'audio', volume: 40, muted: false, device: '', hostAudio: false,
     })
     vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...defaultStream(), volume: 40, muted: true } })
-    await panel!.get('[role="switch"][aria-label="静音"]').trigger('click')
+    await panel!.get('[role="switch"][aria-label="本机静音"]').trigger('click')
     await flushPromises()
-    expect(panel!.get('[role="switch"][aria-label="静音"]').attributes('aria-checked')).toBe('true')
+    expect(panel!.get('[role="switch"][aria-label="本机静音"]').attributes('aria-checked')).toBe('true')
+    const host = panel!.get('[role="switch"][aria-label="被控端静音运行"]')
+    expect(host.attributes('aria-checked')).toBe('true')
+    vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...defaultStream(), volume: 40, muted: true, hostAudio: true } })
+    await host.trigger('click')
+    await flushPromises()
+    expect(bridge.updateSession).toHaveBeenLastCalledWith('active-session', {
+      kind: 'audio', volume: 40, muted: true, device: '', hostAudio: true,
+    })
+    expect(host.attributes('aria-checked')).toBe('false')
+    expect(panel!.get('[role="switch"][aria-label="本机静音"]').attributes('aria-checked')).toBe('true')
     await backToMenu()
     await openPage('peripherals')
     vi.mocked(bridge.updateSession).mockResolvedValueOnce({ ...session, preferences: { ...defaultStream(), mouseMode: 'game' } })

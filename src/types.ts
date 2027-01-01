@@ -5,6 +5,7 @@ export interface AppError { code: string; message: string; retryable: boolean; r
 export type MouseMode = 'game' | 'office'
 export type WindowMode = 'fullscreen' | 'windowed' | 'borderless'
 export type WindowAspect = 'stream' | '16:9' | '16:10' | '4:3' | '21:9'
+export interface AudioOutputs { devices: string[]; defaultDevice: string | null }
 export interface StreamPreferences {
   width: number; height: number; fps: number; bitrateKbps: number
   codec: 'auto' | 'h264' | 'hevc' | 'av1'; windowMode: WindowMode; windowAspect: WindowAspect; mouseMode: MouseMode
@@ -69,6 +70,7 @@ export interface Metrics {
   decodeMs: number | null; renderMs: number | null; droppedPercent: number | null; updatedAt: string | null
 }
 export interface SessionSnapshot {
+  restoreWindowMode?: Exclude<WindowMode, 'fullscreen'> | null
   id: string | null; deviceId: string | null; deviceName: string | null; stage: string; attempt: number
   app: string | null; pin: string | null; error: AppError | null; preferences: StreamPreferences | null
   startedAt: string | null; metrics: Metrics; extensionAvailable: boolean; localAcceptancePaused: boolean

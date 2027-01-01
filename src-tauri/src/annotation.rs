@@ -382,8 +382,8 @@ impl Runtime {
         self.update_annotation_host(false).await;
     }
 
-    pub async fn update_privacy_lease(&self, active_stream: bool) {
-        let Ok(mut service) = self.annotation_host.try_lock() else { return };
+    pub async fn renew_control_lease(&self, active_stream: bool) -> bool {
+        let Ok(mut service) = self.annotation_host.try_lock() else { return false };
         if let Some(pid) = service.child.as_ref().and_then(Child::id) {
             let response = self.moonlight.ipc(
                 &service.pipe, &service.token, "privacyLease",
@@ -399,11 +399,15 @@ impl Runtime {
             ).await;
             if let Ok(response) = response {
                 service.update_display(&response);
+                // Only a single authenticated controller may opt out of LL's
+                // extra endpoint mute. Legacy peers keep the previous default.
+                return active_stream && response["hostAudio"] == true;
             } else {
                 service.display_preflight = false;
                 service.display_request = None;
             }
         }
+        false
     }
 
     pub(super) async fn display_preflight_state(&self) -> (bool, bool) {

@@ -1,7 +1,7 @@
 use crate::{
     engines::{command, EnginePaths},
     error::{AppError, ErrorCode, Result},
-    model::{Metrics, PublishedApp, StreamPreferences},
+    model::{valid_audio_device, AudioOutputs, Metrics, PublishedApp, StreamPreferences},
     shortcuts::{ShortcutAction, Shortcuts},
 };
 use serde_json::{json, Value};
@@ -95,6 +95,14 @@ pub enum AppList {
     NeedsPairing,
 }
 
+fn parse_audio_outputs(bytes: &[u8]) -> Result<Vec<String>> {
+    let mut devices: Vec<String> = serde_json::from_slice(bytes)
+        .map_err(|_| AppError::new(ErrorCode::StreamFailed, "无法读取 Moonlight 音频设备列表。"))?;
+    let mut seen = std::collections::HashSet::new();
+    devices.retain(|name| !name.trim().is_empty() && valid_audio_device(name) && seen.insert(name.clone()));
+    Ok(devices)
+}
+
 fn decode_cli_output(bytes: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Cow::Borrowed(text);
@@ -161,6 +169,21 @@ impl MoonlightAdapter {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         tokio::select! { _ = cancel.cancelled() => Err(AppError::new(ErrorCode::Canceled, "连接已取消。")), value = tokio::time::timeout(limit, process.output()) => value.map_err(|_| AppError::new(ErrorCode::Timeout, "Moonlight 响应超时。"))?.map_err(|_| AppError::new(ErrorCode::StreamFailed, "Moonlight 无法启动，请检查随包依赖。")) }
+    }
+    pub async fn audio_outputs(&self) -> Result<AudioOutputs> {
+        let executable = self.paths.executable(&self.paths.manifest.moonlight)?;
+        let mut process = command(&executable, executable.parent().unwrap());
+        process.arg("--ll-audio-outputs").kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(5), process.output())
+            .await
+            .map_err(|_| AppError::new(ErrorCode::Timeout, "读取本机输出设备超时，请刷新重试。"))??;
+        if !output.status.success() {
+            return Err(AppError::new(ErrorCode::StreamFailed, "Moonlight 无法读取本机输出设备。"));
+        }
+        let devices = parse_audio_outputs(&output.stdout)?;
+        let default_device = tokio::task::spawn_blocking(crate::platform::default_audio_output)
+            .await.unwrap_or_default();
+        Ok(AudioOutputs { default_device, devices })
     }
     pub async fn list_apps(
         &self,
@@ -344,15 +367,10 @@ impl MoonlightAdapter {
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stdout).lines();
                 while let Ok(Some(line)) = reader.next_line().await {
-                    match line.as_str() {
-                        "LLREMOTE_STREAM_READY" => ready.store(true, Ordering::SeqCst),
-                        "LLREMOTE_SHORTCUT_DISCONNECT" => {
-                            let _ = shortcut_sender.try_send(ShortcutAction::Disconnect);
-                        }
-                        "LLREMOTE_SHORTCUT_DISPLAY" => {
-                            let _ = shortcut_sender.try_send(ShortcutAction::Display);
-                        }
-                        _ => {}
+                    if line == "LLREMOTE_STREAM_READY" {
+                        ready.store(true, Ordering::SeqCst);
+                    } else if let Some(action) = ShortcutAction::from_stream_line(&line) {
+                        let _ = shortcut_sender.try_send(action);
                     }
                     // Never forward native stdout or request data to the app log.
                 }
@@ -496,6 +514,15 @@ mod tests {
         assert!(!args.iter().any(|arg|arg=="--vsync"));
     }
     use crate::model::SessionPatch;
+
+    #[test]
+    fn audio_outputs_use_exact_playback_names_and_filter_unusable_entries() {
+        let names = json!(["耳机 🎧", "扬声器 (USB)", "耳机 🎧", " ", "nul\0name", "a".repeat(257)]);
+        let outputs = parse_audio_outputs(&serde_json::to_vec(&names).unwrap()).unwrap();
+        assert_eq!(outputs, ["耳机 🎧", "扬声器 (USB)"]);
+        assert!(parse_audio_outputs(b"[]").unwrap().is_empty());
+        assert!(parse_audio_outputs(b"invalid data").is_err());
+    }
 
     #[test]
     fn annotation_endpoint_keeps_ll_route_and_http_port() {

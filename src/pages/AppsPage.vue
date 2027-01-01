@@ -3,12 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
 import { localVpnAddressState } from '../local-share'
-import { validateStream } from '../domain'
+import { maskAccount, validateStream } from '../domain'
 import { useAppStore } from '../stores/app'
 import PageHeading from '../components/PageHeading.vue'
 import SettingRow from '../components/SettingRow.vue'
 import SelectValue from '../components/SelectValue'
 import StreamQuality from '../components/StreamQuality.vue'
+import MoonlightAudioOutput from '../components/MoonlightAudioOutput.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { ExternalLink, RefreshCw } from 'lucide-vue-next'
 import SaveStatus from '../components/SaveStatus.vue'
@@ -181,13 +182,12 @@ onBeforeUnmount(() => { pin.value = '' })
             <option value="stereo">立体声</option><option value="5.1">5.1 环绕声</option><option value="7.1">7.1 环绕声</option>
           </select>
         </SettingRow>
-        <SettingRow label="主机同时播放声音">
-          <ToggleSwitch :model-value="stream.hostAudio" @update:model-value="stream.hostAudio = $event; saveStream()" label="主机同时播放声音" />
+        <SettingRow label="被控端静音运行" detail="开启后只在控制端播放声音。">
+          <ToggleSwitch :model-value="!stream.hostAudio" :disabled="app.loading"
+            @update:model-value="stream.hostAudio = !$event; saveStream()" label="被控端静音运行" />
         </SettingRow>
-        <SettingRow label="本机输出设备" detail="留空使用系统默认设备，或输入 Moonlight 识别的名称。">
-          <input v-model.lazy="stream.audioDevice" @change="saveStream" @keydown.enter.prevent="($event.currentTarget as HTMLInputElement).blur()"
-            class="text-input" aria-label="音频输出设备" placeholder="系统默认设备" />
-        </SettingRow>
+        <MoonlightAudioOutput :model-value="stream.audioDevice" :disabled="app.loading"
+          @update:model-value="stream.audioDevice = $event; saveStream()" />
       </section>
     </div>
   </template>
@@ -196,7 +196,7 @@ onBeforeUnmount(() => { pin.value = '' })
     <section class="page-section">
       <h2>管理账号与服务</h2>
       <SettingRow label="管理账号">
-        <span class="value-text">{{ app.snapshot.preferences.sunshineUsername || (app.snapshot.sunshine.accountInitialized ? '已有账号，待验证' : '尚未设置') }}</span>
+        <span class="value-text">{{ maskAccount(app.snapshot.preferences.sunshineUsername) || (app.snapshot.sunshine.accountInitialized ? '已有账号，待验证' : '尚未设置') }}</span>
         <button class="tiny-button" @click="router.push('/setup')">设置 / 验证账号</button>
       </SettingRow>
       <SettingRow label="服务状态">

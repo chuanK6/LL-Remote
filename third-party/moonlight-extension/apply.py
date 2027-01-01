@@ -18,7 +18,7 @@ def replace(file, old, new):
 
 addon = source / 'app' / 'llremote'
 addon.mkdir(parents=True, exist_ok=True)
-for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp', 'llprivacyscreen.h', 'llprivacyscreen.cpp', 'llsharing.h', 'llsharing.cpp', 'lltransfer.h']:
+for name in ['llremotebridge.h', 'llremotebridge.cpp', 'llremoteshortcuts.h', 'llremoteinputgate.h', 'llremoteinput.h', 'llannotation.h', 'llannotation.cpp', 'llannotationhost.h', 'llannotationhost.cpp', 'llannotationmodel.h', 'llannotationmodel.cpp', 'llprivacyscreen.h', 'llprivacyscreen.cpp', 'llsharing.h', 'llsharing.cpp', 'lltransfer.h']:
     shutil.copyfile(extension / name, addon / name)
 replace('app/app.pro', 'SOURCES += \\\n    backend/nvaddress.cpp', 'SOURCES += llremote/llremotebridge.cpp\nHEADERS += llremote/llremotebridge.h\n\nSOURCES += \\\n    backend/nvaddress.cpp')
 replace('app/app.pro', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest', 'QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$$shell_quote($$system_path($$PWD/Moonlight.exe.manifest))')
@@ -32,6 +32,9 @@ replace('app/main.cpp', '    SDL_SetMainReady();', '''    bool llSettings = fals
         }
     }
     SDL_SetMainReady();''')
+replace('app/main.cpp', '    SDL_SetMainReady();', '''    SDL_SetMainReady();
+    if (argc == 2 && strcmp(argv[1], "--ll-audio-outputs") == 0)
+        return LLRemoteBridge::listAudioOutputs();''')
 replace('app/main.cpp', '    if (QFile(QDir::currentPath() + "/portable.dat").exists()) {', '''    const QString llDataPath = QString::fromUtf8(qgetenv("LLREMOTE_MOONLIGHT_DATA_DIR"));
     if (!llDataPath.isEmpty()) {
         QDir().mkpath(llDataPath);
@@ -298,12 +301,18 @@ replace('app/streaming/input/input.h', '    void setCaptureActive(bool active);'
     }''')
 replace('app/streaming/input/input.h', '#include "SDL_compat.h"', '#include "SDL_compat.h"\n\nclass QJsonObject;')
 replace('app/streaming/input/input.h', '    bool isCaptureActive();', '    bool isCaptureActive();\n    void llRemoteSetShortcuts(const QJsonObject& shortcuts);')
-replace('app/streaming/input/input.h', '    void performSpecialKeyCombo(KeyCombo combo);', '''    bool llRemoteHandleShortcut(const SDL_KeyboardEvent* event);
-    struct LlRemoteShortcut {
+input_header = 'app/streaming/input/input.h'
+replace(input_header, 'class QJsonObject;', 'class QJsonObject;\n#include "../../llremote/llremoteshortcuts.h"')
+# Upgrade an already patched checkout as well as a clean v6.2.0 checkout.
+old_bindings = '''    struct LlRemoteShortcut {
         SDL_Keycode key;
         Uint16 modifiers;
     } m_LlRemoteShortcuts[3]{};
-    SDL_Scancode m_LlRemoteShortcutRelease = SDL_SCANCODE_UNKNOWN;
+    SDL_Scancode m_LlRemoteShortcutRelease = SDL_SCANCODE_UNKNOWN;'''
+if old_bindings in (source / input_header).read_text(encoding='utf-8'):
+    replace(input_header, old_bindings, '    LLRemoteShortcuts m_LlRemoteShortcuts;')
+replace(input_header, '    void performSpecialKeyCombo(KeyCombo combo);', '''    bool llRemoteHandleShortcut(const SDL_KeyboardEvent* event);
+    LLRemoteShortcuts m_LlRemoteShortcuts;
     void performSpecialKeyCombo(KeyCombo combo);''')
 replace('app/streaming/input/input.cpp', '#include <QGuiApplication>', '#include <QGuiApplication>\n#include <QJsonDocument>\n#include <QJsonObject>')
 replace('app/streaming/input/input.cpp', '    m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();', '''    m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
@@ -319,20 +328,21 @@ if not marker:
 # Older applications of the shortcut and viewing patches can repeat these includes.
 while rest.startswith(keyboard_headers):
     rest = rest.split('\n', 1)[1]
-updated_keyboard = before + marker + ''.join(keyboard_headers) + rest
-if updated_keyboard != keyboard_text:
-    keyboard.write_text(updated_keyboard, encoding='utf-8', newline='\n')
-replace('app/streaming/input/keyboard.cpp', 'void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)', '''void SdlInputHandler::llRemoteSetShortcuts(const QJsonObject& shortcuts)
+entry = 'void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)'
+before_handler, handler, after_handler = rest.partition(entry)
+if not handler:
+    raise SystemExit('Pinned source mismatch: keyboard event handler')
+before_handler = before_handler.split('void SdlInputHandler::llRemoteSetShortcuts(', 1)[0]
+# Normalize older patches that checked the same shortcut twice.
+after_handler = after_handler.replace('    if (llRemoteHandleShortcut(event)) return;\n', '')
+after_handler = after_handler.replace('    if (LLRemoteInput::watching.load()) return;\n', '')
+check = '    // Check for our special key combos'
+prefix, special, tail = after_handler.partition(check)
+if not special:
+    raise SystemExit('Pinned source mismatch: keyboard shortcut dispatch')
+shortcut_handler = r'''void SdlInputHandler::llRemoteSetShortcuts(const QJsonObject& shortcuts)
 {
-    const char* actions[] = {"mouse", "disconnect", "display"};
-    for (int i = 0; i < 3; ++i) {
-        const auto binding = shortcuts[actions[i]].toObject();
-        const auto key = binding["key"].toString().toLatin1();
-        m_LlRemoteShortcuts[i] = {SDL_GetKeyFromName(key.constData()), static_cast<Uint16>(
-            (binding["ctrl"].toBool() ? 1 : 0) |
-            (binding["alt"].toBool() ? 2 : 0) |
-            (binding["shift"].toBool() ? 4 : 0))};
-    }
+    m_LlRemoteShortcuts.set(shortcuts);
     m_SpecialKeyCombos[KeyComboUngrabInput].enabled = false;
     m_SpecialKeyCombos[KeyComboToggleMinimize].enabled = false;
     m_SpecialKeyCombos[KeyComboTogglePointerRegionLock].enabled = false;
@@ -340,38 +350,26 @@ replace('app/streaming/input/keyboard.cpp', 'void SdlInputHandler::handleKeyEven
 
 bool SdlInputHandler::llRemoteHandleShortcut(const SDL_KeyboardEvent* event)
 {
-    if (event->state == SDL_RELEASED && m_LlRemoteShortcutRelease != SDL_SCANCODE_UNKNOWN &&
-        event->keysym.scancode == m_LlRemoteShortcutRelease) {
-        m_LlRemoteShortcutRelease = SDL_SCANCODE_UNKNOWN;
-        return true;
+    QByteArray action;
+    if (!m_LlRemoteShortcuts.consume(*event, action)) return false;
+    if (action.isEmpty()) return true;
+    if (action == "mouse") {
+        if (!LLRemoteInput::watching.load()) performSpecialKeyCombo(KeyComboUngrabInput);
+    } else {
+        raiseAllKeys();
+        fprintf(stdout, "LLREMOTE_SHORTCUT %s\n", action.constData());
+        fflush(stdout);
     }
-    if (event->state != SDL_PRESSED || (event->keysym.mod & KMOD_GUI)) return false;
-    const auto mods = event->keysym.mod;
-    const Uint16 modifierMask = (mods & KMOD_CTRL ? 1 : 0) |
-                               (mods & KMOD_ALT ? 2 : 0) |
-                               (mods & KMOD_SHIFT ? 4 : 0);
-    for (int i = 0; i < 3; ++i) {
-        const auto& binding = m_LlRemoteShortcuts[i];
-        if (binding.key == SDLK_UNKNOWN || binding.modifiers != modifierMask ||
-            (event->keysym.sym != binding.key && event->keysym.scancode != SDL_GetScancodeFromKey(binding.key))) continue;
-
-        m_LlRemoteShortcutRelease = event->keysym.scancode;
-        if (i == 0) {
-            performSpecialKeyCombo(KeyComboUngrabInput);
-        } else {
-            raiseAllKeys();
-            fputs(i == 1 ? "LLREMOTE_SHORTCUT_DISCONNECT\\n" : "LLREMOTE_SHORTCUT_DISPLAY\\n", stdout);
-            fflush(stdout);
-        }
-        return true;
-    }
-    return false;
+    return true;
 }
 
-void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)''')
-replace('app/streaming/input/keyboard.cpp', '    // Check for our special key combos', '''    if (llRemoteHandleShortcut(event)) return;
-
-    // Check for our special key combos''')
+'''
+updated_keyboard = (before + marker + ''.join(keyboard_headers) + before_handler +
+                    shortcut_handler + handler + prefix.rstrip() +
+                    '\n\n    if (llRemoteHandleShortcut(event)) return;\n    if (LLRemoteInput::watching.load()) return;\n\n' +
+                    special + tail)
+if updated_keyboard != keyboard_text:
+    keyboard.write_text(updated_keyboard, encoding='utf-8', newline='\n')
 replace('app/streaming/video/ffmpeg.cpp', '#include "ffmpeg.h"', '#include "ffmpeg.h"\n#include "../../llremote/llremotebridge.h"')
 replace('app/streaming/video/ffmpeg.cpp', '#include "utils.h"', '#include "utils.h"\n#include "../../llremote/llannotation.h"')
 replace('app/streaming/video/ffmpeg.cpp', '    if (du->frameHostProcessingLatency != 0) {', '    if (du->frameHostProcessingLatency != 0) {\n        LLAnnotation::frameCaptured();')
@@ -385,15 +383,20 @@ for call in ['            LiSendMousePositionEvent((short)x, (short)y, dst.w, ds
 replace('app/streaming/video/ffmpeg.cpp', '            LLRemoteBridge::publishMetrics(lastTwoWndStats);', '            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());')
 replace('app/streaming/video/ffmpeg.cpp', '        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug)) {', '        if (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) || !qgetenv("LLREMOTE_PIPE_NAME").isEmpty()) {')
 replace('app/streaming/video/ffmpeg.cpp', '            stringifyVideoStats(lastTwoWndStats,', '            LLRemoteBridge::publishMetrics(lastTwoWndStats, m_BwTracker.GetAverageMbps());\n            stringifyVideoStats(lastTwoWndStats,')
-replace('app/streaming/audio/renderers/sdlaud.cpp', '#include "sdl.h"', '#include "sdl.h"\n#include <QByteArray>')
-replace('app/streaming/audio/renderers/sdlaud.cpp', '    m_AudioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);', '    const auto llDevice = qgetenv("LLREMOTE_AUDIO_DEVICE");\n    m_AudioDevice = SDL_OpenAudioDevice(llDevice.isEmpty() ? NULL : llDevice.constData(), 0, &want, &have, 0);')
+audio_renderer = 'app/streaming/audio/renderers/sdlaud.cpp'
+replace(audio_renderer, '#include "sdl.h"', '#include "sdl.h"\n#include <QByteArray>')
+replace(audio_renderer, '#include <QByteArray>', '#include <QByteArray>\n#include <QString>')
+old_audio_device = '    const auto llDevice = qgetenv("LLREMOTE_AUDIO_DEVICE");'
+audio_device = '    const auto llDevice = qEnvironmentVariable("LLREMOTE_AUDIO_DEVICE").toUtf8();'
+if old_audio_device in (source / audio_renderer).read_text(encoding='utf-8'):
+    replace(audio_renderer, old_audio_device, audio_device)
+replace(audio_renderer, '    m_AudioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);', audio_device + '\n    m_AudioDevice = SDL_OpenAudioDevice(llDevice.isEmpty() ? NULL : llDevice.constData(), 0, &want, &have, 0);')
 # Viewing mode blocks at both event dispatch and the final input sender. The
 # sender guard also covers SDL timer threads that don't use session dispatch.
 for leaf in ['input.cpp', 'mouse.cpp', 'gamepad.cpp', 'abstouch.cpp', 'reltouch.cpp']:
     replace(f'app/streaming/input/{leaf}', '#include "SDL_compat.h"', '#include "SDL_compat.h"\n#include "../../llremote/llremoteinput.h"')
 replace('app/streaming/input/input.h', '    void llRemoteSetShortcuts(const QJsonObject& shortcuts);', '    void llRemoteSetShortcuts(const QJsonObject& shortcuts);\n    void llRemoteSetViewing(bool enabled);')
 replace('app/streaming/input/input.cpp', 'void SdlInputHandler::setCaptureActive(bool active)\n{', 'void SdlInputHandler::setCaptureActive(bool active)\n{\n    if (LLRemoteInput::watching.load()) active = false;')
-replace('app/streaming/input/keyboard.cpp', '    if (llRemoteHandleShortcut(event)) return;', '    if (llRemoteHandleShortcut(event)) return;\n    if (LLRemoteInput::watching.load()) return;')
 for file, signatures in {
     'mouse.cpp': ['handleMouseButtonEvent(SDL_MouseButtonEvent* event)', 'handleMouseMotionEvent(SDL_MouseMotionEvent* event)', 'handleMouseWheelEvent(SDL_MouseWheelEvent* event)', 'notifyMouseLeave()'],
     'input.cpp': ['handleTouchFingerEvent(SDL_TouchFingerEvent* event)'],
@@ -416,7 +419,12 @@ project_path.write_text(project_text + project_marker + 'QT += widgets\nSOURCES 
 replace('app/main.cpp', '#include "llremote/llremotebridge.h"', '#include "llremote/llremotebridge.h"\n#include "llremote/llannotationhost.h"')
 replace('app/main.cpp', '    LLRemoteBridge::start();', '    LLRemoteBridge::start();\n    if (QCoreApplication::arguments().contains(QStringLiteral("--ll-annotation-host"))) return LLAnnotation::runHost();')
 replace('app/streaming/session.cpp', '#include <memory>', '#include <memory>\n#include "../llremote/llannotation.h"')
-replace('app/streaming/session.cpp', '    m_InputHandler->setWindow(m_Window);', '    m_InputHandler->setWindow(m_Window);\n    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);')
+replace('app/languages/qml_zh_CN.ts', '<translation>流式传输启动时将目标计算机的扬声器静音</translation>', '<translation>被控端静音运行</translation>')
+old_start = '    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height);'
+new_start = '    LLAnnotation::startSession(m_Computer, m_Window, m_StreamConfig.width, m_StreamConfig.height, m_Preferences->playAudioOnHost);'
+if old_start in (source / 'app/streaming/session.cpp').read_text(encoding='utf-8'):
+    replace('app/streaming/session.cpp', old_start, new_start)
+replace('app/streaming/session.cpp', '    m_InputHandler->setWindow(m_Window);', '    m_InputHandler->setWindow(m_Window);\n' + new_start)
 replace('app/streaming/session.cpp', '    QString rtspSessionUrl;\n\n    try {\n        NvHTTP http(m_Computer);', '    QString rtspSessionUrl;\n\n    LLAnnotation::prepareHostDisplay(m_Computer);\n    try {\n        NvHTTP http(m_Computer);')
 replace('app/main.cpp', '    return err;\n}', '''    const int launchFailure = LLRemoteBridge::launchFailure.load();
     return launchFailure ? launchFailure : err;

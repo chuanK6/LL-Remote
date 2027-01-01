@@ -24,7 +24,8 @@ foreach ($taskRelative in $TemporaryPaths) {
         foreach ($taskEntry in Get-ChildItem -LiteralPath $taskDirectory.FullName -Force) {
             if ($taskEntry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw "Delivery contains a link: $($taskEntry.FullName)" }
             if ($taskEntry.PSIsContainer) { $taskPending.Push($taskEntry); continue }
-            if ($taskEntry.FullName.Substring($taskAbsolute.Length + 1) -match '(^|\\)Data\\') { throw "Delivery contains Data files; preserve user data: $taskRelative" }
+            if ($taskEntry.FullName.Substring($taskAbsolute.Length + 1) -match '(^|\\)(Data|credentials)(\\|$)|(^|\\)config$' -or
+                $taskEntry.Extension -in @('.pem','.key','.pfx','.p12','.dpapi')) { throw "Delivery contains private files; preserve user data: $taskRelative" }
             $taskBytes += $taskEntry.Length
             $taskFiles++
         }
@@ -32,7 +33,7 @@ foreach ($taskRelative in $TemporaryPaths) {
     $taskTargets += [pscustomobject]@{ Path = $taskAbsolute; Files = $taskFiles; Bytes = $taskBytes }
 }
 # Preflight every target before deleting any of them. Never stop a process here.
-foreach ($taskProcess in Get-CimInstance Win32_Process -Filter "Name='LLRemote.exe' OR Name='LLRemote.EngineHost.exe' OR Name='sunshine.exe' OR Name='Moonlight.exe'") {
+foreach ($taskProcess in Get-CimInstance Win32_Process -Filter "Name='LLRemote.exe' OR Name='LLRemote.EngineHost.exe' OR Name='sunshine.exe' OR Name='Moonlight.exe' OR Name LIKE 'LLRemote-Setup-%' OR Name='uninstall.exe'") {
     foreach ($taskTarget in $taskTargets) {
         if ($taskProcess.ExecutablePath -and $taskProcess.ExecutablePath.StartsWith($taskTarget.Path + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw "Delivery directory is in use: $($taskTarget.Path)" }
     }

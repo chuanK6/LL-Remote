@@ -10,19 +10,13 @@ fn main() {
     }
     if let Ok(executable) = std::env::current_exe() {
         if let Some(root) = executable.parent() {
-            let portable = root.join("portable.flag").is_file()
-                || std::env::args().any(|arg| arg == "--portable");
-            let data = if cfg!(debug_assertions) {
-                std::env::var_os("LLREMOTE_TEST_DATA").map(std::path::PathBuf::from)
-            } else {
-                None
-            }
-            .or_else(|| portable.then(|| root.join("Data")))
-            .or_else(|| {
-                std::env::var_os("LOCALAPPDATA")
-                    .map(|path| std::path::PathBuf::from(path).join("LLRemote"))
-            });
+            let (portable, data) = ll_remote::profile_location(root);
             if let Some(data) = data {
+                // Keep native components' relative config file with the other
+                // user files, including when launched from a shortcut or task.
+                if !portable && !cfg!(debug_assertions) && std::fs::create_dir_all(&data).is_ok() {
+                    let _ = std::env::set_current_dir(&data);
+                }
                 std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("WebView2"));
             }
         }

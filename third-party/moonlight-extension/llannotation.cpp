@@ -266,7 +266,7 @@ QSslConfiguration compactHandshake(QSslConfiguration ssl) {
     if (curve.isValid()) ssl.setEllipticCurves({curve});
     return ssl;
 }
-void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QSslConfiguration ssl) {
+void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QSslConfiguration ssl, bool hostAudio) {
     QSslSocket socket; socket.setProxy(QNetworkProxy::NoProxy);
     socket.setSslConfiguration(ssl); socket.setReadBufferSize(MaxMessageBytes + 1);
     QEventLoop loop; QTimer timer; QElapsedTimer clock; clock.start();
@@ -315,7 +315,7 @@ void network(NvAddress address, QString expectedHost, QSslCertificate pinned, QS
         if (socket.peerCertificate().toDer() != pinned.toDer()) { disconnected(QStringLiteral("标注服务证书与已配对主机不一致。")); socket.abort(); return; }
         reportProgress("hello", QStringLiteral("配对证书已验证，正在等待标注服务确认…"));
         write({{"op", "hello"}, {"host", expectedHost}, {"session", owner},
-               {"dynamicOutput", true}, {"virtualPrivacy", true}}, true);
+               {"dynamicOutput", true}, {"virtualPrivacy", true}, {"hostAudio", hostAudio}}, true);
     });
     QObject::connect(&socket, &QSslSocket::disconnected, &socket, [&] {
         ready = false; buffer.clear(); privacySent = -1; wakeRequested = false;
@@ -632,7 +632,7 @@ void prepareHostDisplay(NvComputer* computer) {
         if (response.isEmpty() || response["op"] == QJsonValue("displayPrepared")) return;
     }
 }
-void startSession(NvComputer* computer, SDL_Window* window, int width, int height) {
+void startSession(NvComputer* computer, SDL_Window* window, int width, int height, bool hostAudio) {
     stopSession();
     std::lock_guard<std::recursive_mutex> guard(stateLock);
     streamWidth = width; streamHeight = height; windowId = SDL_GetWindowID(window);
@@ -650,7 +650,7 @@ void startSession(NvComputer* computer, SDL_Window* window, int width, int heigh
     auto ssl = IdentityManager::get()->getSslConfig();
     ssl.setProtocol(QSsl::TlsV1_2OrLater); ssl.setPeerVerifyMode(QSslSocket::VerifyPeer);
     ssl.setCaCertificates({certificate});
-    worker = QThread::create([address, uuid, certificate, ssl] { network(address, uuid, certificate, ssl); });
+    worker = QThread::create([address, uuid, certificate, ssl, hostAudio] { network(address, uuid, certificate, ssl, hostAudio); });
     privacyMonitoring = !qEnvironmentVariableIsEmpty("LLREMOTE_ANNOTATION_ENDPOINT");
     worker->start();
 }

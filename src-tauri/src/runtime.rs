@@ -218,19 +218,10 @@ impl Runtime {
                 .resource_dir()
                 .map_err(|_| AppError::new(ErrorCode::ComponentMissing, "无法定位随包资源。"))?
         };
-        let portable = exe_root.join("portable.flag").exists()
-            || std::env::args().any(|arg| arg == "--portable");
-        let data_root =
-            if cfg!(debug_assertions) && std::env::var_os("LLREMOTE_TEST_DATA").is_some() {
-                PathBuf::from(std::env::var_os("LLREMOTE_TEST_DATA").unwrap())
-            } else if portable {
-                exe_root.join("Data")
-            } else {
-                PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(|| {
-                    AppError::new(ErrorCode::StorageFailed, "无法定位当前用户的数据目录。")
-                })?)
-                .join("LLRemote")
-            };
+        let (portable, data_root) = crate::profile_location(exe_root);
+        let data_root = data_root.ok_or_else(|| {
+            AppError::new(ErrorCode::StorageFailed, "无法定位当前用户的数据目录。")
+        })?;
         let mut store = Store::open(data_root.clone())?;
         let vault = Vault::new(&data_root);
         if store.preferences.setup_complete
@@ -278,7 +269,7 @@ impl Runtime {
         let mut autostart_warning = platform::migrate_autostart(&executable).err().map(|error| error.message);
         let registered = platform::autostart_enabled(&executable);
         if store.preferences.autostart && !registered {
-            match platform::set_autostart(true, &executable) {
+            match platform::restore_autostart(&executable) {
                 Ok(()) => {}
                 Err(error) => {
                     autostart_warning = Some(error.message);
@@ -1550,7 +1541,7 @@ impl Runtime {
                 session.verified = process.verified;
                 session.address = Some(info.address.clone());
                 session.bound_host = Some((info.uuid.clone(), scope.to_owned()));
-                session.snapshot.preferences = Some(preferences.clone());
+                session.snapshot.set_stream_preferences(preferences.clone());
             }
             let result = self.await_stream(cancel).await;
             if binding.is_some() && result.is_err() && !cancel.is_cancelled() {
@@ -2048,10 +2039,10 @@ impl Runtime {
                 continue;
             }
             let control = self.sunshine.poll_incoming_control(&self.vault).await;
-            self.update_privacy_lease(control.count == 1).await;
+            let allow_host_audio = self.renew_control_lease(control.count == 1).await;
             if let Ok(mut audio) = self.host_audio.lock() {
                 if !self.exiting.load(Ordering::SeqCst) {
-                    if let Err(error) = audio.update(control.count > 0) {
+                    if let Err(error) = audio.update(control.count > 0 && !allow_host_audio) {
                         tracing::debug!(code = ?error.code, "Could not update host audio mute");
                     }
                 }
@@ -2199,7 +2190,7 @@ impl Runtime {
             SessionPatch::ReconnectVideo { wake_id } => Some(*wake_id),
             _ => None,
         };
-        let (preferences, address, app, pipe, token, pid, device_id, cancel, bound_host) =
+        let (preferences, restart_audio, address, app, pipe, token, pid, device_id, cancel, bound_host) =
             {
                 let mut session = self.session.lock().await;
                 if session.snapshot.id.as_deref() != Some(id)
@@ -2228,6 +2219,10 @@ impl Runtime {
                         AppError::new(ErrorCode::SessionEnded, "会话偏好不可用。")
                     })?;
                 let next = current.patched(&patch)?;
+                let restart_audio = current.host_audio != next.host_audio || current.audio_device != next.audio_device;
+                if restart_audio {
+                    session.snapshot.check_host_audio_change()?;
+                }
                 if matches!(&patch, SessionPatch::Quality { .. }) && next == *current {
                     return Ok(session.snapshot.clone());
                 }
@@ -2244,6 +2239,7 @@ impl Runtime {
                 session.changing = true;
                 (
                     next,
+                    restart_audio,
                     session.address.clone().unwrap(),
                     session.snapshot.app.clone().unwrap(),
                     session.pipe_name.clone(),
@@ -2260,18 +2256,7 @@ impl Runtime {
             | SessionPatch::Resolution { .. }
             | SessionPatch::Bitrate { .. }
             | SessionPatch::Fps { .. } => true,
-            SessionPatch::Audio {
-                device, host_audio, ..
-            } => {
-                let session = self.session.lock().await;
-                session
-                    .snapshot
-                    .preferences
-                    .as_ref()
-                    .is_some_and(|current| {
-                        current.audio_device != *device || current.host_audio != *host_audio
-                    })
-            }
+            SessionPatch::Audio { .. } => restart_audio,
             _ => false,
         };
         let mut restarting = false;
@@ -2333,6 +2318,14 @@ impl Runtime {
                     Ok(())
                 };
                 check_scope()?;
+                if restart_audio {
+                    let status = self.moonlight.ipc(&pipe, &token, "status", json!({}), pid).await?;
+                    if !stream_recovery::idle_for_restart(&status) {
+                        return Err(AppError::new(ErrorCode::Busy,
+                            "传输、标注或屏幕状态已变化，已保留当前串流。请稍后再切换声音。"));
+                    }
+                    check_scope()?;
+                }
                 if let Some(wake) = recovery {
                     // Leave the existing stream intact if the host is unreachable,
                     // changed, or producing new frames again during the probe.
@@ -2400,7 +2393,7 @@ impl Runtime {
                 }
             }
             let mut session = self.session.lock().await;
-            session.snapshot.preferences = Some(preferences);
+            session.snapshot.set_stream_preferences(preferences);
             if let SessionPatch::Viewing { enabled } = patch {
                 session.snapshot.viewing = enabled;
             }
