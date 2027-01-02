@@ -115,7 +115,8 @@ def installer(stage, files, delivery, makensis):
 
 从开始菜单打开 LL远程，接受 Windows 管理员授权。请使用系统 Evergreen WebView2。
 当前用户的设置、配对和凭据保存在 %LOCALAPPDATA%\\LLRemote。跨电脑或 Windows 用户需重新认证。
-升级前请从托盘完全退出，运行新版安装程序。可在 Windows 已安装的应用中卸载，默认保留资料。
+在「设置 → 组件与存储」检查更新。在线更新会退出 LL远程，安装完成后自动打开。
+手动升级前请从托盘完全退出，运行新版安装程序。可在 Windows 已安装的应用中卸载，默认保留资料。
 第三方许可和版权声明见 licenses/THIRD-PARTY-NOTICES.md。对应源码单独提供为 LLRemote-Sources-{delivery}.zip。
 
 https://github.com/chuanK6/LL-Remote

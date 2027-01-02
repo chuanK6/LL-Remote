@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import type { Shortcuts, ShortcutAction } from '../../src/shortcuts'
-import { defaultStream, emptySnapshot, type AppSnapshot, type IncomingControl, type SessionPatch } from '../../src/types'
+import { defaultStream, emptySnapshot, type AppSnapshot, type IncomingControl, type SessionPatch, type UpdateInfo } from '../../src/types'
 
 // Only the Playwright page receives this bridge. No system commands, network or user data.
 export function desktopState() {
@@ -20,8 +20,8 @@ export function streamingState() {
   return state
 }
 export async function desktopWindow(page: Page, label: 'main' | 'session-controls' | 'session-annotation',
-  snapshot: AppSnapshot, incoming?: IncomingControl) {
-  await page.addInitScript(({ label, snapshot, incoming }) => {
+  snapshot: AppSnapshot, incoming?: IncomingControl, update: UpdateInfo | null = null) {
+  await page.addInitScript(({ label, snapshot, incoming, update }) => {
     const { session } = snapshot
     let listener = 0
     Object.assign(window, {
@@ -39,7 +39,7 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
             case 'get_incoming_control': return incoming || { count: 0 }
             case 'get_signin_status': return { username: snapshot.account.username, expiresAt: '2099-12-31T00:00:00Z', availableAt: '2099-12-30T22:00:00Z' }
             case 'get_local_server_passwords': return { connectionPassword: 'preview-only', webPassword: 'test-only' }
-            case 'check_for_update': return null
+            case 'check_for_update': return update
             case 'layout_session_controls': return false
             case 'session_controls_state': return { shortcuts: snapshot.preferences.shortcuts, performanceEnabled: false, panel: null }
             case 'save_shortcuts':
@@ -101,5 +101,5 @@ export async function desktopWindow(page: Page, label: 'main' | 'session-control
         },
       },
     })
-  }, { label, snapshot, incoming })
+  }, { label, snapshot, incoming, update })
 }

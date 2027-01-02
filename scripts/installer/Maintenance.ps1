@@ -268,6 +268,11 @@ function Invoke-LLMaintenance($Context) {
     $oldValues = @{}
     try {
         Assert-LLTarget $root $profileRoot $existing $Version
+        if ($Context['Online'] -and (-not $existing -or $Context.Source -or $uninstall -or
+            $Context.Links -ne 0 -or $exe -ne $env:LL_UPDATE_EXE -or $Version -ne $env:LL_UPDATE_TO -or
+            $existing.GetValue('DisplayVersion') -ne $env:LL_UPDATE_FROM -or [version]$env:LL_UPDATE_FROM -ge [version]$Version)) {
+            throw 'registered'
+        }
         if ($existing) {
             foreach ($name in $existing.GetValueNames()) { $oldValues[$name] = $existing.GetValue($name) }
         }
@@ -396,6 +401,7 @@ try {
     Invoke-LLMaintenance @{
         Target = $env:LL_SETUP_TARGET
         Source = $env:LL_SETUP_SOURCE
+        Online = $env:LL_SETUP_ONLINE -eq '1'
         Links = $Links
         Erase = $Erase -eq 1
         Profile = [IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'), 'LLRemote')

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "LL远程主界面的窗口与图片选择权限；系统操作由受限 Rust 命令处理。",
+  "description": "LL远程主界面的窗口、更新进度事件与图片选择权限。检查、安装和取消升级由仅限主窗口的 Rust 命令处理。",
   "windows": ["main"],
   "permissions": ["core:default", "dialog:allow-open"]
 }

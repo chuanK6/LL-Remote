@@ -52,9 +52,27 @@ pub async fn bootstrap(window: WebviewWindow, runtime: Backend<'_>) -> Result<Ap
     runtime.refresh().await
 }
 #[tauri::command]
-pub async fn check_for_update(window: WebviewWindow) -> Result<Option<String>> {
+pub async fn check_for_update(window: WebviewWindow, runtime: Backend<'_>) -> Result<Option<UpdateInfo>> {
     main_only(&window)?;
-    Ok(updates::check_for_update().await)
+    updates::check_for_update(&runtime).await
+}
+
+#[tauri::command]
+pub async fn install_update(
+    window: WebviewWindow,
+    runtime: Backend<'_>,
+    updater: State<'_, updates::Updater>,
+    version: String,
+    sha256: String,
+) -> Result<()> {
+    main_only(&window)?;
+    updater.install(&runtime, version, sha256).await
+}
+
+#[tauri::command]
+pub fn cancel_update(window: WebviewWindow, updater: State<'_, updates::Updater>) -> Result<bool> {
+    main_only(&window)?;
+    updater.cancel()
 }
 
 #[tauri::command]

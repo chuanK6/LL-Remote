@@ -42,6 +42,7 @@ Var EraseBox
 Var Result
 Var Message
 Var Lock
+Var Online
 
 !define MUI_ICON "${LL_ICON}"
 !define MUI_UNICON "${LL_ICON}"
@@ -54,6 +55,7 @@ Var Lock
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "欢迎安装 LL远程"
 !define MUI_WELCOMEPAGE_TEXT "版本 ${LL_DELIVERY}  ·  Windows x64$\r$\n$\r$\n安装后可从开始菜单打开 LL远程。首次安装时，可以从本机便携版导入账号、收藏和配对。$\r$\n$\r$\n升级或导入前，请从系统托盘完全退出 LL远程。$\r$\n$\r$\n程序使用系统 WebView2，运行时需要管理员授权。"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipOnlinePage
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_PRE BeforeDirectory
 !define MUI_DIRECTORYPAGE_TEXT_TOP "为当前 Windows 用户选择安装文件夹。请使用空目录，避免与便携版或个人资料混放。"
@@ -61,10 +63,11 @@ Var Lock
 Page custom OptionsPage OptionsLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "LL远程已安装"
-!define MUI_FINISHPAGE_TEXT "可从开始菜单打开 LL远程。$\r$\n$\r$\n个人资料由当前 Windows 用户单独保存。下次升级，请先从系统托盘完全退出 LL远程，再运行新版安装程序。"
+!define MUI_FINISHPAGE_TEXT "可从开始菜单打开 LL远程。$\r$\n$\r$\n个人资料由当前 Windows 用户单独保存。可在「设置 → 组件与存储」检查更新。在线升级完成后将自动打开 LL远程。"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION Launch
 !define MUI_FINISHPAGE_RUN_TEXT "立即运行 LL远程"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipOnlinePage
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 UninstPage custom un.Options un.OptionsLeave
@@ -98,6 +101,7 @@ SetFont /LANG=2052 "Microsoft YaHei UI" 9
   StrCpy $Source ""
   StrCpy $Erase 0
   StrCpy $Links 0
+  StrCpy $Online 0
 !macroend
 
 Function .onInit
@@ -115,6 +119,22 @@ Function .onInit
   ${EndIf}
   ${GetParameters} $0
   ClearErrors
+  ${GetOptions} $0 "/LLUPDATE" $1
+  ${IfNot} ${Errors}
+    ReadEnvStr $2 "LL_UPDATE_EXE"
+    ReadEnvStr $3 "LL_UPDATE_TO"
+    ${If} $Registered == ""
+    ${OrIf} $Registered != $INSTDIR
+    ${OrIf} $2 != "$INSTDIR\LLRemote.exe"
+    ${OrIf} $3 != "${LL_VERSION}"
+      SetErrorLevel 13
+      Abort
+    ${EndIf}
+    StrCpy $Online 1
+    StrCpy $Links 0
+    SetAutoClose true
+  ${EndIf}
+  ClearErrors
   ${GetOptions} $0 "/NS" $1
   ${IfNot} ${Errors}
     StrCpy $Links 0
@@ -129,6 +149,8 @@ FunctionEnd
 
 ; Directory strings are passed as data, never as PowerShell source or command arguments.
 !macro Maintenance OP
+  StrCpy $0 $Online
+  System::Call 'kernel32::SetEnvironmentVariableW(w "LL_SETUP_ONLINE", w r0) i.r1'
   StrCpy $0 $INSTDIR
   System::Call 'kernel32::SetEnvironmentVariableW(w "LL_SETUP_TARGET", w r0) i.r1'
   StrCpy $0 $Source
@@ -193,6 +215,13 @@ Function BeforeDirectory
   ${EndIf}
 FunctionEnd
 
+; The application has already collected consent. Show only installation progress.
+Function SkipOnlinePage
+  ${If} $Online = 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Function ToggleImport
   ${NSD_GetState} $ImportBox $0
   EnableWindow $SourceText $0
@@ -208,6 +237,9 @@ Function ChooseSource
 FunctionEnd
 
 Function OptionsPage
+  ${If} $Online = 1
+    Abort
+  ${EndIf}
   !insertmacro MUI_HEADER_TEXT "安装选项" "选择快捷方式和个人资料的处理方式。"
   nsDialogs::Create 1018
   Pop $0
@@ -324,7 +356,9 @@ Function FindWebView
 FunctionEnd
 
 Section "LL远程"
-  IfSilent 0 ready
+  IfSilent check
+  StrCmp $Online 1 check ready
+  check:
     !insertmacro Maintenance Check
     ${If} $Result != 0
       !insertmacro ReportError

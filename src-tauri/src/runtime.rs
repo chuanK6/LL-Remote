@@ -2798,10 +2798,35 @@ impl Runtime {
         Ok(())
     }
 
+    pub async fn ensure_update_idle(&self) -> Result<()> {
+        let session = self.session.lock().await;
+        if self.exiting.load(Ordering::SeqCst)
+            || session.role_resume.is_some()
+            || !matches!(session.snapshot.stage.as_str(), "idle" | "failed" | "canceled" | "disconnected")
+        {
+            return Err(AppError::new(ErrorCode::Busy, "请先结束远控并等待连接清理完成，再升级。"));
+        }
+        drop(session);
+        if !self.sunshine.incoming_display_session().await {
+            self.sunshine.poll_incoming_control(&self.vault).await;
+        }
+        if self.sunshine.incoming_display_session().await {
+            return Err(AppError::new(ErrorCode::Busy, "本机正在被远程控制，请在连接结束后升级。"));
+        }
+        Ok(())
+    }
+
     pub async fn quit(&self, stop_accepting: bool) {
         if self.exiting.swap(true, Ordering::SeqCst) {
             return;
         }
+        if let Some(updater) = self.app.try_state::<crate::updates::Updater>() {
+            let _ = updater.cancel();
+        }
+        self.finish_quit(stop_accepting).await;
+    }
+
+    pub(crate) async fn finish_quit(&self, stop_accepting: bool) {
         if let Some(exit) = self.app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
             let _ = exit.set_text("强制退出");
         }

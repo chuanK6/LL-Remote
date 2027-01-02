@@ -2,6 +2,7 @@ import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AppError, AppSnapshot, AudioOutputs, ConnectRequest, DeviceEdit, Diagnostic, DirectAccess, GeneralPreferences, IncomingControl, SessionPatch, SessionSnapshot, SigninStatus, StreamPreferences, SunshineSettings, VirtualDisplayOptions } from './types'
 import { previewSnapshot } from './preview'
+import type { UpdateInfo, UpdateProgress } from './types'
 import type { ShortcutAction, Shortcuts } from './shortcuts'
 
 export const native = isTauri()
@@ -21,7 +22,11 @@ export const bridge = {
   },
   triggerShortcut: (action: ShortcutAction, sessionId?: string) => call<void>('trigger_shortcut', { action, sessionId }),
   snapshot: (): Promise<AppSnapshot> => native ? call('bootstrap') : Promise.resolve(structuredClone(browserSnapshot)),
-  checkForUpdate: () => call<string | null>('check_for_update'),
+  checkForUpdate: () => call<UpdateInfo | null>('check_for_update'),
+  installUpdate: (version: string, sha256: string) => call<void>('install_update', { version, sha256 }),
+  cancelUpdate: () => call<boolean>('cancel_update'),
+  listenUpdateProgress: (handler: (progress: UpdateProgress) => void) =>
+    listen<UpdateProgress>('ll:update-progress', event => handler(event.payload)),
   openReleasePage: () => call<void>('open_release_page'),
   refresh: (): Promise<AppSnapshot> => native ? call('refresh_state') : Promise.resolve(structuredClone(browserSnapshot)),
   login: (username: string, password: string, remember: boolean) => call<AppSnapshot>('login_jiaoyue', { username, password, remember }),

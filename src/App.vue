@@ -7,6 +7,8 @@ import { bridge, native } from './bridge'
 import { maskAccount, normalizeError } from './domain'
 import { eventAction } from './shortcuts'
 import { useAppStore } from './stores/app'
+import { useUpdatesStore } from './stores/updates'
+import UpdateDialog from './components/UpdateDialog.vue'
 import ConnectionBanner from './components/ConnectionBanner.vue'
 import SelectValue from './components/SelectValue'
 import FeedbackMessage from './components/FeedbackMessage.vue'
@@ -38,7 +40,7 @@ function showDrawer() {
   drawer.value?.showModal()
   drawerOpen.value = true
 }
-const latestVersion = ref<string | null>(null)
+const updates = useUpdatesStore()
 const pairingDialog = ref<HTMLDialogElement>()
 const pairingInput = ref<HTMLInputElement>()
 const incomingPairingId = ref('')
@@ -69,14 +71,6 @@ const routeDeviceId = computed(() => route.name === 'history-device'
   ? app.snapshot.history.find(entry => entry.id === route.params.id)?.deviceId
   : ['device', 'saved-history-device', 'favorite-device'].includes(String(route.name)) ? route.params.id : null)
 const deviceHasStream = computed(() => routeDeviceId.value === app.snapshot.session.deviceId && !!routeDeviceId.value && app.snapshot.session.stage === 'streaming')
-
-async function openReleasePage() {
-  try {
-    await bridge.openReleasePage()
-  } catch (caught) {
-    app.tell(normalizeError(caught).message)
-  }
-}
 
 function handleShortcut(event: KeyboardEvent) {
   const action = eventAction(event, app.snapshot.preferences.shortcuts)
@@ -169,7 +163,7 @@ watch(pendingPairings, pairings => {
 onMounted(async () => {
   if (overlay) return
   if (native) {
-    void bridge.checkForUpdate().then(version => { latestVersion.value = version }).catch(() => {})
+    void updates.check()
   }
   smallWindow?.addEventListener('change', resizeShell)
   await app.init()
@@ -255,8 +249,8 @@ watch(() => route.fullPath, () => {
         <button v-if="app.initialized && app.needsOnboarding" class="tiny-button onboarding-button" @click="visit(app.onboardingPath)">
           完成首次连接<ArrowRight :size="14" />
         </button>
-        <button v-if="latestVersion" class="tiny-button update-button" title="在 GitHub 查看发布说明和下载" @click="openReleasePage">
-          <CircleArrowUp :size="16" />升级<span>v{{ latestVersion }}</span>
+        <button v-if="updates.latest" class="tiny-button update-button" title="查看升级详情" @click="updates.open = true">
+          <CircleArrowUp :size="16" />升级<span>v{{ updates.latest.version }}</span>
         </button>
         <button class="account-button" :aria-current="route.name === 'account' ? 'page' : undefined"
           :aria-label="accountLabel ? '皎月连账号 ' + accountLabel : '皎月连账号'"
@@ -296,6 +290,7 @@ watch(() => route.fullPath, () => {
     </main>
   </div>
   <RoleSwitchDialog v-if="!overlay" />
+  <UpdateDialog v-if="!overlay" :incoming="!!incomingControl" />
   <HostIdentityDialog v-if="!overlay" />
   <dialog v-if="!overlay" ref="pairingDialog" class="pairing-dialog app-dialog" aria-labelledby="incomingPairingTitle" @close="clearPairingInput" @cancel="app.loading && $event.preventDefault()">
     <h2 id="incomingPairingTitle" class="panel-title"><KeyRound :size="20" />确认远程连接 PIN</h2>

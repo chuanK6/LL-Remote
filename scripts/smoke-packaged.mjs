@@ -59,6 +59,12 @@ try {
   const storage = page.locator('#settings-panel-components')
   await storage.getByText(installed ? 'Windows 安装版' : '便携目录版', { exact: true }).waitFor({ state: 'visible', timeout: 10000 })
   if (!(await storage.innerText()).includes(snapshot.dataDirectory)) throw new Error('Settings page did not show the active profile')
+  await storage.getByRole('button', { name: '检查更新' }).click()
+  const updateDialog = page.locator('.update-dialog[open]')
+  await updateDialog.getByRole('heading', { name: /已是最新版本|发现新版本|检查更新失败/ }).waitFor({ timeout: 18000 })
+  const updateStatus = await updateDialog.getByRole('heading').innerText()
+  if (snapshot.portable && await updateDialog.getByRole('button', { name: /在线更新/ }).count()) throw new Error('Portable copy offered automatic installation')
+  await updateDialog.getByRole('button', { name: /关闭|稍后再说/ }).click()
   const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=${child.pid}" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`], { windowsHide: true, timeout: 10000 })
   const processInfo = JSON.parse(stdout.trim() || 'null')
   const runtime = (Array.isArray(processInfo) ? processInfo : [processInfo]).find(value => value?.ExecutablePath)
@@ -70,7 +76,7 @@ try {
   if (!browserDataPath || !(resolve(browserDataPath).toLowerCase() === expectedBrowserData || resolve(browserDataPath).toLowerCase().startsWith(expectedBrowserData + sep))) throw new Error(`WebView2 data did not follow the application data directory: ${JSON.stringify({ actual: browserDataPath, expected: expectedBrowserData })}`)
   const evidence = { releaseBoot: true, portable: snapshot.portable, completeEngineResources: true, dataRootRelative: !installed, dataIsolated: true, directoryContainsSpacesAndChinese: /\s/.test(root) && /[\u4e00-\u9fff]/.test(root), deviceCount: snapshot.devices.length, existingMoonlightHosts: snapshot.devices.filter(device => device.uuid).length, systemRuntimeActuallyUsed: true, systemRuntimeVersion: browser.version(), inheritedRuntimeOverrideIgnored: true, browserDataFollowsApplication: true, noConnectionAttempted: true }
   await mkdir(join(workspace, '.work'), { recursive: true })
-  Object.assign(evidence, { version: snapshot.version, settingsProfileVerified: true, isolatedInstance })
+  Object.assign(evidence, { version: snapshot.version, settingsProfileVerified: true, isolatedInstance, updateStatus })
   const evidenceName = fixture ? installed ? 'installed.json' : 'portable.json' : `native-${snapshot.version}-${randomUUID()}.json`
   await writeFile(join(fixture ? dirname(root) : join(workspace, '.work'), evidenceName), JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' })
   console.log(JSON.stringify(evidence, null, 2))

@@ -5,6 +5,7 @@ import SaveStatus from '../components/SaveStatus.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bridge, native } from '../bridge'
 import { useAppStore } from '../stores/app'
+import { useUpdatesStore } from '../stores/updates'
 import type { GeneralPreferences } from '../types'
 import { ROLE_SWITCH_DESCRIPTION } from '../role-switch'
 import PageHeading from '../components/PageHeading.vue'
@@ -14,6 +15,7 @@ import ShortcutSettings from '../components/ShortcutSettings.vue'
 import VirtualDisplaySettings from '../components/VirtualDisplaySettings.vue'
 
 const app = useAppStore()
+const updates = useUpdatesStore()
 const router = useRouter()
 const categories = [
   { id: 'general', label: '通用', icon: SlidersHorizontal, detail: '启动、共享与账号' },
@@ -122,7 +124,10 @@ function save(key: keyof GeneralPreferences, value: boolean) {
     <SettingRow label="复用已有环境" detail="重新启动后优先复用正在运行的内核与服务。">
       <ToggleSwitch :model-value="app.snapshot.preferences.reuseExisting" label="复用已有环境" :disabled="app.loading" @update:model-value="save('reuseExisting', $event)"/>
     </SettingRow>
-    <SettingRow label="LL远程版本"><span class="value-text">{{ app.snapshot.version }}</span></SettingRow>
+    <SettingRow label="LL远程版本">
+      <span class="value-text">{{ app.snapshot.version }}</span>
+      <button v-if="native" class="tiny-button" @click="updates.check(true)">检查更新</button>
+    </SettingRow>
     <SettingRow label="运行方式"><span class="value-text">{{ app.snapshot.portable ? '便携目录版' : 'Windows 安装版' }}</span></SettingRow>
     <SettingRow label="内核状态"><button class="tiny-button" @click="router.push('/diagnostics')">查看组件诊断 →</button></SettingRow>
     <SettingRow v-if="app.snapshot.dataDirectory" label="数据目录"><span class="path-text">{{ app.snapshot.dataDirectory }}</span></SettingRow>

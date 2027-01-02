@@ -36,17 +36,7 @@ class Upload:
         return chunk
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--repo', required=True)
-    parser.add_argument('--tag', required=True)
-    parser.add_argument('--commit', required=True)
-    parser.add_argument('--notes', required=True, type=Path)
-    parser.add_argument('--assets', required=True, nargs='+', type=Path)
-    parser.add_argument('--receipt', required=True, type=Path)
-    args = parser.parse_args()
-    if args.repo != 'chuanK6/LL-Remote' or not args.tag.startswith('v0.1.') or len(args.commit) != 40:
-        raise RuntimeError('Unexpected release target')
+def github_client():
     settings = dict(os.environ, GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never')
     credential = subprocess.run(['git', 'credential', 'fill'], input='protocol=https\nhost=github.com\n\n', text=True, capture_output=True, env=settings)
     fields = dict(line.split('=', 1) for line in credential.stdout.splitlines() if '=' in line)
@@ -74,6 +64,21 @@ def main():
             result = response.read()
         return json.loads(result) if result else None
 
+    return request
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--repo', required=True)
+    parser.add_argument('--tag', required=True)
+    parser.add_argument('--commit', required=True)
+    parser.add_argument('--notes', required=True, type=Path)
+    parser.add_argument('--assets', required=True, nargs='+', type=Path)
+    parser.add_argument('--receipt', required=True, type=Path)
+    args = parser.parse_args()
+    if args.repo != 'chuanK6/LL-Remote' or not args.tag.startswith('v0.1.') or len(args.commit) != 40:
+        raise RuntimeError('Unexpected release target')
+    request = github_client()
     base = '/repos/' + args.repo
     existing = None
     try:

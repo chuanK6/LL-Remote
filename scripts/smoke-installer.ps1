@@ -1,4 +1,4 @@
-﻿param([string]$Installer, [switch]$Launch, [switch]$TestCopy, [switch]$FilesOnly)
+﻿param([string]$Installer, [switch]$Launch, [switch]$TestCopy, [switch]$FilesOnly, [switch]$FromOriginal)
 $ErrorActionPreference = 'Stop'
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $version = (Get-Content -LiteralPath (Join-Path $workspace 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
@@ -14,6 +14,15 @@ $releaseName = [IO.Path]::GetFileNameWithoutExtension($setup)
 if ($releaseName -notmatch ('^LLRemote-Setup-x64-' + [regex]::Escape($version) + '(-v[1-9][0-9]*)?$')) { throw 'Installer does not match the project release.' }
 $sources = Join-Path ([IO.Path]::GetDirectoryName($setup)) ($releaseName.Replace('LLRemote-Setup-x64-', 'LLRemote-Sources-') + '.zip')
 $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($FromOriginal) {
+    $originalName = "LLRemote-Setup-x64-$version.exe"
+    $original = Join-Path $workspace "release\original-$version\$originalName"
+    $receipt = Get-Content -LiteralPath (Join-Path $workspace "docs\releases\$version-publication.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expected = @($receipt.assets | Where-Object { $_.name -eq $originalName })
+    if ($expected.Count -ne 1 -or $expected[0].sha256 -eq $hash -or
+        (Get-Item -LiteralPath $original -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne $expected[0].sha256) { throw 'Original setup does not match the first release.' }
+}
 if ([IO.File]::ReadAllText($setup + '.sha256.txt').Trim() -ne "$hash  $([IO.Path]::GetFileName($setup))") { throw 'Installer checksum mismatch.' }
 $target = Join-Path $work ('安装 测试 & ' + [guid]::NewGuid().ToString('N'))
 $executable = Join-Path $target 'LLRemote.exe'
@@ -42,8 +51,8 @@ function Get-LLStartupSnapshot {
     $run = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run', 'LLRemote', '')
     return [string]$task.Xml + '|' + [string]$run
 }
-function Invoke-LLSetup([int]$Expected) {
-    $process = Start-Process -FilePath $setup -ArgumentList $arguments -PassThru -WindowStyle Hidden
+function Invoke-LLSetup([int]$Expected, [string]$Package = $setup) {
+    $process = Start-Process -FilePath $Package -ArgumentList $arguments -PassThru -WindowStyle Hidden
     if (-not $process.WaitForExit(240000)) { throw 'Installer timed out.' }
     if ($process.ExitCode -ne $Expected) { throw "Unexpected installer exit code $($process.ExitCode), expected $Expected." }
 }
@@ -74,8 +83,16 @@ try {
     if ([IO.File]::ReadAllText($userFile) -ne 'fixture') { throw 'Nonempty directory was modified.' }
     [IO.File]::Delete($userFile)
 
+    if ($FromOriginal) {
+        Invoke-LLSetup 0 $original
+        Confirm-LLInstall
+        $previous = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
+        [IO.File]::WriteAllText($userFile, 'fixture')
+    }
     Invoke-LLSetup 0
     Confirm-LLInstall
+    if ($FromOriginal -and ((Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash -eq $previous -or
+        [IO.File]::ReadAllText($userFile) -ne 'fixture')) { throw 'Same-version upgrade failed.' }
     $result = & python (Join-Path $PSScriptRoot 'verify-bundle.py') $target --reference $workspace --kind installed --require-clean-data --sources $sources
     if ($LASTEXITCODE -ne 0) { throw 'Installed file inventory or dependencies did not match.' }
     $verified = $result | ConvertFrom-Json
@@ -111,7 +128,7 @@ if ([IO.File]::ReadAllText($userFile) -ne 'fixture') { throw 'Uninstall did not 
 [IO.File]::Delete($userFile)
 [IO.Directory]::Delete($target, $false)
 $evidence = [ordered]@{
-    version=$version; installerSha256=$hash; installAndUninstall=$true; upgradeInPlace=$true
+    version=$version; installerSha256=$hash; installAndUninstall=$true; upgradeInPlace=$true; upgradedFromOriginal=[bool]$FromOriginal
     nonEmptyAndPortableRejected=$true; lockedExecutableRejected=$true; extraFilePreserved=$true
     shortcutsTested=(-not $skipLinks); startupUnchanged=$true; externalSunshineServiceUnchanged=$true
     spacesAndChinese=$true; mainProgramLaunched=[bool]$Launch; isolatedTestCopyLaunched=[bool]$TestCopy; installedFiles=$verified

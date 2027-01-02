@@ -51,6 +51,17 @@ export interface HistoryEntry {
   method: string; result: string; errorCode: string | null
 }
 export interface ComponentStatus { name: string; available: boolean; running: boolean; ready: boolean; owned: boolean; version: string; detail: string }
+export interface UpdateInfo {
+  version: string
+  notes: string
+  publishedAt: string | null
+  installer: { size: number; sha256: string } | null
+}
+export interface UpdateProgress {
+  phase: 'downloading' | 'verifying' | 'installing'
+  received: number
+  total: number
+}
 export interface SunshineSettings {
   outputName: string; audioSink: string; adapterName: string
   gamepadDriver: string; gamepad: string

@@ -135,9 +135,12 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(updates::Updater::default())
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::check_for_update,
+            commands::install_update,
+            commands::cancel_update,
             commands::open_release_page,
             commands::refresh_state,
             commands::login_jiaoyue,

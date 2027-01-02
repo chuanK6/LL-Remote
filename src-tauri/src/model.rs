@@ -7,6 +7,30 @@ pub fn now() -> String {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub version: String,
+    pub notes: String,
+    pub published_at: Option<String>,
+    pub installer: Option<UpdateInstaller>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInstaller {
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    pub phase: &'static str,
+    pub received: u64,
+    pub total: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AudioOutputs {
     pub default_device: Option<String>,
     pub devices: Vec<String>,
