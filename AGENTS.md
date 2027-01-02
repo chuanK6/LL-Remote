@@ -6,7 +6,7 @@
 - 主分支 `main`；仓库 https://github.com/chuanK6/LL-Remote.git。修改前检查 `git status`，保留已有用户变更。
 - 最新正式版 **0.1.28 同版本修订**（北京时间 2027-01-02），支持升级详情、安装版在线更新和重启应用。首发用户需手动覆盖一次。原标签保留，修订主程序源码见发布说明。
 - 本机入口 `release/LLRemote-Portable-x64-0.1.28/LLRemote.exe` 保留首发及其 Data 与 config，修订安装包为 `release/LLRemote-Setup-x64-0.1.28.exe`，修订便携包为 `release/LLRemote-Portable-x64-0.1.28.zip`。
-- 本版[发布说明](docs/releases/0.1.28.md)、[验证记录](docs/validation/0.1.28.json)、[发布回执](docs/releases/0.1.28-publication.json)和[试用记录](docs/validation/0.1.27-history.json)分别维护。历史验收不能代替本次验证。
+- 本版[发布说明](docs/releases/0.1.28.md)、[验证记录](docs/validation/0.1.28.json)、[修订回执](docs/releases/0.1.28-publication-r1.json)和[试用记录](docs/validation/0.1.28-history.json)分别维护。历史验收不能代替本次验证。
 
 ## 开发入口
 
