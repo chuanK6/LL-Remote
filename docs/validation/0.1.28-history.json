@@ -1,0 +1,62 @@
+{
+  "version": "0.1.28",
+  "description": "0.1.28 正式版之后的试用记录。程序版本沿用 0.1.28，未对外发布。",
+  "records": {
+    "packaging-v1": {
+      "date": "2027-01-02",
+      "scope": "查看发布说明、手动检查、安装版在线下载与校验、原目录升级和成功后重新打开。便携版保留手动升级。",
+      "frontend": {
+        "typecheck": true,
+        "productionBuild": true,
+        "unitPassed": 88,
+        "playwrightPassed": 84,
+        "coverage": "网页与模拟桌面桥接。更新相关 6 个场景在标准与缩放环境运行，覆盖最小 620×380 窗口、发布说明纯文本、取消、重试、最新版本与网络错误、便携版和连接中禁止安装。"
+      },
+      "rust": {
+        "check": true,
+        "passed": 195,
+        "ignoredByDefault": 14,
+        "onlineReadback": {
+          "test": "updates::tests::github_installer_readback",
+          "tag": "v0.1.28",
+          "bytes": 84796734,
+          "sha256": "80ee54ab850f7812140faef2cb9b18222f15e0628737272e821a295ae8e1f65b",
+          "verified": true,
+          "executed": false,
+          "scope": "单独运行默认忽略的下载测试。分段读取实际公开安装包，核对 API 摘要和同名校验文件，完成后删除临时文件。之后增加的网络失败重试与总超时未在公网主动触发。"
+        }
+      },
+      "installer": {
+        "maintenanceChecks": 30,
+        "onlineFixture": "python scripts/test-online-update.py 通过。使用隔离 HKCU 注册项、两份测试程序和实际 NSIS 脚本，校验失败和取消不更新。确认后等待旧进程退出，0.0.1 原目录升级到 0.0.2，启动新版并核对标记，保留额外文件，移除下载副本。",
+        "filesOnly": true,
+        "installAndUninstall": true,
+        "upgradeInPlace": true,
+        "nonEmptyAndPortableRejected": true,
+        "lockedExecutableRejected": true,
+        "extraFilePreserved": true,
+        "shortcutsTestedInFullPackage": false,
+        "startupUnchanged": true,
+        "externalSunshineServiceUnchanged": true,
+        "installedNativeBinaries": 143,
+        "missingDependencies": 0
+      },
+      "native": "隔离的便携版 WebView2 副本以普通权限启动，使用独立资料和单实例标识，禁用系统配置脚本。设置页检查更新显示已是最新版本。没有发起远控。",
+      "bundle": {
+        "tauriReleaseNoBundle": true,
+        "portableFilesVerified": 1634,
+        "distributionDataEmpty": true,
+        "sourceArchiveVerified": true,
+        "attachmentsVerified": 6,
+        "updatedLocalProfile": false,
+        "stageRemoved": true,
+        "files": {
+          "LLRemote-Setup-x64-0.1.28-v1.exe": "6216c59fb964aafaaaaffb5259f42e4ab99b9ace5e236e221f303e4c959087c6",
+          "LLRemote-Portable-x64-0.1.28-v1.zip": "f0a5d4c1cfa61aa895a51948798a2ec31fc0b613461e112ddbe5f25bb94e9d67",
+          "LLRemote-Sources-0.1.28-v1.zip": "45b6fb2c9a95e18708a6d0c4fda1ff5e74a30fd526e63411463712f14d272442"
+        }
+      },
+      "limitations": "本机已有运行中的 LL，整包使用 -FilesOnly。尚无更高正式版，未在管理员主程序中实测从 GitHub 跨版本更新并打开。未验证真实 UAC、Win10、4060 Ti、多屏及双机远控。安装包未代码签名。"
+    }
+  }
+}

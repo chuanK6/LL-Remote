@@ -93,6 +93,8 @@ try {
     Confirm-LLInstall
     if ($FromOriginal -and ((Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash -eq $previous -or
         [IO.File]::ReadAllText($userFile) -ne 'fixture')) { throw 'Same-version upgrade failed.' }
+    # The clean distribution check requires an exact inventory. Recreate the fixture for the next upgrade below.
+    if ($FromOriginal) { [IO.File]::Delete($userFile) }
     $result = & python (Join-Path $PSScriptRoot 'verify-bundle.py') $target --reference $workspace --kind installed --require-clean-data --sources $sources
     if ($LASTEXITCODE -ne 0) { throw 'Installed file inventory or dependencies did not match.' }
     $verified = $result | ConvertFrom-Json

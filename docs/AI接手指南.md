@@ -16,7 +16,8 @@
 | 官网签到 | Rust `signin.rs`、`signin_status.rs`、`signin-login.js`、`signin-submit.js` |
 | 显示、电源与系统能力 | Rust `platform.rs`、`host_audio.rs`；`component-tools/ConfigureVirtualDisplay.ps1`、`VirtualDisplay*.cs` |
 | 规则、打包与资源 | `component-tools/Configure*.ps1`、`scripts/package.ps1`、`scripts/build-delivery.py`、`engines/manifest.json` |
-| 安装、更新与卸载 | `scripts/installer/LLRemote.nsi`、`scripts/installer/Maintenance.ps1`、`scripts/test-installer-maintenance.ps1`、`scripts/smoke-installer.ps1` |
+| 安装与卸载 | `scripts/installer/LLRemote.nsi`、`scripts/installer/Maintenance.ps1`、`scripts/test-installer-maintenance.ps1`、`scripts/smoke-installer.ps1` |
+| 检查与在线更新 | `src/components/UpdateDialog.vue`、`src/stores/updates.ts`、Rust `updates.rs`、`scripts/installer/Update.ps1`、`scripts/test-online-update.py` |
 
 表中 Rust 文件均相对 `src-tauri/src/`。网页预览使用 `src/preview.ts`，不执行真实登录、组网或远控；全局样式在 `src/styles.css` 和 `src/app.css`。
 
@@ -69,6 +70,18 @@ npm run rust:test
 Moonlight 管道限制用户、令牌和 PID；窗口和输入操作交给 SDL 会话线程。指标来自真实采集／渲染状态，性能监测在视频内绘制。观看与标注、共享、隐私屏及 UAC 的约束见对应主题文档。
 
 ## 构建与交付
+
+### 在线更新
+
+启动检查只显示入口，手动检查可查看网络错误。正式发布使用 `v<版本>` 标签，正文用于升级详情，附上 `LLRemote-Setup-x64-<版本>.exe` 和同名 `.sha256.txt`，校验文件内容为小写哈希、两个空格和完整文件名。检查 GitHub API 已返回安装包的 SHA-256 后再将发布设为最新正式版。试用包后缀不参与比较。首发 0.1.28 需手动安装一次同版本修订包。
+
+仅主窗口可请求在线更新。Rust 核对用户安装项、版本和路径，重新读取 GitHub 正式发布信息，校验安装包大小、摘要与校验文件。程序未签名，发布权限与 HTTPS 是信任基础。下载后内嵌的 Update.ps1 锁定并复核安装包，在原进程确认会话空闲并退出后启动 NSIS 的 `/LLUPDATE` 模式。升级成功并复核注册信息、安装清单和主程序摘要后才打开新版。修改 Update.ps1 需要重建主程序。
+
+`python scripts/test-online-update.py` 在临时目录和独立 HKCU 项使用两份小型测试程序，验证取消、摘要不符、等待旧进程、原位升级和自动打开。需要 NSIS、系统 WebView2、.NET Framework 4.x 的 csc.exe 和 Python 打包依赖。使用 `npm run rust:test -- github_installer_readback -- --ignored --nocapture` 可下载并校验当前公开的完整安装包，结束后移除临时文件，不运行安装包。
+
+### 打包步骤
+
+同版本修订时保留首发标签和原发布回执。把首发安装包存到 `release/original-<版本>/` 后，用 `scripts/smoke-installer.ps1 -FromOriginal` 核对回执摘要并测试首发到修订版的原位覆盖。发布页给出新主程序对应的源码提交，避免把保留的旧标签当成修订源码。
 
 只改 LL 时沿用现有内核和宿主。准备 NSIS 3 Unicode 和 Python 3.11+（pefile、Pillow）。脚本依次查找 `MAKENSIS` 指向的编译器、PATH、Tauri 缓存及默认 NSIS 安装目录。
 

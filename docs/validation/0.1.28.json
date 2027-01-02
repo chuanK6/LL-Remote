@@ -1,6 +1,41 @@
 {
   "date": "2027-01-01",
   "version": "0.1.28",
+  "revision1": {
+    "date": "2027-01-02",
+    "scope": "同版本修订。升级详情、检查更新、安装版在线更新和成功后自动打开。其余顶层字段保留首发验证结果。",
+    "sourceCommit": "52663af599eadc5bd09e6223ae854bea63b691ff",
+    "checks": {
+      "command": "npm run package:windows",
+      "typeCheck": true,
+      "frontendBuild": true,
+      "unitPassed": 88,
+      "playwrightPassed": 84,
+      "rustCheck": true,
+      "rustPassed": 195,
+      "rustIgnoredByDefault": 14,
+      "installerMaintenanceChecks": 30,
+      "updateFixture": "独立注册项、两份模拟程序与实际 NSIS 脚本。验证摘要错误、取消、等待原进程、原目录升级、重新启动新版和临时文件清理。",
+      "webview2": "便携版普通权限隔离副本，独立资料及单实例标识，禁用系统配置脚本。手动检查更新显示已是最新版本。",
+      "ui": "网页与模拟桌面命令，覆盖更新说明、网络错误、取消、重试、远控与被控限制、便携版和缺少附件，含最小窗口及缩放。",
+      "installer": "scripts/smoke-installer.ps1 -FilesOnly -FromOriginal。用首发包安装，再以修订包原位覆盖。首次核对干净清单时，测试用的额外文件尚在，检查失败。修正测试顺序后全程重跑通过，确认主程序已更新、额外文件保留、非空目录和便携目录被拒绝、文件锁保护、重复覆盖及卸载正常，登录任务与外部 Sunshine 服务未变。",
+      "portableNativeBinaries": 142,
+      "installedNativeBinaries": 143,
+      "missingDependencies": 0,
+      "resourcesCompared": 1631,
+      "portableFilesVerified": 1634,
+      "portableDataEmpty": true,
+      "sourceArchive": "重新生成的对应源码 ZIP 与首发包内 12 个文件逐项哈希一致。沿用已公开的源码包和校验文件，复核 CRC、内层源码和固定清单。",
+      "portableDiffFromOriginal": ["LLRemote.exe", "CHANGELOG.md"]
+    },
+    "sha256": {
+      "LLRemote.exe": "90de899e9c623a49389c7e14e5246326005b89847a3dea643638a8a4a4c9c88d",
+      "LLRemote-Setup-x64-0.1.28.exe": "1cca9be7d08df3a6d4827d189a94938621d0e4ffb8ce9b8b9e3434a48df7fbee",
+      "LLRemote-Portable-x64-0.1.28.zip": "830689516038e36d43e2015a505274324b894e9352e2cfd135dbb9cbb9892a80",
+      "LLRemote-Sources-0.1.28.zip": "a4e748b04c4865a84c448da34088a554eed9ebc61d2a74bc12299d88ae141925"
+    },
+    "limitations": "同版本不会触发升级提示，首发用户需手动覆盖一次。未以管理员主程序在线跨正式版本升级，未重测快捷方式、UAC、双机远控、Win10、4060 Ti 与长期多屏场景。安装包和主程序未代码签名。"
+  },
   "status": "正式发布构建与本机校验。GitHub 附件及公开下载结果另见发布回执。",
   "scope": "同一份 Tauri Release 主程序生成 Windows x64 安装 EXE 和便携 ZIP，配套提供对应源码。安装引导程序为 NSIS 的 x86 Unicode 启动器，主程序为 x64，皎月连宿主为 x86。",
   "releaseChecks": {
